@@ -1,0 +1,63 @@
+# Fase 1 — Motor matemático
+
+Desenvolvimento em **TDD ping-pong**: em cada tarefa, um escreve os testes (vermelho) e o outro implementa
+até passar (verde) e refatora. Os papéis se alternam a cada tarefa.
+
+## Regras
+
+1. Vermelho → verde → refatorar. Nenhum código de produção sem um teste falhando antes.
+2. Quem implementa não altera os testes do outro. Se um teste parecer errado, discutimos antes de mudar.
+3. Ao terminar, `./gradlew build` passa. Um commit por tarefa, na branch `fase-1`.
+4. Revisão cruzada: quem escreveu os testes revisa a implementação antes da próxima tarefa.
+5. No fim da fase, PR de `fase-1` para `main`.
+
+## Quadro
+
+| # | Tarefa | Testes | Implementação | Status |
+|---|---|---|---|---|
+| 1 | Tipos do domínio: `CellState`, `Landscape`, `Weather`, `SpreadParameters` | Claude | Claude | feito |
+| 2 | `CounterRng`: número aleatório reproduzível por (semente, passo, célula) | Claude | Claude | feito |
+| 3 | `SpreadRule`: probabilidade de ignição | Claude | **Emanuel** | em andamento |
+| 4 | `FireSimulation` + `CpuFireEngine`: ignição, passo com double buffering, reset | **Emanuel** | Claude | |
+| 5 | Motor: barreiras, bordas, reprodutibilidade por semente | Claude | **Emanuel** | |
+| 6 | Isotropia: frente circular sem vento; calibrar `diagonalFactor` | **Emanuel** | Claude | |
+| 7 | Motor paralelo (multithread) com resultado idêntico ao de 1 thread | Claude | **Emanuel** | |
+| 8 | Exportação: PNG do estado e CSV de métricas por passo | **Emanuel** | Claude | |
+
+## Convenções do modelo
+
+- x cresce para leste, y para norte; índice `y * width + x`.
+- Vento é para onde o ar se desloca (m/s), não de onde vem.
+- `d̂` aponta do vizinho em chamas para a célula candidata.
+- Declividade = (elevação da candidata − elevação do vizinho) / distância horizontal real
+  (`cellSizeMeters` × 1 nos ortogonais, × √2 nos diagonais). Positiva morro acima.
+- O fator diagonal entra antes do limite em 1.
+- A célula candidata usa o próprio combustível e a própria umidade.
+
+## Tarefa 3 — `SpreadRule` (implementação: Emanuel)
+
+Arquivo: `pyrosim-core/src/main/java/io/github/emanuxl19/pyrosim/core/SpreadRule.java`.
+Testes: `SpreadRuleTest`, no mesmo pacote em `src/test`.
+
+1. `neighborProbability(fuel, moisture, windAlong, slope, diagonal, params)` — um único vizinho:
+
+   ```
+   p = clamp( f_d · p0 · F · (1 − M)^alpha · e^(kWind · windAlong) · e^(kSlope · slope), 0, 1 )
+   f_d = 1 (ortogonal) ou diagonalFactor (diagonal)
+   ```
+
+2. `ignitionProbability(x, y, state, landscape, weather, params)` — a célula inteira:
+   - 0 se a célula não estiver `UNBURNED`;
+   - percorre os 8 vizinhos dentro da grade e considera só os `BURNING`;
+   - para cada um calcula `windAlong` (vento · `d̂`) e `slope`, e chama `neighborProbability`;
+   - combina: `P = 1 − Π(1 − p_j)`;
+   - não altera `state`.
+
+Rodar só esses testes:
+
+```
+./gradlew :pyrosim-core:test --tests "*SpreadRuleTest"
+```
+
+No PowerShell use `.\gradlew.bat`. No IntelliJ, abra a pasta do projeto e rode a classe de teste.
+Quando ficar verde: `./gradlew build`, commit na `fase-1` e me avise para a revisão.
