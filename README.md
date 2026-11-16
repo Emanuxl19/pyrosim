@@ -5,7 +5,8 @@ Projeto científico e educacional: o modelo não é calibrado para previsão ope
 
 ## Status
 
-**Fase 1 — Motor matemático (em andamento).** Autômato celular em Java puro, desenvolvido com TDD.
+**Fase 1 — Motor matemático (em andamento).** Autômato celular em Java puro, desenvolvido com TDD
+ping-pong. Quadro de tarefas e convenções em [docs/fase-1.md](docs/fase-1.md).
 
 ## Stack
 
@@ -42,9 +43,11 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 Probabilidade de ignição de uma célula a partir de um vizinho em chamas:
 
 ```
-p = clamp( p0 · F · (1 − M)^α · exp(k_w · (W · d̂)) · exp(k_s · S), 0, 1 )
+p = clamp( f_d · p0 · F · (1 − M)^α · exp(k_w · (W · d̂)) · exp(k_s · S), 0, 1 )
 P_ignição = 1 − Π (1 − p_j)
 ```
+
+- `f_d` vale 1 para vizinhos ortogonais e `diagonalFactor` para diagonais (calibrado pelo teste de isotropia).
 
 - `d̂` aponta **do vizinho em chamas para a célula candidata**. Com `(dx, dy)` sendo o deslocamento
   da candidata até o vizinho, o alinhamento é `−(W · (dx, dy)) / distância`.
