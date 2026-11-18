@@ -11,7 +11,7 @@ import java.util.Map;
  * fixo de 24 bits, {@code R·256 + G + B/256 − 32768}. O valor de um pixel vale no centro dele, e entre centros a
  * elevação é interpolada de forma bilinear.
  */
-public final class TerrariumElevation {
+public final class TerrariumElevation implements ElevationSource {
 
     private final TileSource tiles;
     private final int zoom;
@@ -29,6 +29,7 @@ public final class TerrariumElevation {
         return r * 256 + g + b / 256.0 - 32768;
     }
 
+    @Override
     public double elevationAt(double latitude, double longitude) {
         // coordenadas em pixels com a origem no centro do pixel (0, 0)
         double x = WebMercator.pixelX(longitude, zoom) - 0.5;
