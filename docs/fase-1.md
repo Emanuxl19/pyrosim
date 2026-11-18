@@ -19,7 +19,7 @@ até passar (verde) e refatora. Os papéis se alternam a cada tarefa.
 | 2 | `CounterRng`: número aleatório reproduzível por (semente, passo, célula) | Claude | Claude | feito |
 | 3 | `SpreadRule`: probabilidade de ignição | Claude | **Emanuel** | feito |
 | 4 | `FireSimulation` + `CpuFireEngine`: ignição, passo com double buffering, reset | Claude (a pedido) | Claude | feito |
-| 5 | Motor: barreiras, bordas, reprodutibilidade por semente | Claude | **Emanuel** | |
+| 5 | Motor: barreiras, bordas, reprodutibilidade por semente | Claude | Claude (a pedido) | feito |
 | 6 | Isotropia: frente circular sem vento; calibrar `diagonalFactor` | **Emanuel** | Claude | |
 | 7 | Motor paralelo (multithread) com resultado idêntico ao de 1 thread | Claude | **Emanuel** | |
 | 8 | Exportação: PNG do estado e CSV de métricas por passo | **Emanuel** | Claude | |
