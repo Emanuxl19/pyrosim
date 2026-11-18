@@ -34,4 +34,7 @@ public interface FireSimulation {
      * @throws IllegalArgumentException se o estado não tiver uma célula por posição da grade
      */
     void restore(byte[] state, long stepCount);
+
+    /** Troca vento e umidade a partir do próximo passo, para o tempo variar ao longo da simulação. */
+    void setWeather(Weather weather);
 }

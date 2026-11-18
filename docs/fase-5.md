@@ -38,7 +38,7 @@ quilômetro inteiro mesmo quando só parte queimou, então a comparação també
 | # | Tarefa | Status |
 |---|---|---|
 | 1 | Dados: focos 2026 (CSV), área queimada AQ1km, tempo diário ERA5 | feito |
-| 2 | Motor: tempo variável (`setWeather`) e fator de umidade no `Weather`, na CPU e na GPU | |
+| 2 | Motor: tempo variável (`setWeather`) e fator de umidade no `Weather`, na CPU e na GPU | feito |
 | 3 | Umidade do combustível a partir da umidade do ar, temperatura e chuva | |
 | 4 | Calibração em 2023: busca de parâmetros contra o AQ1km | |
 | 5 | Validação em 2026 com os parâmetros de 2023 | |

@@ -29,7 +29,8 @@ final class GpuKernels {
     static final int K_SLOPE = 5;
     static final int DIAGONAL_FACTOR = 6;
     static final int CELL_SIZE = 7;
-    static final int PARAM_COUNT = 8;
+    static final int MOISTURE_FACTOR = 8;
+    static final int PARAM_COUNT = 9;
 
     // o float mais próximo de √2, o mesmo valor que (float) Math.sqrt(2) dá na CPU
     private static final float SQRT_2 = 1.4142135f;
@@ -39,15 +40,21 @@ final class GpuKernels {
 
     static FloatArray packParams(Landscape landscape, Weather weather, SpreadParameters params) {
         FloatArray packed = new FloatArray(PARAM_COUNT);
-        packed.set(WIND_X, weather.windX());
-        packed.set(WIND_Y, weather.windY());
         packed.set(P0, params.p0());
         packed.set(ALPHA, params.alpha());
         packed.set(K_WIND, params.kWind());
         packed.set(K_SLOPE, params.kSlope());
         packed.set(DIAGONAL_FACTOR, params.diagonalFactor());
         packed.set(CELL_SIZE, landscape.cellSizeMeters());
+        packWeather(packed, weather);
         return packed;
+    }
+
+    /** Grava vento e fator de umidade no vetor de parâmetros, que vai para a GPU a cada passo. */
+    static void packWeather(FloatArray packed, Weather weather) {
+        packed.set(WIND_X, weather.windX());
+        packed.set(WIND_Y, weather.windY());
+        packed.set(MOISTURE_FACTOR, weather.moistureFactor());
     }
 
     /** Um passo inteiro: cada célula (x, y) vira uma thread da GPU. Lê só {@code current}, escreve só {@code next}. */
@@ -78,6 +85,7 @@ final class GpuKernels {
         int i = y * width + x;
         float probability = 0f;
         if (state.get(i) == CellState.UNBURNED) {
+            float wetness = TornadoMath.min(1f, moisture.get(i) * params.get(MOISTURE_FACTOR));
             float survival = 1f;
             for (int dy = -1; dy <= 1; dy++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -92,7 +100,7 @@ final class GpuKernels {
                         float windAlong = -(params.get(WIND_X) * dx + params.get(WIND_Y) * dy) / distance;
                         float slope = (elevation.get(i) - elevation.get(n)) / (params.get(CELL_SIZE) * distance);
                         float fd = diagonal ? params.get(DIAGONAL_FACTOR) : 1f;
-                        survival *= 1f - neighborProbability(fuel.get(i), moisture.get(i), windAlong, slope, fd, params);
+                        survival *= 1f - neighborProbability(fuel.get(i), wetness, windAlong, slope, fd, params);
                     }
                 }
             }

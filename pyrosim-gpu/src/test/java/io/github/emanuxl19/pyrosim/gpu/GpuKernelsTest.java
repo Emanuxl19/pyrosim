@@ -28,7 +28,7 @@ class GpuKernelsTest {
         for (int cenario = 0; cenario < 40; cenario++) {
             var terreno = terrenoAleatorio(cenario);
             byte[] estado = estadoAleatorio(cenario);
-            var tempo = new Weather(entre(-8, 8, cenario, 1), entre(-8, 8, cenario, 2));
+            var tempo = new Weather(entre(-8, 8, cenario, 1), entre(-8, 8, cenario, 2), entre(0.3f, 1.6f, cenario, 8));
             var params = new SpreadParameters(entre(0.05f, 1, cenario, 3), entre(0, 3, cenario, 4),
                     entre(0, 0.3f, cenario, 5), entre(0, 5, cenario, 6), entre(0.05f, 1, cenario, 7));
 

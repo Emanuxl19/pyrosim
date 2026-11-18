@@ -22,7 +22,7 @@ import java.util.stream.IntStream;
 public final class CpuFireEngine implements FireSimulation {
 
     private final Landscape landscape;
-    private final Weather weather;
+    private Weather weather;
     private final SpreadParameters params;
     private final long seed;
     private final boolean parallel;
@@ -125,5 +125,10 @@ public final class CpuFireEngine implements FireSimulation {
         }
         System.arraycopy(state, 0, current, 0, state.length);
         this.stepCount = stepCount;
+    }
+
+    @Override
+    public void setWeather(Weather weather) {
+        this.weather = Objects.requireNonNull(weather, "weather");
     }
 }

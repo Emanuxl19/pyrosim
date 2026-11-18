@@ -229,4 +229,39 @@ public abstract class FireSimulationContract {
         assertThat(retomado.stepCount()).isEqualTo(30);
         assertThat(retomado.snapshot()).containsExactly(original.snapshot());
     }
+
+    @Test
+    void trocarOTempoAntesDoPassoEhIgualACriarComEleDesdeOInicio() {
+        var terreno = Landscape.flat(48, 48, 10f, 0.9f, 0.1f);
+        var ventoLeste = new Weather(5f, 1f);
+        var desdeOInicio = motor(terreno, ventoLeste, REALISTA, 21L);
+        var trocado = motor(terreno, Weather.calm(), REALISTA, 21L);
+
+        trocado.setWeather(ventoLeste);
+        desdeOInicio.ignite(24, 24);
+        trocado.ignite(24, 24);
+        for (int passo = 0; passo < 20; passo++) {
+            desdeOInicio.step();
+            trocado.step();
+        }
+
+        assertThat(trocado.snapshot()).containsExactly(desdeOInicio.snapshot());
+    }
+
+    @Test
+    void fatorDeUmidadeDoTempoMolhaOuSecaOCombustivelNoProximoPasso() {
+        // combustível encharcado: com p0 1 e sem vento, só passa fogo se o fator de umidade secar as células
+        var motor = motor(Landscape.flat(3, 1, 10f, 1f, 1f), Weather.calm(), CERTEZA, SEMENTE);
+        motor.ignite(1, 0);
+
+        motor.step();
+        assertThat(motor.stateAt(0, 0)).isEqualTo(UNBURNED);
+
+        motor.reset();
+        motor.ignite(1, 0);
+        motor.setWeather(new Weather(0f, 0f, 0f));
+        motor.step();
+        assertThat(motor.stateAt(0, 0)).isEqualTo(BURNING);
+        assertThat(motor.stateAt(2, 0)).isEqualTo(BURNING);
+    }
 }

@@ -222,5 +222,18 @@ class SpreadRuleTest {
 
             assertThat(estado).containsExactly(antes);
         }
+
+        @Test
+        void fatorDeUmidadeDoTempoMultiplicaAUmidadeDaCelulaAteUm() {
+            emChamas(1, 2);
+            float metade = neighborProbability(0.5f, 0.1f, 0f, 0f, false, PARAMS);
+            float encharcado = neighborProbability(0.5f, 1f, 0f, 0f, false, PARAMS);
+
+            assertThat(SpreadRule.ignitionProbability(2, 2, estado, terreno, new Weather(0f, 0f, 0.5f), PARAMS))
+                    .isCloseTo(metade, TOLERANCIA);
+            // 0,2 x 6 = 1,2, limitado a 1: encharcado
+            assertThat(SpreadRule.ignitionProbability(2, 2, estado, terreno, new Weather(0f, 0f, 6f), PARAMS))
+                    .isCloseTo(encharcado, TOLERANCIA);
+        }
     }
 }

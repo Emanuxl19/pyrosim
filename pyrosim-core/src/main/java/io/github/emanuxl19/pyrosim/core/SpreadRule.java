@@ -48,6 +48,8 @@ public final class SpreadRule {
         float[] elevation = landscape.elevation();
         float[] fuel = landscape.fuel();
         float[] moisture = landscape.moisture();
+        // a umidade do ar no dia molha ou seca o combustível de todas as células
+        float umidade = Math.min(1f, moisture[i] * weather.moistureFactor());
         float sobrevivencia = 1f;
 
         for (int dy = -1; dy <= 1; dy++) {
@@ -70,7 +72,7 @@ public final class SpreadRule {
                 // d̂ aponta do vizinho para a candidata: (−dx, −dy) / distância
                 float windAlong = -(weather.windX() * dx + weather.windY() * dy) / distancia;
                 float slope = (elevation[i] - elevation[n]) / (landscape.cellSizeMeters() * distancia);
-                float p = neighborProbability(fuel[i], moisture[i], windAlong, slope, diagonal, params);
+                float p = neighborProbability(fuel[i], umidade, windAlong, slope, diagonal, params);
                 sobrevivencia *= 1f - p;
             }
         }

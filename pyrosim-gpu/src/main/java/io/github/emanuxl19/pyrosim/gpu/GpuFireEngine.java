@@ -37,6 +37,7 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
     private final ByteArray current;
     private final ByteArray next;
     private final IntArray stepIndex;
+    private final FloatArray packed;
     private final TornadoExecutionPlan plan;
     private final boolean profiling;
     private long stepCount;
@@ -63,11 +64,12 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
         FloatArray fuel = FloatArray.fromArray(landscape.fuel());
         FloatArray moisture = FloatArray.fromArray(landscape.moisture());
         FloatArray elevation = FloatArray.fromArray(landscape.elevation());
-        FloatArray packed = GpuKernels.packParams(landscape, weather, params);
+        this.packed = GpuKernels.packParams(landscape, weather, params);
 
+        // os parâmetros (36 bytes) vão a cada passo: setWeather troca vento e umidade entre um passo e outro
         TaskGraph graph = new TaskGraph("pyrosim" + GRAPH_IDS.incrementAndGet())
-                .transferToDevice(DataTransferMode.FIRST_EXECUTION, fuel, moisture, elevation, packed)
-                .transferToDevice(DataTransferMode.EVERY_EXECUTION, current, stepIndex)
+                .transferToDevice(DataTransferMode.FIRST_EXECUTION, fuel, moisture, elevation)
+                .transferToDevice(DataTransferMode.EVERY_EXECUTION, current, stepIndex, packed)
                 .task("step", GpuKernels::step, current, next, fuel, moisture, elevation, packed, stepIndex,
                         landscape.width(), landscape.height(), seed)
                 .transferToHost(DataTransferMode.EVERY_EXECUTION, next);
@@ -133,6 +135,11 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
         }
         load(state);
         this.stepCount = stepCount;
+    }
+
+    @Override
+    public void setWeather(Weather weather) {
+        GpuKernels.packWeather(packed, Objects.requireNonNull(weather, "weather"));
     }
 
     /** Libera a memória que o plano de execução reservou na GPU. */
