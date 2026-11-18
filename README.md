@@ -36,6 +36,17 @@ gira, a roda aproxima, o clique acende o fogo. `./gradlew :pyrosim-app:viewer --
 
 ![visualização 3D](docs/img/viewer-3d.png)
 
+**Fase 4 — Terreno real (concluída).** Careiro (AM), outubro de 2023, o maior aglomerado de focos VIIRS a até 150 km
+de Manaus no mês da crise de fumaça: relevo SRTM (AWS Terrain Tiles), cobertura do solo ESA WorldCover 10 m, 659
+focos do INPE e vento ERA5 do Open-Meteo, tudo aberto e baixado uma vez para `~/.pyrosim/cache`. No modo previsão,
+a propagação a partir dos primeiros focos **não** antecipa os focos seguintes (razão 0,81 em relação ao acaso): o
+fogo de Careiro veio sobretudo de ignições novas, e o modelo ainda não está calibrado. Detalhes em
+[docs/fase-4.md](docs/fase-4.md).
+
+| Cobertura (WorldCover) | Previsão: amarelo = foco alcançado, magenta = não | Careiro em 3D |
+|---|---|---|
+| ![cobertura](docs/img/careiro-cobertura.png) | ![previsão](docs/img/careiro-previsao.png) | ![3D](docs/img/careiro-3d.png) |
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -65,7 +76,7 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 | `pyrosim-gpu` | Motor TornadoVM (kernel float, perfil de tempo por passo) | 2 |
 | `pyrosim-benchmark` | Benchmark JMH dos três motores e divisão do tempo da GPU | 2 |
 | `pyrosim-vulkan` | Terreno 3D, frente de fogo, efeitos | 3 |
-| `pyrosim-geo` | Importação de GeoTIFF (SRTM, MapBiomas) | 4 |
+| `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover), focos (INPE), vento (ERA5) | 4 |
 
 ## Modelo de propagação (MVP)
 
