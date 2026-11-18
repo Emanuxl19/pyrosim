@@ -29,6 +29,13 @@ Detalhes em [docs/fase-2.md](docs/fase-2.md).
 
 Benchmark JMH num i3-1215U com Intel UHD integrada.
 
+**Fase 3 — Visualização 3D com Vulkan (concluída).** Janela com o terreno em relevo e o incêndio em tempo real
+(LWJGL 3.4.3, Vulkan 1.3 com dynamic rendering), simulação na GPU ou na CPU, ~52–54 quadros por segundo. Arrastar
+gira, a roda aproxima, o clique acende o fogo. `./gradlew :pyrosim-app:viewer --args="--engine=gpu"`. Detalhes em
+[docs/fase-3.md](docs/fase-3.md).
+
+![visualização 3D](docs/img/viewer-3d.png)
+
 ## Stack
 
 | Camada | Tecnologia |
