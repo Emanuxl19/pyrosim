@@ -39,7 +39,7 @@ quilômetro inteiro mesmo quando só parte queimou, então a comparação també
 |---|---|---|
 | 1 | Dados: focos 2026 (CSV), área queimada AQ1km, tempo diário ERA5 | feito |
 | 2 | Motor: tempo variável (`setWeather`) e fator de umidade no `Weather`, na CPU e na GPU | feito |
-| 3 | Umidade do combustível a partir da umidade do ar, temperatura e chuva | |
+| 3 | Umidade do combustível a partir da umidade do ar, temperatura e chuva | feito |
 | 4 | Calibração em 2023: busca de parâmetros contra o AQ1km | |
 | 5 | Validação em 2026 com os parâmetros de 2023 | |
 | 6 | Modelo de ignição: onde surgem focos novos, treinado em 2023 e testado em 2026 | |
@@ -56,3 +56,11 @@ ERA5 diário em Careiro (temperatura máxima, umidade relativa mínima, chuva):
 
 Setembro de 2026 tem a mesma temperatura (máxima média de 35,6 °C) e umidade (mínima média de 42%), com 70 mm de
 chuva espalhados em 5 dias de 5 mm ou mais (9 a 11, 16 e 28/09).
+
+## Umidade do combustível (tarefa 3)
+
+`FuelMoistureModel`: umidade de equilíbrio (EMC) de Simard (1968), a do NFDRS, na hora mais quente do dia
+(temperatura máxima, umidade mínima), dividida por uma EMC de referência. A chuva molha na hora (fator de pelo menos
+1 + chuva/5 mm) e o combustível seca com atraso de 2 dias. Com referência de 8,1% (33 °C, 45%), outubro de 2023 dá:
+fator 0,67–0,81 de 1 a 11/10 (seco), 1,4–3,1 de 15 a 26/10 (chuvas) e 0,97–1,16 de 27 a 31/10. A referência é
+parâmetro da calibração.
