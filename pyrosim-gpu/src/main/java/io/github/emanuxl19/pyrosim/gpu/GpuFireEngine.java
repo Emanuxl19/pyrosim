@@ -10,7 +10,10 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import uk.ac.manchester.tornado.api.TaskGraph;
 import uk.ac.manchester.tornado.api.TornadoExecutionPlan;
+import uk.ac.manchester.tornado.api.TornadoExecutionResult;
+import uk.ac.manchester.tornado.api.TornadoProfilerResult;
 import uk.ac.manchester.tornado.api.enums.DataTransferMode;
+import uk.ac.manchester.tornado.api.enums.ProfilerMode;
 import uk.ac.manchester.tornado.api.exceptions.TornadoExecutionPlanException;
 import uk.ac.manchester.tornado.api.types.arrays.ByteArray;
 import uk.ac.manchester.tornado.api.types.arrays.FloatArray;
@@ -35,9 +38,21 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
     private final ByteArray next;
     private final IntArray stepIndex;
     private final TornadoExecutionPlan plan;
+    private final boolean profiling;
     private long stepCount;
+    private GpuStepProfile lastProfile;
 
     public GpuFireEngine(Landscape landscape, Weather weather, SpreadParameters params, long seed) {
+        this(landscape, weather, params, seed, false);
+    }
+
+    /** Versão que registra, a cada passo, quanto tempo foi do kernel e quanto das transferências. */
+    public static GpuFireEngine profiled(Landscape landscape, Weather weather, SpreadParameters params, long seed) {
+        return new GpuFireEngine(landscape, weather, params, seed, true);
+    }
+
+    private GpuFireEngine(Landscape landscape, Weather weather, SpreadParameters params, long seed, boolean profiling) {
+        this.profiling = profiling;
         this.landscape = Objects.requireNonNull(landscape, "landscape");
         Objects.requireNonNull(weather, "weather");
         Objects.requireNonNull(params, "params");
@@ -57,6 +72,9 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
                         landscape.width(), landscape.height(), seed)
                 .transferToHost(DataTransferMode.EVERY_EXECUTION, next);
         this.plan = new TornadoExecutionPlan(graph.snapshot());
+        if (profiling) {
+            plan.withProfiler(ProfilerMode.SILENT);
+        }
     }
 
     @Override
@@ -72,9 +90,19 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
     @Override
     public void step() {
         stepIndex.set(0, (int) stepCount);
-        plan.execute();
+        TornadoExecutionResult result = plan.execute();
+        if (profiling) {
+            TornadoProfilerResult p = result.getProfilerResult();
+            lastProfile = new GpuStepProfile(p.getDeviceKernelTime(), p.getDeviceWriteTime(), p.getDeviceReadTime(),
+                    p.getTotalTime(), p.getTotalBytesCopyIn(), p.getTotalBytesCopyOut());
+        }
         MemorySegment.copy(next.getSegment(), 0, current.getSegment(), 0, cellCount);
         stepCount++;
+    }
+
+    /** Perfil do último passo, ou {@code null} se o motor não foi criado com {@link #profiled}. */
+    public GpuStepProfile lastProfile() {
+        return lastProfile;
     }
 
     @Override
