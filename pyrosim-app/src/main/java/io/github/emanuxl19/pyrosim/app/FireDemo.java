@@ -25,10 +25,10 @@ import java.util.List;
  */
 public final class FireDemo {
 
-    private static final float CELL_SIZE_METERS = 10f;
-    private static final SpreadParameters PARAMS = new SpreadParameters(0.6f, 1f, 0.15f, 3.5f, 0.3f);
-    private static final Weather WIND = new Weather(4f, 1.5f);
-    private static final long SEED = 2026L;
+    static final float CELL_SIZE_METERS = 10f;
+    static final SpreadParameters PARAMS = new SpreadParameters(0.6f, 1f, 0.15f, 3.5f, 0.3f);
+    static final Weather WIND = new Weather(4f, 1.5f);
+    static final long SEED = 2026L;
     private static final int SNAPSHOT_EVERY = 50;
 
     public enum Engine { CPU, GPU }
@@ -59,9 +59,7 @@ public final class FireDemo {
     public static Result run(Path output, int side, int maxSteps, Engine choice) throws IOException {
         long start = System.nanoTime();
         Landscape landscape = proceduralLandscape(side);
-        FireSimulation engine = choice == Engine.GPU
-                ? new GpuFireEngine(landscape, WIND, PARAMS, SEED)
-                : CpuFireEngine.parallel(landscape, WIND, PARAMS, SEED);
+        FireSimulation engine = createEngine(landscape, choice);
         try {
             return simulate(output, landscape, engine, side, maxSteps, choice, start);
         } finally {
@@ -71,9 +69,21 @@ public final class FireDemo {
         }
     }
 
+    /** O motor do cenário da demonstração; o de GPU precisa ser fechado por quem chama. */
+    static FireSimulation createEngine(Landscape landscape, Engine choice) {
+        return choice == Engine.GPU
+                ? new GpuFireEngine(landscape, WIND, PARAMS, SEED)
+                : CpuFireEngine.parallel(landscape, WIND, PARAMS, SEED);
+    }
+
+    /** O foco inicial da demonstração, a oeste do mapa. */
+    static void igniteDefault(FireSimulation engine, int side) {
+        engine.ignite(side / 5, side * 7 / 20);
+    }
+
     private static Result simulate(Path output, Landscape landscape, FireSimulation engine, int side, int maxSteps,
                                    Engine choice, long start) throws IOException {
-        engine.ignite(side / 5, side * 7 / 20);
+        igniteDefault(engine, side);
 
         List<StepMetrics> metrics = new ArrayList<>();
         StepMetrics current = StepMetrics.of(0, engine.snapshot());

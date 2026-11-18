@@ -23,7 +23,7 @@ public final class GpuSupport {
     /** Nome do dispositivo padrão, ou uma explicação de por que não há. */
     public static String describe() {
         try {
-            return TornadoRuntimeProvider.getTornadoRuntime().getDefaultDevice().getDeviceName();
+            return TornadoRuntimeProvider.getTornadoRuntime().getDefaultDevice().getPhysicalDevice().getDeviceName();
         } catch (Throwable t) {
             return "sem dispositivo TornadoVM: " + t;
         }
