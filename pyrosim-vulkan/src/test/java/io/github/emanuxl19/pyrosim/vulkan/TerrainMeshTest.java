@@ -1,0 +1,87 @@
+package io.github.emanuxl19.pyrosim.vulkan;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+
+import io.github.emanuxl19.pyrosim.core.Landscape;
+import org.junit.jupiter.api.Test;
+
+class TerrainMeshTest {
+
+    private static final int F = TerrainMesh.FLOATS_PER_VERTEX;
+
+    @Test
+    void umVerticePorCelulaEDoisTriangulosPorQuadrado() {
+        var mesh = TerrainMesh.build(Landscape.flat(3, 2, 10f, 1f, 0f), 1f);
+
+        assertThat(mesh.vertexCount()).isEqualTo(6);
+        assertThat(mesh.vertices()).hasSize(6 * F);
+        assertThat(mesh.indexCount()).isEqualTo(2 * 1 * 6);
+        assertThat(mesh.indices()).containsOnly(0, 1, 2, 3, 4, 5);
+    }
+
+    @Test
+    void mapaCentradoNaOrigemComONorteEmMenosZ() {
+        var terreno = Landscape.flat(3, 2, 10f, 1f, 0f);
+        terreno.setElevation(0, 1, 7f);
+        var mesh = TerrainMesh.build(terreno, 2f);
+        float[] v = mesh.vertices();
+
+        // célula (0, 0): canto sudoeste
+        assertThat(v[0]).isEqualTo(-10f);
+        assertThat(v[1]).isEqualTo(0f);
+        assertThat(v[2]).isEqualTo(5f);
+        // célula (0, 1): ao norte, z menor, e elevação 7 m exagerada 2x
+        int norte = terreno.index(0, 1) * F;
+        assertThat(v[norte + 2]).isEqualTo(-5f);
+        assertThat(v[norte + 1]).isEqualTo(14f);
+        // célula (2, 0): a leste, x maior
+        assertThat(v[terreno.index(2, 0) * F]).isEqualTo(10f);
+    }
+
+    @Test
+    void cadaVerticeCarregaASuaCelulaEOCombustivel() {
+        var terreno = Landscape.flat(3, 2, 10f, 1f, 0f);
+        terreno.setFuel(2, 1, 0.25f);
+        float[] v = TerrainMesh.build(terreno, 1f).vertices();
+
+        int i = terreno.index(2, 1) * F;
+        assertThat(v[i + 6]).isEqualTo(2f);
+        assertThat(v[i + 7]).isEqualTo(1f);
+        assertThat(v[i + 8]).isEqualTo(0.25f);
+    }
+
+    @Test
+    void terrenoPlanoTemNormalParaCima() {
+        float[] v = TerrainMesh.build(Landscape.flat(4, 4, 10f, 1f, 0f), 1f).vertices();
+
+        for (int i = 0; i < 16; i++) {
+            assertThat(v[i * F + 3]).isEqualTo(0f);
+            assertThat(v[i * F + 4]).isEqualTo(1f);
+            assertThat(v[i * F + 5]).isEqualTo(0f);
+        }
+    }
+
+    @Test
+    void encostaSubindoParaLesteOlhaParaOesteESubindoParaONorteOlhaParaOSul() {
+        var leste = Landscape.flat(3, 3, 10f, 1f, 0f);
+        var norte = Landscape.flat(3, 3, 10f, 1f, 0f);
+        for (int y = 0; y < 3; y++) {
+            for (int x = 0; x < 3; x++) {
+                leste.setElevation(x, y, x * 10f);
+                norte.setElevation(x, y, y * 10f);
+            }
+        }
+        int centro = 4 * F;
+
+        float[] vl = TerrainMesh.build(leste, 1f).vertices();
+        // 45 graus: normal (−1, 1, 0) / √2
+        assertThat(vl[centro + 3]).isCloseTo(-0.7071f, within(1e-4f));
+        assertThat(vl[centro + 4]).isCloseTo(0.7071f, within(1e-4f));
+        assertThat(vl[centro + 5]).isCloseTo(0f, within(1e-6f));
+
+        float[] vn = TerrainMesh.build(norte, 1f).vertices();
+        // o sul é +z
+        assertThat(vn[centro + 5]).isCloseTo(0.7071f, within(1e-4f));
+    }
+}

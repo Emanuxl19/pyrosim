@@ -24,7 +24,8 @@ dependencies {
 
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.compilerArgs.add("-Xlint:all")
+    // -classfile: a JOML vem compilada para Java 1.2 com anotações de tipo, e o javac avisa a cada uso
+    options.compilerArgs.add("-Xlint:all,-classfile")
 }
 
 tasks.test {
