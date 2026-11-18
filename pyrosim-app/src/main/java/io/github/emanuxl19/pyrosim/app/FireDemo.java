@@ -9,6 +9,8 @@ import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.export.MetricsCsv;
 import io.github.emanuxl19.pyrosim.export.StatePng;
+import io.github.emanuxl19.pyrosim.gpu.GpuFireEngine;
+import io.github.emanuxl19.pyrosim.gpu.GpuSupport;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,7 +20,8 @@ import java.util.List;
  * Demonstração sem janela: terreno procedural com morros, rio e lago, um foco a oeste e vento para
  * leste-nordeste. Exporta um PNG a cada 50 passos, o PNG final e o CSV de métricas.
  * <p>
- * Uso: {@code ./gradlew :pyrosim-app:run --args="pasta-de-saida"} (padrão: {@code results/demo}).
+ * Uso: {@code ./gradlew :pyrosim-app:run --args="pasta-de-saida [cpu|gpu]"} (padrão: {@code results/demo cpu}).
+ * Se a GPU for pedida e não houver dispositivo TornadoVM, roda na CPU e avisa.
  */
 public final class FireDemo {
 
@@ -28,7 +31,9 @@ public final class FireDemo {
     private static final long SEED = 2026L;
     private static final int SNAPSHOT_EVERY = 50;
 
-    public record Result(int steps, double burnedAreaHectares, long elapsedMillis) {
+    public enum Engine { CPU, GPU }
+
+    public record Result(Engine engine, int steps, double burnedAreaHectares, long elapsedMillis) {
     }
 
     private FireDemo() {
@@ -36,16 +41,38 @@ public final class FireDemo {
 
     public static void main(String[] args) throws IOException {
         Path output = Path.of(args.length > 0 ? args[0] : "results/demo");
-        Result result = run(output, 512, 600);
+        Engine engine = args.length > 1 && args[1].equalsIgnoreCase("gpu") ? Engine.GPU : Engine.CPU;
         // sem acentos: o console do Windows não usa UTF-8 e estragaria as letras acentuadas
-        System.out.printf("%d passos, %.1f ha queimados, %d ms. Arquivos em %s%n",
+        if (engine == Engine.GPU && !GpuSupport.isAvailable()) {
+            System.out.println("GPU indisponivel (" + GpuSupport.describe() + "); rodando na CPU");
+            engine = Engine.CPU;
+        }
+        Result result = run(output, 512, 600, engine);
+        System.out.printf("%s: %d passos, %.1f ha queimados, %d ms. Arquivos em %s%n", result.engine(),
                 result.steps(), result.burnedAreaHectares(), result.elapsedMillis(), output.toAbsolutePath());
     }
 
     public static Result run(Path output, int side, int maxSteps) throws IOException {
+        return run(output, side, maxSteps, Engine.CPU);
+    }
+
+    public static Result run(Path output, int side, int maxSteps, Engine choice) throws IOException {
         long start = System.nanoTime();
         Landscape landscape = proceduralLandscape(side);
-        FireSimulation engine = CpuFireEngine.parallel(landscape, WIND, PARAMS, SEED);
+        FireSimulation engine = choice == Engine.GPU
+                ? new GpuFireEngine(landscape, WIND, PARAMS, SEED)
+                : CpuFireEngine.parallel(landscape, WIND, PARAMS, SEED);
+        try {
+            return simulate(output, landscape, engine, side, maxSteps, choice, start);
+        } finally {
+            if (engine instanceof GpuFireEngine gpu) {
+                gpu.close();
+            }
+        }
+    }
+
+    private static Result simulate(Path output, Landscape landscape, FireSimulation engine, int side, int maxSteps,
+                                   Engine choice, long start) throws IOException {
         engine.ignite(side / 5, side * 7 / 20);
 
         List<StepMetrics> metrics = new ArrayList<>();
@@ -68,7 +95,7 @@ public final class FireDemo {
         StatePng.write(landscape, engine.snapshot(), output.resolve("final.png"));
         MetricsCsv.write(output.resolve("metricas.csv"), metrics, CELL_SIZE_METERS);
         long elapsed = (System.nanoTime() - start) / 1_000_000;
-        return new Result(steps, current.burnedAreaHectares(CELL_SIZE_METERS), elapsed);
+        return new Result(choice, steps, current.burnedAreaHectares(CELL_SIZE_METERS), elapsed);
     }
 
     /**

@@ -21,6 +21,7 @@ comprovada por testes e benchmark honesto (JMH, contando transferência de dados
 | 4 | Equivalência CPU × GPU: probabilidade, um passo, trajetórias | feito |
 | 5 | Benchmark JMH: CPU 1 thread, CPU paralelo, GPU | feito |
 | 6 | Exploração: para onde vai o tempo da GPU; estado residente compensa? | feito: não por enquanto |
+| 7 | Demonstração com motor escolhido (`cpu` ou `gpu`) | feito |
 
 ## Decisões
 
@@ -78,3 +79,10 @@ As margens (até ±30%) são de notebook: frequência e temperatura variam entre
 - **Decisão:** manter o estado residente na GPU economizaria no máximo ~25% em 2048² e quase nada em 512²; não
   compensa agora. Se a fase 3 precisar de mais, a alavanca é **rodar vários passos por despacho**, para diluir os
   0,37 ms. A 60 quadros por segundo (16,7 ms), 512² já permite mais de 30 passos por quadro.
+
+## Demonstração na GPU (tarefa 7)
+
+`./gradlew :pyrosim-app:run --args="results/demo-gpu gpu"` roda o mesmo cenário da fase 1 no motor de GPU. O
+resultado é **idêntico** ao da CPU: os 523 registros do CSV e a imagem final, byte a byte (522 passos, 994,7 ha).
+A demonstração não fica mais rápida na GPU (2,3 s contra 2,0 s), porque a cada passo ela tira uma cópia do estado,
+calcula métricas no host e grava PNGs, e a GPU ainda compila o kernel na largada.
