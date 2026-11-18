@@ -22,7 +22,7 @@ até passar (verde) e refatora. Os papéis se alternam a cada tarefa.
 | 5 | Motor: barreiras, bordas, reprodutibilidade por semente | Claude | Claude (a pedido) | feito |
 | 6 | Isotropia: frente circular sem vento; calibrar `diagonalFactor` | Claude (a pedido) | Claude | feito: 0,3 |
 | 7 | Motor paralelo (multithread) com resultado idêntico ao de 1 thread | Claude | Claude (a pedido) | feito |
-| 8 | Exportação: PNG do estado e CSV de métricas por passo | **Emanuel** | Claude | |
+| 8 | Exportação: PNG do estado e CSV de métricas por passo | Claude (a pedido) | Claude | feito |
 
 ## Convenções do modelo
 
@@ -62,3 +62,21 @@ Rodar só esses testes:
 
 No PowerShell use `.\gradlew.bat`. No IntelliJ, abra a pasta do projeto e rode a classe de teste.
 Quando ficar verde: `./gradlew build`, commit na `fase-1` e me avise para a revisão.
+
+## Resultado da fase
+
+- 83 testes em 4 módulos (`core`, `cpu`, `export`, `app`), todos verdes.
+- Tarefas 4 a 8 feitas inteiras pelo Claude, a pedido. Cada teste novo que passou de primeira foi
+  conferido com um mutante (semente ignorada, barreira ignorada, buffer único), que derrubou o teste certo.
+- `diagonalFactor` calibrado em 0,3 (tarefa 6). Com 1/√2 a diagonal ficava 9% a 25% mais rápida.
+- Motor paralelo idêntico bit a bit ao de uma thread; ganho de 2,4× a 3× num i3-1215U (8 threads).
+  512 × 512 roda a ~1,5 ms por passo.
+- Demonstração: `./gradlew :pyrosim-app:run --args="results/demo"` (522 passos, 994,7 ha em ~2 s).
+
+### Pendências levadas para as próximas fases
+
+- Calibrar `p0` junto com o `diagonalFactor`: o fator 0,3 sobe o limiar de percolação (com p0 0,35 o fogo
+  passa de 30 células em 2 de 40 sementes, contra 35 de 40 com 1/√2).
+- Célula queima por um passo só; tempo de residência e consumo gradual de combustível ficam para a fase 5.
+- Ignição sob vento forte satura em 1 nas duas direções (ortogonal e diagonal), e a frente volta a ficar
+  quadrada a favor do vento.

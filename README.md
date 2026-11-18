@@ -5,8 +5,17 @@ Projeto científico e educacional: o modelo não é calibrado para previsão ope
 
 ## Status
 
-**Fase 1 — Motor matemático (em andamento).** Autômato celular em Java puro, desenvolvido com TDD
-ping-pong. Quadro de tarefas e convenções em [docs/fase-1.md](docs/fase-1.md).
+**Fase 1 — Motor matemático (concluída).** Autômato celular em Java puro, desenvolvido com TDD:
+regra de ignição, motor de uma thread e paralelo (resultado idêntico bit a bit), fator diagonal
+calibrado por teste de isotropia, exportação PNG/CSV e uma demonstração sem janela. 83 testes.
+Quadro de tarefas, convenções e decisões em [docs/fase-1.md](docs/fase-1.md).
+
+| Passo 100 | Fim (passo 522, 994,7 ha) |
+|---|---|
+| ![passo 100](docs/img/demo-passo-100.png) | ![final](docs/img/demo-final.png) |
+
+Demonstração 512 × 512 (células de 10 m), vento para leste-nordeste. Cinza: queimado; laranja: frente
+ativa; azul: rio e lago. O rio segura o fogo ao norte, e a faixa úmida em volta do lago fica intacta.
 
 ## Stack
 
@@ -30,13 +39,14 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 
 | Módulo | Responsabilidade | Fase |
 |---|---|---|
-| `pyrosim-core` | Estado das células, ambiente, regra de ignição, interface `FireSimulation` | 1 |
+| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation` | 1 |
 | `pyrosim-cpu` | Motor em Java puro (1 thread e paralelo) — referência e baseline | 1 |
+| `pyrosim-export` | PNG do estado (norte para cima, relevo sombreado) e CSV de métricas por passo | 1 |
+| `pyrosim-app` | Demonstração sem janela (fase 1); aplicação com janela e controles (fase 3) | 1, 3 |
 | `pyrosim-gpu` | Motor TornadoVM | 2 |
+| `pyrosim-benchmark` | Benchmarks JMH CPU × GPU | 2 |
 | `pyrosim-vulkan` | Terreno 3D, frente de fogo, efeitos | 3 |
 | `pyrosim-geo` | Importação de GeoTIFF (SRTM, MapBiomas) | 4 |
-| `pyrosim-benchmark` | Benchmarks JMH CPU × GPU | 2 |
-| `pyrosim-app` | Aplicação e controles | 3 |
 
 ## Modelo de propagação (MVP)
 
@@ -47,7 +57,8 @@ p = clamp( f_d · p0 · F · (1 − M)^α · exp(k_w · (W · d̂)) · exp(k_s �
 P_ignição = 1 − Π (1 − p_j)
 ```
 
-- `f_d` vale 1 para vizinhos ortogonais e `diagonalFactor` para diagonais (calibrado pelo teste de isotropia).
+- `f_d` vale 1 para vizinhos ortogonais e `diagonalFactor` para diagonais. Calibrado em **0,3** pelo teste de
+  isotropia: com 1/√2 a diagonal ficava 9% a 25% mais rápida que o eixo.
 
 - `d̂` aponta **do vizinho em chamas para a célula candidata**. Com `(dx, dy)` sendo o deslocamento
   da candidata até o vizinho, o alinhamento é `−(W · (dx, dy)) / distância`.
@@ -56,8 +67,11 @@ P_ignição = 1 − Π (1 − p_j)
 
 ### Requisitos de corretude
 
-- **Isotropia:** vizinhos diagonais estão a √2 de distância. Sem correção, a frente vira quadrado ou
-  octógono sem vento. Um teste em terreno plano e sem vento compara o alcance nos eixos e nas diagonais.
+- **Isotropia:** vizinhos diagonais estão a √2 de distância. Sem correção, a frente vira quadrado sem
+  vento. O `IsotropyTest` mede, no plano e sem vento, a velocidade de chegada do fogo nos eixos e nas
+  diagonais; com `diagonalFactor` 0,3 elas ficam a ±7% para p0 de 0,6 a 1. Custo: diagonais mais fracas
+  sobem o limiar de percolação, e o fogo em condições fracas (p0 entre 0,3 e 0,4) apaga mais; p0 deve ser
+  calibrado junto.
 - **Double buffering:** cada passo lê um estado imutável e escreve em outro buffer.
 - **Aleatoriedade reproduzível:** número aleatório derivado de hash inteiro de (semente, passo, célula),
   idêntico na CPU e na GPU.
@@ -73,6 +87,16 @@ P_ignição = 1 − Π (1 − p_j)
 ```
 
 Na primeira execução o Gradle baixa a distribuição e o JDK 25.
+
+### Demonstração
+
+```
+./gradlew :pyrosim-app:run --args="results/demo"
+```
+
+Gera em `pyrosim-app/results/demo/` um PNG a cada 50 passos, o `final.png` e o `metricas.csv`
+(`step,unburned,burning,burned,non_burnable,burned_area_ha`, vírgula e ponto decimal). No Excel em
+português, importe o CSV indicando ponto como separador decimal.
 
 ## Roadmap
 

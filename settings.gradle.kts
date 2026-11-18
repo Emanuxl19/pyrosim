@@ -4,4 +4,4 @@ plugins {
 
 rootProject.name = "pyrosim"
 
-include("pyrosim-core", "pyrosim-cpu")
+include("pyrosim-core", "pyrosim-cpu", "pyrosim-export", "pyrosim-app")
