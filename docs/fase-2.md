@@ -18,7 +18,7 @@ comprovada por testes e benchmark honesto (JMH, contando transferência de dados
 | 1 | Sondagem: TornadoVM enxerga a GPU e roda kernel `float`; `double` é recusado | feito |
 | 2 | Contrato `FireSimulation` como testes reutilizáveis (test fixtures) + `restore` | feito |
 | 3 | Kernel `float` e `GpuFireEngine` | feito |
-| 4 | Equivalência CPU × GPU: probabilidade, um passo, trajetórias | |
+| 4 | Equivalência CPU × GPU: probabilidade, um passo, trajetórias | feito |
 | 5 | Benchmark JMH: CPU 1 thread, CPU paralelo, GPU | |
 | 6 | Exploração: estado residente na GPU, sem transferência a cada passo | |
 
@@ -37,3 +37,13 @@ comprovada por testes e benchmark honesto (JMH, contando transferência de dados
 - **O que o OpenCL gerado mostra:** tudo em `float` (`pow`, `exp`); o `CounterRng` do core compilado dentro do
   kernel, com a parte que só depende da semente já pré-calculada (a semente é constante por motor); e uso de
   `fma` no cálculo do vento, que arredonda diferente da CPU nas últimas casas.
+
+## Resultado da equivalência (tarefa 4)
+
+- **Fórmula:** a versão float do kernel, rodando na JVM, bate com o `SpreadRule` a 1e-5 em 23.040 células de 40
+  cenários aleatórios (`GpuKernelsTest`).
+- **Um passo do mesmo estado:** ressincronizando a GPU com a CPU a cada passo, por 120 passos, 20.798 células na
+  frente do fogo comparadas, **nenhuma** com destino diferente. O teste aceitaria diferença onde `|r − p| < 1e-4`.
+- **Trajetórias longas:** 3 sementes, 250 passos, grade 256×256: CPU e GPU **idênticas célula por célula**, sem
+  nenhuma divergência. A diferença de precisão em `p` é tão pequena que nenhum sorteio caiu dentro dela. O teste
+  só exige área queimada a 2%, porque com outras sementes ou grades maiores uma divergência é possível.

@@ -3,10 +3,9 @@ package io.github.emanuxl19.pyrosim.cpu;
 import static io.github.emanuxl19.pyrosim.core.CellState.BURNED;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import io.github.emanuxl19.pyrosim.core.CounterRng;
 import io.github.emanuxl19.pyrosim.core.FireSimulation;
-import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.core.SpreadParameters;
+import io.github.emanuxl19.pyrosim.core.TestLandscapes;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +16,7 @@ class ParallelEngineTest {
 
     @Test
     void paraleloDaExatamenteOMesmoResultadoQueUmaThreadPassoAPasso() {
-        var terreno = terrenoVariado(256);
+        var terreno = TestLandscapes.varied(256);
         FireSimulation umaThread = new CpuFireEngine(terreno, VENTO, PARAMS, 99L);
         FireSimulation paralelo = CpuFireEngine.parallel(terreno, VENTO, PARAMS, 99L);
         acender(umaThread);
@@ -33,7 +32,7 @@ class ParallelEngineTest {
 
     @Test
     void paraleloContinuaIgualDepoisDoReset() {
-        var terreno = terrenoVariado(128);
+        var terreno = TestLandscapes.varied(128);
         FireSimulation umaThread = new CpuFireEngine(terreno, VENTO, PARAMS, 5L);
         FireSimulation paralelo = CpuFireEngine.parallel(terreno, VENTO, PARAMS, 5L);
 
@@ -57,25 +56,6 @@ class ParallelEngineTest {
         motor.ignite(40, 200);
         motor.ignite(128, 128);
         motor.ignite(220, 30);
-    }
-
-    /** Morros, combustível e umidade variando por célula e um lago no meio, para exercitar todos os caminhos. */
-    private static Landscape terrenoVariado(int lado) {
-        var terreno = Landscape.flat(lado, lado, 10f, 1f, 0f);
-        for (int y = 0; y < lado; y++) {
-            for (int x = 0; x < lado; x++) {
-                int i = y * lado + x;
-                terreno.setElevation(x, y, (float) (30 * Math.sin(x / 11.0) + 25 * Math.cos(y / 17.0)));
-                terreno.setFuel(x, y, 0.5f + 0.5f * CounterRng.uniform(1L, 0, i));
-                terreno.setMoisture(x, y, 0.3f * CounterRng.uniform(2L, 0, i));
-                int dx = x - lado / 2 - lado / 8;
-                int dy = y - lado / 2;
-                if (dx * dx + dy * dy < (lado / 12) * (lado / 12)) {
-                    terreno.setBarrier(x, y);
-                }
-            }
-        }
-        return terreno;
     }
 
     private static int contarQueimadas(byte[] estado) {

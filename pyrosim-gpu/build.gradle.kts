@@ -7,6 +7,7 @@ val tornadoVersion = "8.1.0-jdk22plus"
 dependencies {
     api(project(":pyrosim-core"))
     testImplementation(testFixtures(project(":pyrosim-core")))
+    testImplementation(project(":pyrosim-cpu"))
     implementation("io.github.beehive-lab:tornado-api:$tornadoVersion")
     runtimeOnly("io.github.beehive-lab:tornado-runtime:$tornadoVersion")
     runtimeOnly("io.github.beehive-lab:tornado-drivers-opencl:$tornadoVersion")
