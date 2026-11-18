@@ -108,9 +108,24 @@ outubro.
 | Classe de cobertura | 0,577 | 1,22 |
 | Acaso | 0,500 | 1,00 |
 
-Adicionar a borda reduziu o desempenho no teste temporal. Categorias raras receberam taxas relativamente altas
-mesmo com zero detecções de treino devido à suavização. O mapa exportado representa a variante com borda e
-marca em ciano as detecções de 2026.
+Adicionar a borda reduziu o desempenho no teste temporal porque a distribuição dos focos entre as categorias
+mudou de 2023 para 2026. O multiplicador é a fatia dos focos dividida pela fatia das células. Acima de 1 indica
+mais focos do que a área da categoria explicaria.
+
+| Categoria | Células | Focos 2023 | Focos 2026 |
+|---|---:|---:|---:|
+| Floresta, interior | 22,3% | 21,2% (×0,95) | 37,0% (×1,66) |
+| Floresta, borda | 47,2% | 53,1% (×1,13) | 47,7% (×1,01) |
+| Pasto, borda | 24,3% | 23,3% (×0,96) | 13,0% (×0,53) |
+| Pasto, interior | 5,0% | 2,2% (×0,44) | 2,2% (×0,45) |
+
+Em 2023, a borda da floresta concentrou mais focos. Em 2026, o interior da floresta concentrou mais focos, mas o
+modelo o deixou atrás da borda do pasto (taxa 0,00365 contra 0,00367). As categorias raras que a suavização pôs
+no topo somam cerca de 0,1% das células e quase não alteram a AUC. Duas hipóteses ainda não foram testadas:
+áreas desmatadas depois de 2021 que o WorldCover ainda mostra como floresta, e o pixel de 375 m do VIIRS, maior
+que a célula de 30 m usada para classificar o foco. O mapa exportado representa a variante com borda e marca em
+ciano as detecções de 2026. Elas se concentram no terço norte da grade, o que indica um sinal espacial mais forte
+que a classe de cobertura.
 
 ## Como reproduzir
 
