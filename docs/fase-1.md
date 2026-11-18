@@ -18,7 +18,7 @@ até passar (verde) e refatora. Os papéis se alternam a cada tarefa.
 | 1 | Tipos do domínio: `CellState`, `Landscape`, `Weather`, `SpreadParameters` | Claude | Claude | feito |
 | 2 | `CounterRng`: número aleatório reproduzível por (semente, passo, célula) | Claude | Claude | feito |
 | 3 | `SpreadRule`: probabilidade de ignição | Claude | **Emanuel** | feito |
-| 4 | `FireSimulation` + `CpuFireEngine`: ignição, passo com double buffering, reset | **Emanuel** | Claude | próxima |
+| 4 | `FireSimulation` + `CpuFireEngine`: ignição, passo com double buffering, reset | Claude (a pedido) | Claude | feito |
 | 5 | Motor: barreiras, bordas, reprodutibilidade por semente | Claude | **Emanuel** | |
 | 6 | Isotropia: frente circular sem vento; calibrar `diagonalFactor` | **Emanuel** | Claude | |
 | 7 | Motor paralelo (multithread) com resultado idêntico ao de 1 thread | Claude | **Emanuel** | |

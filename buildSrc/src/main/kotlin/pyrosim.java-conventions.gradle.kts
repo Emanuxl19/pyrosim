@@ -1,5 +1,5 @@
 plugins {
-    java
+    `java-library`
 }
 
 group = "io.github.emanuxl19.pyrosim"
