@@ -99,6 +99,13 @@ public final class LandCoverRaster implements LandCoverSource {
         return field.getAsDoubles();
     }
 
+    /** Índice do pixel que contém o ponto, dentro do recorte ({@code linha * largura + coluna}); −1 fora dele. */
+    public int pixelAt(double latitude, double longitude) {
+        int x = (int) Math.floor((longitude - west) / degreesPerPixelX);
+        int y = (int) Math.floor((north - latitude) / degreesPerPixelY);
+        return x < 0 || y < 0 || x >= width || y >= height ? -1 : y * width + x;
+    }
+
     /** Classe do pixel que contém o ponto; 0 fora do recorte. */
     public int classAt(double latitude, double longitude) {
         int x = (int) Math.floor((longitude - west) / degreesPerPixelX);

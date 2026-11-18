@@ -35,7 +35,15 @@ public final class InpeFocos {
         return String.format(Locale.ROOT, MONTHLY_URL, month.format(MONTH));
     }
 
-    /** Baixa (uma vez) o ZIP do mês e extrai o CSV no cache; devolve o caminho do CSV. */
+    /** Em 2026 o INPE publica o mês em CSV direto, sem ZIP. */
+    public static String monthlyCsvUrl(YearMonth month) {
+        return monthlyUrl(month).replace(".zip", ".csv");
+    }
+
+    /**
+     * Baixa (uma vez) o mês e devolve o caminho do CSV no cache. Tenta o ZIP (meses antigos); se o INPE responder
+     * 404, baixa o CSV direto (meses de 2026).
+     */
     public static Path monthlyBrazil(YearMonth month) throws IOException {
         Path directory = Downloads.cacheRoot().resolve("inpe");
         String name = "focos_mensal_br_" + month.format(MONTH);
@@ -43,7 +51,16 @@ public final class InpeFocos {
         if (Files.exists(csv)) {
             return csv;
         }
-        Path zip = Downloads.fetchIfMissing(URI.create(monthlyUrl(month)), directory.resolve(name + ".zip"));
+        Path zip;
+        try {
+            zip = Downloads.fetchIfMissing(URI.create(monthlyUrl(month)), directory.resolve(name + ".zip"));
+        } catch (IOException e) {
+            if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
+                throw e;
+            }
+            Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
+            return csv;
+        }
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
                 if (entry.getName().endsWith(".csv")) {

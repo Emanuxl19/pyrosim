@@ -97,4 +97,17 @@ class LandCoverRasterTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("fora");
     }
+
+    @Test
+    void cadaPixelDoRecorteTemUmIndiceProprio() throws IOException {
+        var raster = LandCoverRaster.read(tiff, latDoPixel(200), latDoPixel(10), lonDoPixel(10), lonDoPixel(230));
+
+        int a = raster.pixelAt(latDoPixel(50), lonDoPixel(30));
+        int mesmoPixel = raster.pixelAt(latDoPixel(50) + PIXEL / 4, lonDoPixel(30) - PIXEL / 4);
+        int vizinhoLeste = raster.pixelAt(latDoPixel(50), lonDoPixel(31));
+
+        assertThat(a).isNotNegative().isEqualTo(mesmoPixel);
+        assertThat(vizinhoLeste).isEqualTo(a + 1);
+        assertThat(raster.pixelAt(-10, -70)).isEqualTo(-1);
+    }
 }

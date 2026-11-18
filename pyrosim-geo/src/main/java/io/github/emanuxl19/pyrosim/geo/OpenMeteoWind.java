@@ -11,8 +11,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Vento histórico a 10 m do Open-Meteo (reanálise ERA5, aberto e sem chave), hora a hora, em UTC.
@@ -44,33 +42,19 @@ public final class OpenMeteoWind {
 
     /** Lê o JSON do Open-Meteo sem biblioteca: só os três vetores horários interessam. */
     static List<Hour> parse(String json) {
-        List<String> times = array(json, "time");
-        List<String> speeds = array(json, "wind_speed_10m");
-        List<String> directions = array(json, "wind_direction_10m");
+        List<String> times = OpenMeteoJson.array(json, "hourly", "time");
+        List<String> speeds = OpenMeteoJson.array(json, "hourly", "wind_speed_10m");
+        List<String> directions = OpenMeteoJson.array(json, "hourly", "wind_direction_10m");
         List<Hour> hours = new ArrayList<>();
         for (int i = 0; i < times.size(); i++) {
             String speed = speeds.get(i);
             String direction = directions.get(i);
             if (!speed.equals("null") && !direction.equals("null")) {
-                hours.add(new Hour(LocalDateTime.parse(times.get(i).replace("\"", "")),
+                hours.add(new Hour(LocalDateTime.parse(times.get(i)),
                         Double.parseDouble(speed), Double.parseDouble(direction)));
             }
         }
         return hours;
-    }
-
-    private static List<String> array(String json, String name) {
-        // os vetores horários vêm depois de "hourly"; "time" também aparece em "hourly_units"
-        int hourly = json.indexOf("\"hourly\":{");
-        Matcher m = Pattern.compile("\"" + Pattern.quote(name) + "\":\\[([^\\]]*)\\]").matcher(json);
-        if (hourly < 0 || !m.find(hourly)) {
-            throw new IllegalArgumentException("resposta do Open-Meteo sem o vetor " + name);
-        }
-        List<String> values = new ArrayList<>();
-        for (String v : m.group(1).split(",")) {
-            values.add(v.trim());
-        }
-        return values;
     }
 
     /** Converte velocidade e direção meteorológica (de onde vem) no vetor do simulador (para onde sopra). */
