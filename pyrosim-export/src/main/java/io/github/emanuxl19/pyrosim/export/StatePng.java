@@ -41,7 +41,8 @@ public final class StatePng {
         }
     }
 
-    static BufferedImage render(Landscape landscape, byte[] state) {
+    /** Mesma imagem do {@link #write}, para quem quiser desenhar por cima antes de gravar. */
+    public static BufferedImage render(Landscape landscape, byte[] state) {
         int width = landscape.width();
         int height = landscape.height();
         if (state.length != landscape.cellCount()) {

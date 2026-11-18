@@ -7,6 +7,8 @@ import static org.lwjgl.system.MemoryUtil.NULL;
 import io.github.emanuxl19.pyrosim.core.FireSimulation;
 import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.core.StepMetrics;
+import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
+import io.github.emanuxl19.pyrosim.gpu.GpuFireEngine;
 import io.github.emanuxl19.pyrosim.gpu.GpuSupport;
 import io.github.emanuxl19.pyrosim.vulkan.OrbitCamera;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainMesh;
@@ -14,6 +16,7 @@ import io.github.emanuxl19.pyrosim.vulkan.TerrainPicker;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainRenderer;
 import io.github.emanuxl19.pyrosim.vulkan.VulkanContext;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.Locale;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFWErrorCallback;
@@ -27,16 +30,23 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * Uso: {@code ./gradlew :pyrosim-app:viewer --args="--engine=gpu --size=512"}. Com
  * {@code --capture=arquivo.png --frames=N}, roda N quadros, grava o último num PNG e fecha; {@code --click=x,y} simula
  * um clique nesse ponto da tela (de −1 a 1, y para baixo) no primeiro quadro, para testar a ignição pelo mouse.
+ * {@code --scenario=careiro} troca o terreno procedural pelo cenário real de Careiro (AM), outubro de 2023: os focos
+ * VIIRS de cada dia acendem quando o relógio da simulação chega ao dia ({@value #STEPS_PER_DAY} passos por dia).
  */
 public final class FireViewer {
 
-    private static final float VERTICAL_EXAGGERATION = 3f;
+    private static final float DEMO_EXAGGERATION = 3f;
+    /** O relevo de Careiro varia ~70 m em 15 km: sem exagero maior, ele some na tela. */
+    private static final float REAL_EXAGGERATION = 8f;
+    static final int STEPS_PER_DAY = 24;
     private static final int CLICK_TOLERANCE_PIXELS = 5;
 
     private final Landscape landscape;
     private final FireSimulation engine;
     private final String engineName;
     private final int side;
+    private final float verticalExaggeration;
+    private final RealScenario scenario;
     private final OrbitCamera camera;
     private final long window;
     private TerrainRenderer renderer;
@@ -50,14 +60,23 @@ public final class FireViewer {
     private double lastX;
     private double lastY;
 
-    private FireViewer(long window, Landscape landscape, FireSimulation engine, String engineName, int side) {
+    private FireViewer(long window, Landscape landscape, FireSimulation engine, String engineName, int side,
+                       RealScenario scenario) {
         this.window = window;
         this.landscape = landscape;
         this.engine = engine;
         this.engineName = engineName;
         this.side = side;
+        this.scenario = scenario;
+        this.verticalExaggeration = scenario == null ? DEMO_EXAGGERATION : REAL_EXAGGERATION;
         float mapSize = side * landscape.cellSizeMeters();
-        this.camera = new OrbitCamera(new Vector3f(0, 50 * VERTICAL_EXAGGERATION, 0), mapSize * 1.35f, 15f, 50f);
+        double meanElevation = 0;
+        for (float e : landscape.elevation()) {
+            meanElevation += e;
+        }
+        meanElevation /= landscape.cellCount();
+        this.camera = new OrbitCamera(new Vector3f(0, (float) meanElevation * verticalExaggeration, 0),
+                mapSize * 1.35f, 15f, 50f);
     }
 
     public static void main(String[] args) throws Exception {
@@ -67,6 +86,7 @@ public final class FireViewer {
         int captureFrames = 120;
         int stepsPerFrame = 1;
         float[] click = null;
+        boolean real = false;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -81,6 +101,8 @@ public final class FireViewer {
                 click = new float[] {Float.parseFloat(xy[0]), Float.parseFloat(xy[1])};
             } else if (arg.startsWith("--speed=")) {
                 stepsPerFrame = Integer.parseInt(arg.substring(8));
+            } else if (arg.equals("--scenario=careiro")) {
+                real = true;
             }
         }
         if (gpu && !GpuSupport.isAvailable()) {
@@ -99,16 +121,29 @@ public final class FireViewer {
             throw new IllegalStateException("não foi possível criar a janela");
         }
 
-        Landscape landscape = FireDemo.proceduralLandscape(side);
-        FireDemo.Engine choice = gpu ? FireDemo.Engine.GPU : FireDemo.Engine.CPU;
-        FireSimulation engine = FireDemo.createEngine(landscape, choice);
-        FireDemo.igniteDefault(engine, side);
+        RealScenario scenario = null;
+        Landscape landscape;
+        FireSimulation engine;
+        if (real) {
+            System.out.println("carregando o cenario de Careiro (relevo, cobertura, focos e vento reais)...");
+            scenario = RealScenario.careiro2023(RealScenario.DROUGHT_MOISTURE_FACTOR);
+            landscape = scenario.landscape;
+            side = scenario.grid.width();
+            engine = gpu
+                    ? new GpuFireEngine(landscape, scenario.weather, FireDemo.PARAMS, FireDemo.SEED)
+                    : CpuFireEngine.parallel(landscape, scenario.weather, FireDemo.PARAMS, FireDemo.SEED);
+        } else {
+            landscape = FireDemo.proceduralLandscape(side);
+            engine = FireDemo.createEngine(landscape, gpu ? FireDemo.Engine.GPU : FireDemo.Engine.CPU);
+            FireDemo.igniteDefault(engine, side);
+        }
         try (VulkanContext ctx = new VulkanContext(window)) {
             String engineName = gpu ? "GPU " + GpuSupport.describe() : "CPU paralela";
-            var viewer = new FireViewer(window, landscape, engine, engineName, side);
+            var viewer = new FireViewer(window, landscape, engine, engineName, side, scenario);
             viewer.stepsPerFrame = stepsPerFrame;
             viewer.simulatedClick = click;
-            try (TerrainRenderer renderer = new TerrainRenderer(ctx, TerrainMesh.build(landscape, VERTICAL_EXAGGERATION), side, side)) {
+            TerrainMesh mesh = TerrainMesh.build(landscape, viewer.verticalExaggeration);
+            try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side)) {
                 viewer.renderer = renderer;
                 viewer.installCallbacks();
                 // sem acentos: o console do Windows não usa UTF-8
@@ -141,7 +176,7 @@ public final class FireViewer {
             }
             if (running) {
                 for (int i = 0; i < stepsPerFrame; i++) {
-                    engine.step();
+                    advance();
                 }
             }
             if (capture != null && frame == captureFrames) {
@@ -168,13 +203,29 @@ public final class FireViewer {
         }
     }
 
+    /** Um passo; no cenário real, a cada virada de dia acende os focos daquele dia antes do passo. */
+    private void advance() {
+        if (scenario != null && engine.stepCount() % STEPS_PER_DAY == 0) {
+            LocalDate day = currentDay();
+            if (!day.isAfter(scenario.lastDay)) {
+                scenario.igniteDay(engine, day);
+            }
+        }
+        engine.step();
+    }
+
+    private LocalDate currentDay() {
+        return scenario.firstDay.plusDays(engine.stepCount() / STEPS_PER_DAY);
+    }
+
     private String title(double fps) {
         StepMetrics metrics = StepMetrics.of(engine.stepCount(), engine.snapshot());
         String state = running ? "" : "  [PAUSADO]";
+        String place = scenario == null ? "" : "  |  " + scenario.name + ", dia " + currentDay();
         return String.format(Locale.of("pt", "BR"),
-                "PyroSim  |  %s  |  passo %d  |  %.1f ha  |  %.0f fps  |  %d passo(s)/quadro%s"
+                "PyroSim%s  |  %s  |  passo %d  |  %.1f ha  |  %.0f fps  |  %d passo(s)/quadro%s"
                         + "  —  arrastar: girar · roda: zoom · clique: acender · Espaço: pausa · R: recomeçar · +/−: velocidade",
-                engineName, engine.stepCount(), metrics.burnedAreaHectares(landscape.cellSizeMeters()), fps,
+                place, engineName, engine.stepCount(), metrics.burnedAreaHectares(landscape.cellSizeMeters()), fps,
                 stepsPerFrame, state);
     }
 
@@ -189,7 +240,9 @@ public final class FireViewer {
                 case GLFW_KEY_SPACE -> running = !running;
                 case GLFW_KEY_R -> {
                     engine.reset();
-                    FireDemo.igniteDefault(engine, side);
+                    if (scenario == null) {
+                        FireDemo.igniteDefault(engine, side);
+                    }
                 }
                 case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> stepsPerFrame = Math.min(stepsPerFrame * 2, 64);
                 case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> stepsPerFrame = Math.max(stepsPerFrame / 2, 1);
@@ -231,7 +284,7 @@ public final class FireViewer {
 
     /** Acende a célula sob o ponto da tela; x e y de −1 a 1, com y crescendo para baixo. */
     private void igniteAt(float ndcX, float ndcY) {
-        TerrainPicker.pick(landscape, VERTICAL_EXAGGERATION, camera.viewProjection(renderer.aspectRatio()), ndcX, ndcY)
+        TerrainPicker.pick(landscape, verticalExaggeration, camera.viewProjection(renderer.aspectRatio()), ndcX, ndcY)
                 .ifPresent(cell -> {
                     boolean lit = engine.ignite(cell.x(), cell.y());
                     System.out.println("clique na celula (" + cell.x() + ", " + cell.y() + ")" + (lit ? ": acesa" : ""));
