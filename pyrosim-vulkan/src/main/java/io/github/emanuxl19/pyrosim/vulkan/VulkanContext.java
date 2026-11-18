@@ -35,7 +35,6 @@ import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkMemoryAllocateInfo;
 import org.lwjgl.vulkan.VkMemoryRequirements;
 import org.lwjgl.vulkan.VkPhysicalDevice;
-import org.lwjgl.vulkan.VkPhysicalDeviceFeatures2;
 import org.lwjgl.vulkan.VkPhysicalDeviceMemoryProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 import org.lwjgl.vulkan.VkPhysicalDeviceVulkan13Features;
@@ -186,14 +185,12 @@ public final class VulkanContext implements AutoCloseable {
         VkPhysicalDeviceVulkan13Features vulkan13 = VkPhysicalDeviceVulkan13Features.calloc(stack).sType$Default()
                 .dynamicRendering(true)
                 .synchronization2(true);
-        VkPhysicalDeviceFeatures2 features = VkPhysicalDeviceFeatures2.calloc(stack).sType$Default()
-                .pNext(vulkan13);
         VkDeviceQueueCreateInfo.Buffer queues = VkDeviceQueueCreateInfo.calloc(1, stack);
         queues.get(0).sType$Default()
                 .queueFamilyIndex(queueFamily)
                 .pQueuePriorities(stack.floats(1f));
         VkDeviceCreateInfo info = VkDeviceCreateInfo.calloc(stack).sType$Default()
-                .pNext(features)
+                .pNext(vulkan13)
                 .pQueueCreateInfos(queues)
                 .ppEnabledExtensionNames(stack.pointers(stack.UTF8(VK_KHR_SWAPCHAIN_EXTENSION_NAME)));
         PointerBuffer pDevice = stack.mallocPointer(1);

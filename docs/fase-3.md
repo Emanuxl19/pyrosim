@@ -8,8 +8,8 @@ GPU (TornadoVM) ou na CPU.
 - LWJGL **3.4.3** (GLFW, Vulkan, shaderc) e JOML **1.10.9**. No Windows o Vulkan vem do driver (`vulkan-1.dll`).
 - Intel UHD com **Vulkan 1.4**: o renderer usa *dynamic rendering* e *synchronization2* (Vulkan 1.3), que dispensam
   render pass e framebuffers.
-- **Sem camada de validação**: só há as camadas do Steam; a de validação vem com o Vulkan SDK. Por isso todo
-  retorno do Vulkan é conferido e vira exceção com o nome da chamada.
+- A camada de validação Khronos vem com o Vulkan SDK e é usada para diagnóstico. O renderer confere os códigos
+  de retorno do Vulkan e inclui o nome da chamada nas exceções.
 - Shaders em GLSL compilados para SPIR-V **em tempo de execução** pelo shaderc: não precisa do SDK.
 
 ## Quadro
@@ -66,9 +66,17 @@ o resto foi verificado por captura:
 - **Desempenho:** ~52–54 quadros por segundo em média, nos dois motores (o teto é 60, pelo vsync; a média
   inclui a largada, com a compilação dos shaders e do kernel).
 
+### Redimensionamento e validação Vulkan
+
+Em 18/11/2026, na Intel UHD com a simulação na GPU, a cena voltou a ser desenhada após maximizar, minimizar,
+restaurar e voltar ao tamanho original. A simulação continua avançando enquanto a janela está minimizada.
+
+A `VK_LAYER_KHRONOS_validation` 1.4.363, com validação de sincronização, apontou que `dynamicRendering` e
+`synchronization2` chegavam desabilitados ao dispositivo. A sobrecarga de `pNext` do LWJGL sobrescrevia o elo
+que continha `VkPhysicalDeviceVulkan13Features`. A correção liga essa estrutura diretamente a `VkDeviceCreateInfo`.
+O log da camada registrou zero erros e zero avisos no novo teste, incluindo os eventos de janela e o fechamento.
+
 ## Pendências
 
 - Setas do campo de vento e texto na tela (hoje a telemetria vai no título da janela).
 - Fumaça e efeitos volumétricos.
-- Camada de validação do Vulkan (instalar o Vulkan SDK) para pegar erros de uso da API.
-- Testar redimensionar e minimizar a janela à mão; o código recria a swapchain, mas só a captura foi verificada.
