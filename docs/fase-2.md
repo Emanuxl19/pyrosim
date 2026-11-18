@@ -17,7 +17,7 @@ comprovada por testes e benchmark honesto (JMH, contando transferência de dados
 |---|---|---|
 | 1 | Sondagem: TornadoVM enxerga a GPU e roda kernel `float`; `double` é recusado | feito |
 | 2 | Contrato `FireSimulation` como testes reutilizáveis (test fixtures) + `restore` | feito |
-| 3 | Kernel `float` e `GpuFireEngine` | |
+| 3 | Kernel `float` e `GpuFireEngine` | feito |
 | 4 | Equivalência CPU × GPU: probabilidade, um passo, trajetórias | |
 | 5 | Benchmark JMH: CPU 1 thread, CPU paralelo, GPU | |
 | 6 | Exploração: estado residente na GPU, sem transferência a cada passo | |
@@ -31,3 +31,9 @@ comprovada por testes e benchmark honesto (JMH, contando transferência de dados
   são idênticos na CPU e na GPU, e a diferença fica só nas últimas casas de `p`.
 - **Critério de equivalência** (do README): partindo do mesmo estado, um passo da GPU só pode diferir da CPU em
   células com `|r − p| < ε`.
+- **Prova de que roda na GPU.** Os testes rodam com `-Dtornado.recover.bailout=False`: se a compilação para a GPU
+  falhar, o TornadoVM lança erro em vez de executar o Java na CPU em silêncio. Com `-Dtornado.printKernel=True`
+  e `-Dtornado.threadInfo=True` dá para ver o OpenCL gerado e o dispositivo (`Intel(R) UHD Graphics`).
+- **O que o OpenCL gerado mostra:** tudo em `float` (`pow`, `exp`); o `CounterRng` do core compilado dentro do
+  kernel, com a parte que só depende da semente já pré-calculada (a semente é constante por motor); e uso de
+  `fma` no cálculo do vento, que arredonda diferente da CPU nas últimas casas.

@@ -14,5 +14,6 @@ dependencies {
 
 tasks.test {
     // os drivers chamam a biblioteca nativa do OpenCL por java.lang.foreign
-    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dtornado.enabled.backends=opencl")
+    // bailout desligado: se a compilação para a GPU falhar, o teste falha em vez de rodar o Java na CPU em silêncio
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dtornado.enabled.backends=opencl", "-Dtornado.recover.bailout=False")
 }
