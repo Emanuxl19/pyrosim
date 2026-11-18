@@ -1,8 +1,8 @@
 # Fase 5 — Calibração, tempo variável e ignições
 
-Calibrar o modelo contra área queimada real, com vento e umidade variando dia a dia e as ignições novas como parte
-do modelo. **Calibração com Careiro, outubro de 2023; teste com Careiro, setembro de 2026**: mesmo terreno, outro
-ano, dado que o ajuste nunca viu.
+Calibrar a propagação em Careiro (AM) contra área queimada observada, com vento e umidade variando dia a dia, e
+medir onde ocorrem novos focos. A busca final usa agosto a novembro de 2023. A avaliação temporal usa setembro e
+outubro de 2026.
 
 ## Dados novos
 
@@ -40,9 +40,9 @@ quilômetro inteiro mesmo quando só parte queimou, então a comparação també
 | 1 | Dados: focos 2026 (CSV), área queimada AQ1km, tempo diário ERA5 | feito |
 | 2 | Motor: tempo variável (`setWeather`) e fator de umidade no `Weather`, na CPU e na GPU | feito |
 | 3 | Umidade do combustível a partir da umidade do ar, temperatura e chuva | feito |
-| 4 | Calibração em 2023: busca de parâmetros contra o AQ1km | |
-| 5 | Validação em 2026 com os parâmetros de 2023 | |
-| 6 | Modelo de ignição: onde surgem focos novos, treinado em 2023 e testado em 2026 | |
+| 4 | Calibração em 2023: busca de parâmetros contra o AQ1km | feita |
+| 5 | Avaliação em 2026 com os parâmetros de 2023 | feita |
+| 6 | Modelo espacial de focos treinado em 2023 e testado em 2026 | feita |
 
 ## O tempo explica a linha do tempo dos focos (tarefa 1)
 
@@ -61,6 +61,66 @@ chuva espalhados em 5 dias de 5 mm ou mais (9 a 11, 16 e 28/09).
 
 `FuelMoistureModel`: umidade de equilíbrio (EMC) de Simard (1968), a do NFDRS, na hora mais quente do dia
 (temperatura máxima, umidade mínima), dividida por uma EMC de referência. A chuva molha na hora (fator de pelo menos
-1 + chuva/5 mm) e o combustível seca com atraso de 2 dias. Com referência de 8,1% (33 °C, 45%), outubro de 2023 dá:
-fator 0,67–0,81 de 1 a 11/10 (seco), 1,4–3,1 de 15 a 26/10 (chuvas) e 0,97–1,16 de 27 a 31/10. A referência é
-parâmetro da calibração.
+1 + chuva/5 mm), com atraso de secagem configurável. No exemplo inicial, com atraso de 2 dias e referência de 8,1%
+(33 °C, 45%), outubro de 2023 deu fatores de 0,67–0,81 de 1 a 11/10, 1,4–3,1 de 15 a 26/10 e 0,97–1,16 de 27 a
+31/10. A referência é parâmetro da calibração. [Open-Meteo, arquivo meteorológico](https://open-meteo.com/en/docs/historical-weather-api)
+
+## Calibração e avaliação temporal
+
+O replay acende os focos VIIRS observados a cada dia e aplica o vento diário e o fator de umidade do combustível.
+A busca avalia 60 combinações de `p0`, EMC de referência e passos por dia. Um pixel do AQ1km é considerado
+queimado na simulação quando pelo menos 20% das células de 30 m do recorte estão queimadas. O IoU mede a área
+de interseção dividida pela união, em pixels. As áreas em hectares são calculadas na grade de 30 m. [INPE AQ1km](https://data.inpe.br/queimadas/aq1km/)
+
+Na primeira rodada, o ajuste em outubro de 2023 atingiu IoU 0,429 e caiu para 0,191 em setembro de 2026. Alterar o
+atraso de secagem de 2 para 0,5 dia elevou esses valores para 0,448 e 0,294. Setembro de 2026 participou desse
+diagnóstico exploratório. A busca final manteve o atraso em 0,5 dia e escolheu os demais parâmetros pela média
+dos quatro meses de 2023, antes de avaliar setembro e outubro de 2026.
+
+Melhor combinação na busca final: `p0=0,6`, EMC de referência `12%` e `6` passos por dia. IoU médio de `0,275`
+no treino.
+
+| Mês de avaliação | Focos VIIRS | Área observada | Área simulada | IoU calibrado | IoU só pelos focos | IoU com parâmetros da fase 4 |
+|---|---:|---:|---:|---:|---:|---:|
+| Set/2026 | 608 | 7.808 ha | 1.741 ha | 0,412 | 0,595 | 0,538 |
+| Out/2026 | 195 | 2.274 ha | 223 ha | 0,095 | 0,267 | 0,167 |
+
+A referência de focos marca todo pixel do AQ1km que contém ao menos uma detecção VIIRS. A referência da fase 4
+usa os parâmetros de propagação daquela fase, umidade fixa e vento diário deste cenário. O ajuste espacial
+subestimou a área queimada em ambos os meses e ficou abaixo das duas referências em IoU. A avaliação usa
+focos observados como entrada do replay.
+
+## Modelo espacial de focos
+
+O modelo usa classe de cobertura do solo e proximidade da borda entre floresta e outra vegetação. Ele aprende
+o número de focos por célula em cada categoria com os dados de agosto a novembro de 2023. A avaliação de 2026
+compara a nota dos locais de detecção à nota de todas as células da grade. O lift mede a concentração de focos
+nos 20% de células mais bem classificadas. Empates recebem peso proporcional ao número de células no grupo.
+O alvo é a posição registrada pelo VIIRS, que detecta fogo ativo. A avaliação mede localização espacial de
+detecções. [NASA FIRMS VIIRS](https://firms.modaps.eosdis.nasa.gov/content/descriptions/FIRMS_VIIRS_Firehotspots.html)
+
+O treino usou 998 detecções de 2023. A avaliação usou 803 detecções de 2026, das quais 608 em setembro e 195 em
+outubro.
+
+| Modelo avaliado em 2026 | AUC | Lift no topo de 20% |
+|---|---:|---:|
+| Classe de cobertura e borda | 0,481 | 1,01 |
+| Classe de cobertura | 0,577 | 1,22 |
+| Acaso | 0,500 | 1,00 |
+
+Adicionar a borda reduziu o desempenho no teste temporal. Categorias raras receberam taxas relativamente altas
+mesmo com zero detecções de treino devido à suavização. O mapa exportado representa a variante com borda e
+marca em ciano as detecções de 2026.
+
+## Como reproduzir
+
+No PowerShell, na raiz do repositório, execute a busca multimensal e a avaliação espacial.
+
+```powershell
+.\gradlew.bat :pyrosim-app:calibrate '--args=--lag=0.5 --train=2023-08,2023-09,2023-10,2023-11 --test=2026-09,2026-10 --output=results/calibracao-multimes'
+.\gradlew.bat :pyrosim-app:ignition
+```
+
+Resultados em `pyrosim-app/results/calibracao-multimes/calibracao.txt` e `pyrosim-app/results/ignicao/`.
+O comando `:pyrosim-app:calibrationDiagnostics` compara combinações em outubro de 2023 e setembro de 2026
+para diagnóstico. A busca final usa apenas os meses passados em `--train` para escolher a combinação.

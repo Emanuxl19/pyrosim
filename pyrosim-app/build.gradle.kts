@@ -41,3 +41,29 @@ tasks.register<JavaExec>("scenario") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs)
 }
+
+// ./gradlew :pyrosim-app:calibrate — calibra em Careiro out/2023 contra o AQ1km e valida em set/2026
+tasks.register<JavaExec>("calibrate") {
+    group = "application"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.CalibrationRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
+
+// ./gradlew :pyrosim-app:calibrationDiagnostics — a mesma grade de parâmetros em 2023 e 2026, lado a lado
+tasks.register<JavaExec>("calibrationDiagnostics") {
+    group = "application"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.CalibrationDiagnostics"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
+
+tasks.register<JavaExec>("ignition") {
+    group = "application"
+    description = "Avalia o modelo espacial de focos VIIRS em Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.IgnitionRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}

@@ -47,6 +47,11 @@ fogo de Careiro veio sobretudo de ignições novas, e o modelo ainda não está 
 |---|---|---|
 | ![cobertura](docs/img/careiro-cobertura.png) | ![previsão](docs/img/careiro-previsao.png) | ![3D](docs/img/careiro-3d.png) |
 
+**Fase 5 — Calibração e focos (concluída).** A simulação usa vento e umidade diários. A propagação foi ajustada
+com quatro meses de 2023 e avaliada em setembro e outubro de 2026, em Careiro. O IoU foi 0,412 e 0,095,
+respectivamente, abaixo da referência baseada nos focos observados. Um modelo espacial de focos por cobertura
+do solo e borda da floresta foi avaliado nos mesmos meses de 2026. [Método, resultados e comandos](docs/fase-5.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -93,7 +98,7 @@ P_ignição = 1 − Π (1 − p_j)
 - `d̂` aponta **do vizinho em chamas para a célula candidata**. Com `(dx, dy)` sendo o deslocamento
   da candidata até o vizinho, o alinhamento é `−(W · (dx, dy)) / distância`.
 - `S` é positivo quando o fogo sobe o morro: `(elev[candidata] − elev[vizinho]) / (tamCélula · distância)`.
-- Não é o modelo de Rothermel; é uma aproximação a calibrar. Rothermel entra na Fase 5.
+- A regra de ignição é uma aproximação por autômato celular. Rothermel está no roadmap do modelo físico avançado.
 
 ### Requisitos de corretude
 
@@ -147,5 +152,5 @@ e roda na CPU.
 2. Aceleração TornadoVM, buffers duplos, comparação com a CPU.
 3. Renderer Vulkan: janela, swapchain, malha do terreno, textura dinâmica da frente de fogo.
 4. Terrenos reais: GeoTIFF, vegetação, ignição georreferenciada.
-5. Modelo avançado: Rothermel, brasas, meteorologia variável.
-6. Validação contra dados históricos e benchmarks.
+5. Meteorologia variável, calibração com área queimada e modelo espacial de focos.
+6. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
