@@ -32,7 +32,7 @@ Os downloads ficam em `~/.pyrosim/cache` e são feitos uma vez só.
 | 2 | Relevo dos tiles *terrarium* | feito |
 | 3 | Cobertura do solo do GeoTIFF (georreferência pelas tags) | feito |
 | 4 | Tabela classe → combustível, umidade, barreira | feito (valores provisórios) |
-| 5 | Focos do INPE: leitura, filtro por área e data | |
+| 5 | Focos do INPE: leitura, filtro por área e data | feito |
 | 6 | Cenário Careiro 2023: terreno real, ignição pelos primeiros focos, janela 3D e exportação | |
 
 ## Relevo real (tarefa 2)
