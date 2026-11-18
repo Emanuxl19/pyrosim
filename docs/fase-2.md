@@ -16,7 +16,7 @@ comprovada por testes e benchmark honesto (JMH, contando transferência de dados
 | # | Tarefa | Status |
 |---|---|---|
 | 1 | Sondagem: TornadoVM enxerga a GPU e roda kernel `float`; `double` é recusado | feito |
-| 2 | Contrato `FireSimulation` como testes reutilizáveis (test fixtures) + `restore` | |
+| 2 | Contrato `FireSimulation` como testes reutilizáveis (test fixtures) + `restore` | feito |
 | 3 | Kernel `float` e `GpuFireEngine` | |
 | 4 | Equivalência CPU × GPU: probabilidade, um passo, trajetórias | |
 | 5 | Benchmark JMH: CPU 1 thread, CPU paralelo, GPU | |

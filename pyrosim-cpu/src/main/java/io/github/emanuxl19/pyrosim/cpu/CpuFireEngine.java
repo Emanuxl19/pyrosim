@@ -116,4 +116,14 @@ public final class CpuFireEngine implements FireSimulation {
     public byte[] snapshot() {
         return current.clone();
     }
+
+    @Override
+    public void restore(byte[] state, long stepCount) {
+        if (state.length != current.length) {
+            throw new IllegalArgumentException(
+                    "estado com " + state.length + " células para uma grade de " + current.length);
+        }
+        System.arraycopy(state, 0, current, 0, state.length);
+        this.stepCount = stepCount;
+    }
 }

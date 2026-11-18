@@ -26,4 +26,12 @@ public interface FireSimulation {
 
     /** Cópia do estado atual, indexada por {@code y * width + x}. */
     byte[] snapshot();
+
+    /**
+     * Carrega um estado salvo (por exemplo, um {@link #snapshot()}) e o contador de passos. O próximo
+     * {@link #step()} continua dali como se a simulação nunca tivesse parado: o sorteio usa o passo restaurado.
+     *
+     * @throws IllegalArgumentException se o estado não tiver uma célula por posição da grade
+     */
+    void restore(byte[] state, long stepCount);
 }
