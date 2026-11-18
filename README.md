@@ -17,6 +17,18 @@ Quadro de tarefas, convenções e decisões em [docs/fase-1.md](docs/fase-1.md).
 Demonstração 512 × 512 (células de 10 m), vento para leste-nordeste. Cinza: queimado; laranja: frente
 ativa; azul: rio e lago. O rio segura o fogo ao norte, e a faixa úmida em volta do lago fica intacta.
 
+**Fase 2 — Aceleração na GPU (concluída).** O mesmo autômato roda na GPU Intel UHD via TornadoVM 8.1 (OpenCL),
+com kernel só em `float` (a GPU não tem precisão dupla). Em 120 passos ressincronizados e em trajetórias de 250
+passos, CPU e GPU deram resultado idêntico célula por célula; a demonstração acima sai igual byte a byte nos dois.
+Detalhes em [docs/fase-2.md](docs/fase-2.md).
+
+| Grade | CPU 1 thread | CPU paralelo | GPU (com transferência) |
+|---|---|---|---|
+| 512² | 6,5 ms/passo | 2,7 ms/passo | **0,53 ms/passo** |
+| 2048² | 104 ms/passo | 42,7 ms/passo | **4,3 ms/passo** |
+
+Benchmark JMH num i3-1215U com Intel UHD integrada.
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -42,9 +54,9 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 | `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation` | 1 |
 | `pyrosim-cpu` | Motor em Java puro (1 thread e paralelo) — referência e baseline | 1 |
 | `pyrosim-export` | PNG do estado (norte para cima, relevo sombreado) e CSV de métricas por passo | 1 |
-| `pyrosim-app` | Demonstração sem janela (fase 1); aplicação com janela e controles (fase 3) | 1, 3 |
-| `pyrosim-gpu` | Motor TornadoVM | 2 |
-| `pyrosim-benchmark` | Benchmarks JMH CPU × GPU | 2 |
+| `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
+| `pyrosim-gpu` | Motor TornadoVM (kernel float, perfil de tempo por passo) | 2 |
+| `pyrosim-benchmark` | Benchmark JMH dos três motores e divisão do tempo da GPU | 2 |
 | `pyrosim-vulkan` | Terreno 3D, frente de fogo, efeitos | 3 |
 | `pyrosim-geo` | Importação de GeoTIFF (SRTM, MapBiomas) | 4 |
 
@@ -97,6 +109,19 @@ Na primeira execução o Gradle baixa a distribuição e o JDK 25.
 Gera em `pyrosim-app/results/demo/` um PNG a cada 50 passos, o `final.png` e o `metricas.csv`
 (`step,unburned,burning,burned,non_burnable,burned_area_ha`, vírgula e ponto decimal). No Excel em
 português, importe o CSV indicando ponto como separador decimal.
+
+Para rodar no motor de GPU: `--args="results/demo-gpu gpu"`. Sem dispositivo TornadoVM, a demonstração avisa
+e roda na CPU.
+
+### GPU e benchmark
+
+- O TornadoVM vem do Maven Central; não precisa instalar nada além do driver OpenCL da placa. A JVM precisa de
+  `--enable-native-access=ALL-UNNAMED` (os módulos `app`, `gpu` e `benchmark` já configuram).
+- Os testes de GPU rodam com `-Dtornado.recover.bailout=False`, para nunca passarem executando o Java na CPU em
+  silêncio; numa máquina sem OpenCL, eles são pulados.
+- `./gradlew :pyrosim-benchmark:jmh` — benchmark dos três motores (≈ 4 min; resultado em
+  `pyrosim-benchmark/build/results/jmh/results.csv`).
+- `./gradlew :pyrosim-benchmark:gpuBreakdown` — quanto de um passo da GPU é kernel, transferência e despacho.
 
 ## Roadmap
 
