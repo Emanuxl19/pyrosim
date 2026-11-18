@@ -20,7 +20,7 @@ até passar (verde) e refatora. Os papéis se alternam a cada tarefa.
 | 3 | `SpreadRule`: probabilidade de ignição | Claude | **Emanuel** | feito |
 | 4 | `FireSimulation` + `CpuFireEngine`: ignição, passo com double buffering, reset | Claude (a pedido) | Claude | feito |
 | 5 | Motor: barreiras, bordas, reprodutibilidade por semente | Claude | Claude (a pedido) | feito |
-| 6 | Isotropia: frente circular sem vento; calibrar `diagonalFactor` | **Emanuel** | Claude | |
+| 6 | Isotropia: frente circular sem vento; calibrar `diagonalFactor` | Claude (a pedido) | Claude | feito: 0,3 |
 | 7 | Motor paralelo (multithread) com resultado idêntico ao de 1 thread | Claude | **Emanuel** | |
 | 8 | Exportação: PNG do estado e CSV de métricas por passo | **Emanuel** | Claude | |
 
@@ -31,7 +31,8 @@ até passar (verde) e refatora. Os papéis se alternam a cada tarefa.
 - `d̂` aponta do vizinho em chamas para a célula candidata.
 - Declividade = (elevação da candidata − elevação do vizinho) / distância horizontal real
   (`cellSizeMeters` × 1 nos ortogonais, × √2 nos diagonais). Positiva morro acima.
-- O fator diagonal entra antes do limite em 1.
+- O fator diagonal entra antes do limite em 1. Calibrado em 0,3 (tarefa 6): com 1/√2 a frente ficava quadrada.
+  Custo: o fogo em condições fracas (p0 entre 0,3 e 0,4) apaga mais, então p0 deve ser calibrado junto.
 - A célula candidata usa o próprio combustível e a própria umidade.
 
 ## Tarefa 3 — `SpreadRule` (implementação: Emanuel)
