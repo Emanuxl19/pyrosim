@@ -62,6 +62,13 @@ classe de cobertura ficou em 0,577 nos dois meses juntos. O desvio do núcleo fo
 
 Densidade dos focos de 2023 (do escuro ao laranja). Ciano: focos de setembro de 2026; magenta: outubro.
 
+**Fase 7 — Previsão sem os focos do mês (concluída).** As ignições são sorteadas de um mapa, e o modelo da fase 5
+propaga o fogo. Com a quantidade de ignições tirada dos focos do próprio mês, o mapa de persistência concentrado
+deu IoU 0,243 em setembro de 2026, contra 0,201 com sorteio uniforme e 0,412 com os focos observados. Com a
+quantidade prevista pelo tempo, o IoU caiu para 0,067. O modelo de umidade viu só 4 dias secos naquele mês, que
+teve 608 focos, e em set/2024 houve 16 dias secos e 7 focos. A quantidade de queimadas, mais do que o lugar, é o
+que falta prever. [Método, resultados e limites](docs/fase-7.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -164,4 +171,5 @@ e roda na CPU.
 4. Terrenos reais: GeoTIFF, vegetação, ignição georreferenciada.
 5. Meteorologia variável, calibração com área queimada e modelo espacial de focos.
 6. Persistência espacial dos focos: onde o fogo começa.
-7. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+7. Previsão da área queimada com ignições sorteadas, sem os focos do mês.
+8. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.

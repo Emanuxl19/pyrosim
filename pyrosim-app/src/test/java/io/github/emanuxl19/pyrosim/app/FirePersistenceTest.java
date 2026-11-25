@@ -47,6 +47,36 @@ class FirePersistenceTest {
     }
 
     @Test
+    void topoSaoAsCelulasDeMaiorNotaEFracaoDoPesoQueCaiNelas() {
+        double[] notas = {5, 1, 9, 3, 7, 2, 8, 4, 6, 0};
+
+        boolean[] topo = FirePersistence.top(notas, 0.2);
+
+        // 20% de 10 células: as duas de nota maior, 9 (índice 2) e 8 (índice 6)
+        assertThat(topo).containsExactly(false, false, true, false, false, false, true, false, false, false);
+        double[] pesos = {1, 1, 3, 1, 1, 1, 1, 1, 1, 0};
+        // peso no topo: 3 + 1 = 4 de 11
+        assertThat(FirePersistence.topShare(pesos, topo)).isCloseTo(4.0 / 11, within(1e-12));
+    }
+
+    @Test
+    void expoenteConcentraOPesoAteAFracaoPedidaNoTopo() {
+        // 8 células de densidade 1 e 2 de densidade 2 (o topo de 20%)
+        double[] densidade = {1, 1, 1, 1, 1, 1, 1, 1, 2, 2};
+        double[] mascara = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+        boolean[] topo = FirePersistence.top(densidade, 0.2);
+
+        // fração no topo com expoente g: 2 * 2^g / (8 + 2 * 2^g); vale 1/2 quando 2^g = 4
+        double gamma = FirePersistence.exponentFor(densidade, mascara, topo, 0.5);
+
+        assertThat(gamma).isCloseTo(2.0, within(1e-6));
+        assertThat(FirePersistence.topShare(FirePersistence.sharpen(densidade, mascara, gamma), topo))
+                .isCloseTo(0.5, within(1e-9));
+        // a máscara zera o peso de quem não queima, mesmo no topo
+        assertThat(FirePersistence.sharpen(densidade, new double[] {1, 1, 1, 1, 1, 1, 1, 1, 1, 0}, 2)[9]).isZero();
+    }
+
+    @Test
     void recorteTiraAMargemEMantemAsCelulasAlinhadas() {
         // grade 6 x 5 com margem 1 vira 4 x 3; a célula (x, y) do recorte é a (x + 1, y + 1) da grade grande
         double[] grande = new double[6 * 5];

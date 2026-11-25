@@ -75,3 +75,12 @@ tasks.register<JavaExec>("persistence") {
     mainClass = "io.github.emanuxl19.pyrosim.app.PersistenceRun"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
+
+tasks.register<JavaExec>("forecast") {
+    group = "application"
+    description = "Prevê a área queimada em Careiro com ignições sorteadas de um mapa, sem os focos do mês."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.ForecastRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
