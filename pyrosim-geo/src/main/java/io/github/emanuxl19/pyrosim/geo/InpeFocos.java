@@ -8,7 +8,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -57,8 +56,8 @@ public final class InpeFocos {
     }
 
     /**
-     * Baixa (uma vez) o mês e devolve o caminho do CSV no cache. Tenta o ZIP (meses antigos); se o INPE responder
-     * 404, baixa o CSV direto (meses de 2026).
+     * Baixa (uma vez) o mês e devolve o arquivo no cache: o ZIP, nos meses antigos, ou o CSV, se o INPE responder 404
+     * ao ZIP (meses de 2026). O {@link #read} lê os dois; um CSV extraído de versões anteriores continua valendo.
      */
     public static Path monthlyBrazil(YearMonth month) throws IOException {
         Path directory = Downloads.cacheRoot().resolve("inpe");
@@ -67,9 +66,8 @@ public final class InpeFocos {
         if (Files.exists(csv)) {
             return csv;
         }
-        Path zip;
         try {
-            zip = Downloads.fetchIfMissing(URI.create(monthlyUrl(month)), directory.resolve(name + ".zip"));
+            return Downloads.fetchIfMissing(URI.create(monthlyUrl(month)), directory.resolve(name + ".zip"));
         } catch (IOException e) {
             if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
                 throw e;
@@ -77,52 +75,34 @@ public final class InpeFocos {
             Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
             return csv;
         }
-        return unzipCsv(zip, csv);
     }
 
-    /** Baixa (uma vez) o arquivo anual de todos os satélites e devolve o caminho do CSV no cache (cerca de 500 MB). */
+    /** Baixa (uma vez) o arquivo anual de todos os satélites (ZIP de ~70 MB, com ~500 MB de CSV dentro). */
     public static Path annualBrazil(int year) throws IOException {
-        Path directory = Downloads.cacheRoot().resolve("inpe");
-        String name = "focos_br_todos-sats_" + year;
-        Path csv = directory.resolve(name + ".csv");
-        if (Files.exists(csv)) {
-            return csv;
-        }
-        return unzipCsv(Downloads.fetchIfMissing(URI.create(annualUrl(year)), directory.resolve(name + ".zip")), csv);
+        return zipped("focos_br_todos-sats_" + year, annualUrl(year));
     }
 
-    /** Baixa (uma vez) o arquivo anual do satélite de referência e devolve o caminho do CSV no cache. */
+    /** Baixa (uma vez) o arquivo anual do satélite de referência. */
     public static Path referenceBrazil(int year) throws IOException {
+        return zipped("focos_br_ref_" + year, referenceUrl(year));
+    }
+
+    /** O CSV, se já foi extraído antes; senão, o ZIP, baixado uma vez e lido sem extrair. */
+    private static Path zipped(String name, String url) throws IOException {
         Path directory = Downloads.cacheRoot().resolve("inpe");
-        String name = "focos_br_ref_" + year;
         Path csv = directory.resolve(name + ".csv");
         if (Files.exists(csv)) {
             return csv;
         }
-        return unzipCsv(Downloads.fetchIfMissing(URI.create(referenceUrl(year)), directory.resolve(name + ".zip")), csv);
+        return Downloads.fetchIfMissing(URI.create(url), directory.resolve(name + ".zip"));
     }
 
-    private static Path unzipCsv(Path zip, Path csv) throws IOException {
-        try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
-            for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
-                if (entry.getName().endsWith(".csv")) {
-                    Path partial = Files.createTempFile(csv.getParent(), csv.getFileName().toString(), ".part");
-                    try {
-                        Files.copy(in, partial, StandardCopyOption.REPLACE_EXISTING);
-                        Files.move(partial, csv, StandardCopyOption.ATOMIC_MOVE);
-                    } finally {
-                        Files.deleteIfExists(partial);
-                    }
-                    return csv;
-                }
-            }
-        }
-        throw new IOException("o ZIP não tem CSV: " + zip);
-    }
-
-    /** Lê o CSV linha a linha e guarda só os focos que passam no filtro (o arquivo mensal tem ~1 milhão de linhas). */
-    public static List<FireDetection> read(Path csv, Predicate<FireDetection> filter) throws IOException {
-        try (InputStream raw = Files.newInputStream(csv);
+    /**
+     * Lê o CSV linha a linha e guarda só os focos que passam no filtro (um arquivo mensal tem ~1 milhão de linhas).
+     * Um {@code .zip} é lido direto do primeiro CSV de dentro, sem extrair para o disco.
+     */
+    public static List<FireDetection> read(Path file, Predicate<FireDetection> filter) throws IOException {
+        try (InputStream raw = open(file);
              BufferedReader reader = new BufferedReader(new InputStreamReader(raw, StandardCharsets.UTF_8))) {
             String header = reader.readLine();
             if (header == null) {
@@ -157,6 +137,20 @@ public final class InpeFocos {
         }
     }
 
+    private static InputStream open(Path file) throws IOException {
+        if (!file.getFileName().toString().endsWith(".zip")) {
+            return Files.newInputStream(file);
+        }
+        ZipInputStream in = new ZipInputStream(Files.newInputStream(file));
+        for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
+            if (entry.getName().endsWith(".csv")) {
+                return in;
+            }
+        }
+        in.close();
+        throw new IOException("o ZIP não tem CSV: " + file);
+    }
+
     /** Índice da primeira coluna com um dos nomes: o arquivo anual usa latitude, longitude e data_pas. */
     private static int require(List<String> columns, String... names) throws IOException {
         for (String name : names) {
@@ -180,7 +174,8 @@ public final class InpeFocos {
 
     /**
      * VIIRS sem o NOAA-21, que só aparece nos arquivos do INPE depois de 2023 e responde por cerca de um terço das
-     * detecções de 2025 e 2026. Com NPP e NOAA-20, presentes desde 2018, a contagem de focos é comparável entre anos.
+     * detecções de 2025 e 2026. Com NPP e NOAA-20, presentes desde 2018, a contagem de focos é comparável entre
+     * anos.
      */
     public static Predicate<FireDetection> viirsNppNoaa20() {
         return viirs().and(f -> !f.satellite().startsWith("NOAA-21"));

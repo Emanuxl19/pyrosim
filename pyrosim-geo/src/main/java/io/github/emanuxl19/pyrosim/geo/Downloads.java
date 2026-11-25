@@ -23,7 +23,17 @@ public final class Downloads {
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
 
+    private static final int ATTEMPTS = 5;
+
     private Downloads() {
+    }
+
+    private static long seconds(String retryAfter) {
+        try {
+            return Long.parseLong(retryAfter.trim());
+        } catch (NumberFormatException e) {
+            return 60; // o Retry-After também pode vir como data; aí espera o padrão
+        }
     }
 
     public static Path cacheRoot() {
@@ -39,13 +49,25 @@ public final class Downloads {
         return target;
     }
 
+    /**
+     * Baixa sempre. Se o servidor responder 429 (limite de pedidos, como o do Open-Meteo), espera o {@code Retry-After}
+     * (ou um minuto, no máximo cinco) e tenta de novo, até {@value #ATTEMPTS} vezes.
+     */
     public static void fetch(URI source, Path target) throws IOException {
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path partial = Files.createTempFile(parent, target.getFileName().toString(), ".part");
         try {
-            HttpResponse<Path> response = HTTP.send(HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(10)).build(),
-                    HttpResponse.BodyHandlers.ofFile(partial));
+            HttpResponse<Path> response = null;
+            for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+                response = HTTP.send(HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(10)).build(),
+                        HttpResponse.BodyHandlers.ofFile(partial));
+                if (response.statusCode() != 429 || attempt == ATTEMPTS) {
+                    break;
+                }
+                long seconds = response.headers().firstValue("Retry-After").map(Downloads::seconds).orElse(60L);
+                Thread.sleep(Math.min(seconds, 300) * 1000);
+            }
             if (response.statusCode() != 200) {
                 throw new IOException("HTTP " + response.statusCode() + " ao baixar " + source);
             }

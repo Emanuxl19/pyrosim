@@ -110,6 +110,24 @@ class InpeFocosTest {
     }
 
     @Test
+    void leOCsvDeDentroDoZipSemExtrairParaODisco() throws IOException {
+        Path zip = pasta.resolve("focos.zip");
+        try (var saida = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))) {
+            saida.putNextEntry(new java.util.zip.ZipEntry("leia-me.txt"));
+            saida.write("nao e o CSV".getBytes(StandardCharsets.UTF_8));
+            saida.closeEntry();
+            saida.putNextEntry(new java.util.zip.ZipEntry("focos.csv"));
+            saida.write(CSV.getBytes(StandardCharsets.UTF_8));
+            saida.closeEntry();
+        }
+
+        List<FireDetection> focos = InpeFocos.read(zip, InpeFocos.viirs());
+
+        assertThat(focos).extracting(FireDetection::satellite).containsExactly("NOAA-20", "NPP-375");
+        assertThat(pasta.toFile().list()).containsExactly("focos.zip");
+    }
+
+    @Test
     void enderecoDoArquivoDeReferencia() {
         assertThat(InpeFocos.referenceUrl(2025)).isEqualTo("https://dataserver-coids.inpe.br/queimadas/queimadas/"
                 + "focos/csv/anual/Brasil_sat_ref/focos_br_ref_2025.zip");

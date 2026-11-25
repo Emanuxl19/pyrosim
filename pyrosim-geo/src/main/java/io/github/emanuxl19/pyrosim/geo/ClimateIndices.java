@@ -50,7 +50,7 @@ public final class ClimateIndices {
         return values;
     }
 
-    /** Formato mensal da PSL: uma linha por ano com 12 valores; -99,99 é falta de dado; o resto é cabeçalho e rodapé. */
+    /** Formato mensal da PSL: uma linha por ano com 12 valores; -99,99 é falta de dado; o resto é cabeçalho. */
     static Map<YearMonth, Double> parseMonthly(String text) {
         Map<YearMonth, Double> values = new LinkedHashMap<>();
         for (String line : text.split("\\R")) {
