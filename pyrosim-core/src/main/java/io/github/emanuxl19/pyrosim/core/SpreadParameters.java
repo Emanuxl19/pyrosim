@@ -11,11 +11,8 @@ package io.github.emanuxl19.pyrosim.core;
  */
 public record SpreadParameters(float p0, float alpha, float kWind, float kSlope, float diagonalFactor) {
 
-    /**
-     * p0, alpha, kWind e kSlope ainda são provisórios. O diagonalFactor 0,3 foi calibrado na tarefa 6: sem vento,
-     * deixa a velocidade na diagonal a ±5% da do eixo para p de 0,5 a 1 (1/√2 ≈ 0,707 deixava a frente quadrada).
-     */
-    public static final SpreadParameters DEFAULT = new SpreadParameters(0.5f, 1f, 0.15f, 3.5f, 0.3f);
+    /** Valores provisórios, até a calibração da tarefa 6. */
+    public static final SpreadParameters DEFAULT = new SpreadParameters(0.5f, 1f, 0.15f, 3.5f, 0.7071f);
 
     public SpreadParameters {
         if (!(p0 > 0f && p0 <= 1f)) {

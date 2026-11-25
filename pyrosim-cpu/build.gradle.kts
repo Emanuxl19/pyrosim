@@ -3,6 +3,5 @@ plugins {
 }
 
 dependencies {
-    api(project(":pyrosim-core"))
-    testImplementation(testFixtures(project(":pyrosim-core")))
+    implementation(project(":pyrosim-core"))
 }

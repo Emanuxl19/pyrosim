@@ -5,62 +5,8 @@ Projeto científico e educacional: o modelo não é calibrado para previsão ope
 
 ## Status
 
-**Fase 1 — Motor matemático (concluída).** Autômato celular em Java puro, desenvolvido com TDD:
-regra de ignição, motor de uma thread e paralelo (resultado idêntico bit a bit), fator diagonal
-calibrado por teste de isotropia, exportação PNG/CSV e uma demonstração sem janela. 83 testes.
-Quadro de tarefas, convenções e decisões em [docs/fase-1.md](docs/fase-1.md).
-
-| Passo 100 | Fim (passo 522, 994,7 ha) |
-|---|---|
-| ![passo 100](docs/img/demo-passo-100.png) | ![final](docs/img/demo-final.png) |
-
-Demonstração 512 × 512 (células de 10 m), vento para leste-nordeste. Cinza: queimado; laranja: frente
-ativa; azul: rio e lago. O rio segura o fogo ao norte, e a faixa úmida em volta do lago fica intacta.
-
-**Fase 2 — Aceleração na GPU (concluída).** O mesmo autômato roda na GPU Intel UHD via TornadoVM 8.1 (OpenCL),
-com kernel só em `float` (a GPU não tem precisão dupla). Em 120 passos ressincronizados e em trajetórias de 250
-passos, CPU e GPU deram resultado idêntico célula por célula; a demonstração acima sai igual byte a byte nos dois.
-Detalhes em [docs/fase-2.md](docs/fase-2.md).
-
-| Grade | CPU 1 thread | CPU paralelo | GPU (com transferência) |
-|---|---|---|---|
-| 512² | 6,5 ms/passo | 2,7 ms/passo | **0,53 ms/passo** |
-| 2048² | 104 ms/passo | 42,7 ms/passo | **4,3 ms/passo** |
-
-Benchmark JMH num i3-1215U com Intel UHD integrada.
-
-**Fase 3 — Visualização 3D com Vulkan (concluída).** Janela com o terreno em relevo e o incêndio em tempo real
-(LWJGL 3.4.3, Vulkan 1.3 com dynamic rendering), simulação na GPU ou na CPU, ~52–54 quadros por segundo. Arrastar
-gira, a roda aproxima, o clique acende o fogo. `./gradlew :pyrosim-app:viewer --args="--engine=gpu"`. Detalhes em
-[docs/fase-3.md](docs/fase-3.md).
-
-![visualização 3D](docs/img/viewer-3d.png)
-
-**Fase 4 — Terreno real (concluída).** Careiro (AM), outubro de 2023, o maior aglomerado de focos VIIRS a até 150 km
-de Manaus no mês da crise de fumaça: relevo SRTM (AWS Terrain Tiles), cobertura do solo ESA WorldCover 10 m, 659
-focos do INPE e vento ERA5 do Open-Meteo, tudo aberto e baixado uma vez para `~/.pyrosim/cache`. No modo previsão,
-a propagação a partir dos primeiros focos **não** antecipa os focos seguintes (razão 0,81 em relação ao acaso): o
-fogo de Careiro veio sobretudo de ignições novas, e o modelo ainda não está calibrado. Detalhes em
-[docs/fase-4.md](docs/fase-4.md).
-
-| Cobertura (WorldCover) | Previsão: amarelo = foco alcançado, magenta = não | Careiro em 3D |
-|---|---|---|
-| ![cobertura](docs/img/careiro-cobertura.png) | ![previsão](docs/img/careiro-previsao.png) | ![3D](docs/img/careiro-3d.png) |
-
-**Fase 5 — Calibração e focos (concluída).** A simulação usa vento e umidade diários. A propagação foi ajustada
-com quatro meses de 2023 e avaliada em setembro e outubro de 2026, em Careiro. O IoU foi 0,412 e 0,095,
-respectivamente, abaixo da referência baseada nos focos observados. Um modelo espacial de focos por cobertura
-do solo e borda da floresta foi avaliado nos mesmos meses de 2026. [Método, resultados e comandos](docs/fase-5.md).
-
-**Fase 6 — Onde o fogo começa (concluída).** A densidade dos focos VIIRS de 2023, suavizada por um núcleo
-gaussiano de 2,4 km, previu onde surgiram os focos de setembro de 2026. A AUC foi 0,858, e 79% dos focos caíram
-nos 20% de células com maior densidade. Em outubro, o fogo foi para áreas novas, e a AUC caiu para 0,475. A
-classe de cobertura ficou em 0,577 nos dois meses juntos. O desvio do núcleo foi escolhido com 2024, sem olhar 2026.
-[Método, resultados e limites](docs/fase-6.md).
-
-![persistência](docs/img/careiro-persistencia-2023.png)
-
-Densidade dos focos de 2023 (do escuro ao laranja). Ciano: focos de setembro de 2026; magenta: outubro.
+**Fase 1 — Motor matemático (em andamento).** Autômato celular em Java puro, desenvolvido com TDD
+ping-pong. Quadro de tarefas e convenções em [docs/fase-1.md](docs/fase-1.md).
 
 ## Stack
 
@@ -84,14 +30,13 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 
 | Módulo | Responsabilidade | Fase |
 |---|---|---|
-| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation` | 1 |
+| `pyrosim-core` | Estado das células, ambiente, regra de ignição, interface `FireSimulation` | 1 |
 | `pyrosim-cpu` | Motor em Java puro (1 thread e paralelo) — referência e baseline | 1 |
-| `pyrosim-export` | PNG do estado (norte para cima, relevo sombreado) e CSV de métricas por passo | 1 |
-| `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
-| `pyrosim-gpu` | Motor TornadoVM (kernel float, perfil de tempo por passo) | 2 |
-| `pyrosim-benchmark` | Benchmark JMH dos três motores e divisão do tempo da GPU | 2 |
+| `pyrosim-gpu` | Motor TornadoVM | 2 |
 | `pyrosim-vulkan` | Terreno 3D, frente de fogo, efeitos | 3 |
-| `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover), focos (INPE), vento (ERA5) | 4 |
+| `pyrosim-geo` | Importação de GeoTIFF (SRTM, MapBiomas) | 4 |
+| `pyrosim-benchmark` | Benchmarks JMH CPU × GPU | 2 |
+| `pyrosim-app` | Aplicação e controles | 3 |
 
 ## Modelo de propagação (MVP)
 
@@ -102,21 +47,17 @@ p = clamp( f_d · p0 · F · (1 − M)^α · exp(k_w · (W · d̂)) · exp(k_s �
 P_ignição = 1 − Π (1 − p_j)
 ```
 
-- `f_d` vale 1 para vizinhos ortogonais e `diagonalFactor` para diagonais. Calibrado em **0,3** pelo teste de
-  isotropia: com 1/√2 a diagonal ficava 9% a 25% mais rápida que o eixo.
+- `f_d` vale 1 para vizinhos ortogonais e `diagonalFactor` para diagonais (calibrado pelo teste de isotropia).
 
 - `d̂` aponta **do vizinho em chamas para a célula candidata**. Com `(dx, dy)` sendo o deslocamento
   da candidata até o vizinho, o alinhamento é `−(W · (dx, dy)) / distância`.
 - `S` é positivo quando o fogo sobe o morro: `(elev[candidata] − elev[vizinho]) / (tamCélula · distância)`.
-- A regra de ignição é uma aproximação por autômato celular. Rothermel está no roadmap do modelo físico avançado.
+- Não é o modelo de Rothermel; é uma aproximação a calibrar. Rothermel entra na Fase 5.
 
 ### Requisitos de corretude
 
-- **Isotropia:** vizinhos diagonais estão a √2 de distância. Sem correção, a frente vira quadrado sem
-  vento. O `IsotropyTest` mede, no plano e sem vento, a velocidade de chegada do fogo nos eixos e nas
-  diagonais; com `diagonalFactor` 0,3 elas ficam a ±7% para p0 de 0,6 a 1. Custo: diagonais mais fracas
-  sobem o limiar de percolação, e o fogo em condições fracas (p0 entre 0,3 e 0,4) apaga mais; p0 deve ser
-  calibrado junto.
+- **Isotropia:** vizinhos diagonais estão a √2 de distância. Sem correção, a frente vira quadrado ou
+  octógono sem vento. Um teste em terreno plano e sem vento compara o alcance nos eixos e nas diagonais.
 - **Double buffering:** cada passo lê um estado imutável e escreve em outro buffer.
 - **Aleatoriedade reproduzível:** número aleatório derivado de hash inteiro de (semente, passo, célula),
   idêntico na CPU e na GPU.
@@ -133,35 +74,11 @@ P_ignição = 1 − Π (1 − p_j)
 
 Na primeira execução o Gradle baixa a distribuição e o JDK 25.
 
-### Demonstração
-
-```
-./gradlew :pyrosim-app:run --args="results/demo"
-```
-
-Gera em `pyrosim-app/results/demo/` um PNG a cada 50 passos, o `final.png` e o `metricas.csv`
-(`step,unburned,burning,burned,non_burnable,burned_area_ha`, vírgula e ponto decimal). No Excel em
-português, importe o CSV indicando ponto como separador decimal.
-
-Para rodar no motor de GPU: `--args="results/demo-gpu gpu"`. Sem dispositivo TornadoVM, a demonstração avisa
-e roda na CPU.
-
-### GPU e benchmark
-
-- O TornadoVM vem do Maven Central; não precisa instalar nada além do driver OpenCL da placa. A JVM precisa de
-  `--enable-native-access=ALL-UNNAMED` (os módulos `app`, `gpu` e `benchmark` já configuram).
-- Os testes de GPU rodam com `-Dtornado.recover.bailout=False`, para nunca passarem executando o Java na CPU em
-  silêncio; numa máquina sem OpenCL, eles são pulados.
-- `./gradlew :pyrosim-benchmark:jmh` — benchmark dos três motores (≈ 4 min; resultado em
-  `pyrosim-benchmark/build/results/jmh/results.csv`).
-- `./gradlew :pyrosim-benchmark:gpuBreakdown` — quanto de um passo da GPU é kernel, transferência e despacho.
-
 ## Roadmap
 
 1. Motor matemático em Java puro, com testes de vento, umidade, obstáculos, declividade e reprodutibilidade.
 2. Aceleração TornadoVM, buffers duplos, comparação com a CPU.
 3. Renderer Vulkan: janela, swapchain, malha do terreno, textura dinâmica da frente de fogo.
 4. Terrenos reais: GeoTIFF, vegetação, ignição georreferenciada.
-5. Meteorologia variável, calibração com área queimada e modelo espacial de focos.
-6. Persistência espacial dos focos: onde o fogo começa.
-7. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+5. Modelo avançado: Rothermel, brasas, meteorologia variável.
+6. Validação contra dados históricos e benchmarks.
