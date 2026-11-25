@@ -51,6 +51,11 @@ Melhor mapa de cada nível, IoU médio de 10 rodadas (a referência dos pixels c
 Com chuva efetiva, o mapa concentrado é o melhor em todos os níveis. A persistência simples recebeu κ 0,2 e ficou
 com 75 ignições, 40% das 187 do mapa concentrado (κ 0,5). Com isso, quase não queima.
 
+![chuva efetiva, nível A](img/careiro-previsao-chuva-efetiva-2026-09.png)
+
+Frequência de queima nas 10 rodadas do nível A com a persistência concentrada e chuva efetiva (IoU 0,326). Em ciano,
+o contorno da área queimada do AQ1km.
+
 Em outubro de 2026, nenhum modo passa de IoU 0,050.
 
 ## Anos calmos
