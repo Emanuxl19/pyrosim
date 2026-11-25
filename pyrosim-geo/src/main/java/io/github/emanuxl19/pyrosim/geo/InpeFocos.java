@@ -25,6 +25,8 @@ public final class InpeFocos {
 
     private static final String MONTHLY_URL =
             "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_%s.zip";
+    private static final String ANNUAL_URL = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
+            + "anual/Brasil_todos_sats/focos_br_todos-sats_%d.zip";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyyMM");
 
@@ -33,6 +35,11 @@ public final class InpeFocos {
 
     public static String monthlyUrl(YearMonth month) {
         return String.format(Locale.ROOT, MONTHLY_URL, month.format(MONTH));
+    }
+
+    /** Arquivo anual com todos os satélites: o único formato para 2022 e antes, quando não há arquivo mensal. */
+    public static String annualUrl(int year) {
+        return String.format(Locale.ROOT, ANNUAL_URL, year);
     }
 
     /** Em 2026 o INPE publica o mês em CSV direto, sem ZIP. */
@@ -61,10 +68,25 @@ public final class InpeFocos {
             Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
             return csv;
         }
+        return unzipCsv(zip, csv);
+    }
+
+    /** Baixa (uma vez) o arquivo anual de todos os satélites e devolve o caminho do CSV no cache (cerca de 500 MB). */
+    public static Path annualBrazil(int year) throws IOException {
+        Path directory = Downloads.cacheRoot().resolve("inpe");
+        String name = "focos_br_todos-sats_" + year;
+        Path csv = directory.resolve(name + ".csv");
+        if (Files.exists(csv)) {
+            return csv;
+        }
+        return unzipCsv(Downloads.fetchIfMissing(URI.create(annualUrl(year)), directory.resolve(name + ".zip")), csv);
+    }
+
+    private static Path unzipCsv(Path zip, Path csv) throws IOException {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
                 if (entry.getName().endsWith(".csv")) {
-                    Path partial = Files.createTempFile(directory, name, ".part");
+                    Path partial = Files.createTempFile(csv.getParent(), csv.getFileName().toString(), ".part");
                     try {
                         Files.copy(in, partial, StandardCopyOption.REPLACE_EXISTING);
                         Files.move(partial, csv, StandardCopyOption.ATOMIC_MOVE);
@@ -87,9 +109,9 @@ public final class InpeFocos {
                 return List.of();
             }
             List<String> columns = Arrays.asList(header.trim().split(","));
-            int lat = require(columns, "lat");
-            int lon = require(columns, "lon");
-            int time = require(columns, "data_hora_gmt");
+            int lat = require(columns, "lat", "latitude");
+            int lon = require(columns, "lon", "longitude");
+            int time = require(columns, "data_hora_gmt", "data_pas");
             int satellite = require(columns, "satelite");
             int municipality = columns.indexOf("municipio");
             int frp = columns.indexOf("frp");
@@ -115,12 +137,15 @@ public final class InpeFocos {
         }
     }
 
-    private static int require(List<String> columns, String name) throws IOException {
-        int index = columns.indexOf(name);
-        if (index < 0) {
-            throw new IOException("o CSV de focos não tem a coluna " + name);
+    /** Índice da primeira coluna com um dos nomes: o arquivo anual usa latitude, longitude e data_pas. */
+    private static int require(List<String> columns, String... names) throws IOException {
+        for (String name : names) {
+            int index = columns.indexOf(name);
+            if (index >= 0) {
+                return index;
+            }
         }
-        return index;
+        throw new IOException("o CSV de focos não tem a coluna " + String.join(" nem ", names));
     }
 
     public static Predicate<FireDetection> inside(GeoGrid grid) {

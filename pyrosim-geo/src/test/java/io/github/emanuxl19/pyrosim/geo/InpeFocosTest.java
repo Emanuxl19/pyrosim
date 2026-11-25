@@ -73,6 +73,32 @@ class InpeFocosTest {
     }
 
     @Test
+    void leOArquivoAnualQueUsaOutrosNomesDeColuna() throws IOException {
+        // formato do focos_br_todos-sats_AAAA.csv (2022 e antes): latitude, longitude, data_pas e espaços em volta
+        Path arquivo = pasta.resolve("anual.csv");
+        Files.writeString(arquivo, """
+                latitude,longitude,data_pas,satelite,pais,estado,municipio,bioma,numero_dias_sem_chuva,precipitacao,risco_fogo,id_area_industrial,frp
+                  -3.390000 ,  -59.850000 ,2022-09-14 17:20:00,NOAA-20,Brasil,AMAZONAS,CAREIRO,Amazônia, 14 ,0.0,0.9, 0 ,8.5
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos).hasSize(1);
+        assertThat(focos.get(0).latitude()).isEqualTo(-3.39);
+        assertThat(focos.get(0).longitude()).isEqualTo(-59.85);
+        assertThat(focos.get(0).timeUtc()).isEqualTo(LocalDateTime.of(2022, 9, 14, 17, 20));
+        assertThat(focos.get(0).satellite()).isEqualTo("NOAA-20");
+        assertThat(focos.get(0).municipality()).isEqualTo("CAREIRO");
+        assertThat(focos.get(0).frp()).isEqualTo(8.5f);
+    }
+
+    @Test
+    void enderecoDoArquivoAnual() {
+        assertThat(InpeFocos.annualUrl(2022)).isEqualTo("https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
+                + "anual/Brasil_todos_sats/focos_br_todos-sats_2022.zip");
+    }
+
+    @Test
     void enderecoDoArquivoMensal() {
         assertThat(InpeFocos.monthlyUrl(java.time.YearMonth.of(2023, 10))).isEqualTo(
                 "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_202310.zip");
