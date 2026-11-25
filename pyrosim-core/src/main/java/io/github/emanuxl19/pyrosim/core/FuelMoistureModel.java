@@ -57,6 +57,19 @@ public final class FuelMoistureModel {
         return 21.0606 + 0.005565 * h * h - 0.00035 * h * t - 0.483199 * h;
     }
 
+    /**
+     * Chuva efetiva: a de cada dia menos o que a copa intercepta, sem ficar negativa. No FFMC do sistema canadense
+     * (Van Wagner, 1987), a interceptação é de 0,5 mm. A fase 11 mostrou por que isso importa: o ERA5 espalha chuva
+     * fraca por muitos dias, e sem o desconto ela molha o combustível em quase todo dia.
+     */
+    public static double[] effectiveRain(double[] rainMillimeters, double interceptionMillimeters) {
+        double[] effective = new double[rainMillimeters.length];
+        for (int d = 0; d < effective.length; d++) {
+            effective[d] = Math.max(0, rainMillimeters[d] - interceptionMillimeters);
+        }
+        return effective;
+    }
+
     /** Um fator por dia, na ordem dos dias, sem seca acumulada; os três vetores têm o mesmo tamanho. */
     public float[] dailyFactors(double[] maxTemperature, double[] minHumidity, double[] rainMillimeters) {
         return dailyFactors(maxTemperature, minHumidity, rainMillimeters, new double[maxTemperature.length]);

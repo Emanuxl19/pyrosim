@@ -37,6 +37,14 @@ class FuelMoistureModelTest {
     }
 
     @Test
+    void chuvaEfetivaDescontaOQueACopaIntercepta() {
+        // os primeiros 0,5 mm do dia ficam na copa (FFMC); o resto chega ao combustível
+        double[] efetiva = FuelMoistureModel.effectiveRain(new double[] {0, 0.3, 0.5, 2.0, 12}, 0.5);
+
+        assertThat(efetiva).containsExactly(new double[] {0, 0, 0, 1.5, 11.5}, within(1e-12));
+    }
+
+    @Test
     void secaAcumuladaSecaOCombustivelEEscalaInfinitaNaoMudaNada() {
         double[] t = {33, 33, 33};
         double[] rh = {45, 45, 45};
