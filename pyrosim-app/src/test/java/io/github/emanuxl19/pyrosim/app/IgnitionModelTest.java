@@ -64,4 +64,41 @@ class IgnitionModelTest {
         assertThat(resultado.auc()).isCloseTo(0.5, within(1e-12));
         assertThat(resultado.liftTop20()).isCloseTo(1.0, within(1e-12));
     }
+
+    @Test
+    void notaContinuaPorCelulaTambemEhAvaliada() {
+        // 4 células com notas crescentes; o foco de teste está na de nota mais alta
+        double[] notas = {0.1, 0.2, 0.3, 0.4};
+
+        var resultado = IgnitionModel.evaluate(notas, List.of(3));
+
+        // 3 células abaixo e ela mesma pela metade: (3 + 0,5) / 4
+        assertThat(resultado.auc()).isCloseTo(0.875, within(1e-12));
+        // o topo de 20% são 0,8 célula, toda dentro da célula do foco: 0,8 / 1 / 0,2
+        assertThat(resultado.liftTop20()).isCloseTo(4.0, within(1e-12));
+    }
+
+    @Test
+    void focoComCelulaInteiraNoTopoContaUmaVezSo() {
+        // 10 notas distintas; o topo de 20% são as 2 células de nota maior, e o foco está na mais alta
+        double[] notas = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9};
+
+        var resultado = IgnitionModel.evaluate(notas, List.of(9));
+
+        assertThat(resultado.auc()).isCloseTo(0.95, within(1e-12));
+        // todo foco no topo dá o lift máximo, 1 / 0,2
+        assertThat(resultado.liftTop20()).isCloseTo(5.0, within(1e-12));
+    }
+
+    @Test
+    void notasIguaisEmCelulasDiferentesEmpatam() {
+        double[] notas = {0.5, 0.5, 0.1, 0.1};
+
+        var resultado = IgnitionModel.evaluate(notas, List.of(0));
+
+        // 2 abaixo e 2 empatadas: (2 + 1) / 4
+        assertThat(resultado.auc()).isCloseTo(0.75, within(1e-12));
+        // topo de 0,8 célula dentro do grupo empatado de 2 células: 0,4 do foco, lift 0,4 / 0,2
+        assertThat(resultado.liftTop20()).isCloseTo(2.0, within(1e-12));
+    }
 }
