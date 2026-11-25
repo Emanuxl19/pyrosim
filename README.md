@@ -96,6 +96,14 @@ modelo de umidade molha o combustível com qualquer chuva. Com umidade constante
 (IoU 0,268 contra 0,275) e acerta setembro de 2026 com IoU 0,644. Pela primeira vez, a simulação supera a referência
 dos pixels com foco (0,595). [Método, resultados e limites](docs/fase-11.md).
 
+**Fase 12 — Previsão com umidade constante (concluída).** A previsão sem os focos do mês foi refeita com a propagação
+da fase 11. Sem nenhum dado de fogo de 2026, setembro foi de IoU 0,07 para 0,19–0,21: as ignições vêm dos focos de
+2023 e a quantidade, dos dias secos ou da perda de floresta. Com a quantidade observada, o mapa concentrado chega a
+0,285. O custo são alarmes falsos maiores nos anos calmos, porque sem o tempo diário cada ignição a mais vira área.
+[Método, resultados e limites](docs/fase-12.md).
+
+![previsão completa](docs/img/careiro-previsao-completa-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -203,4 +211,5 @@ e roda na CPU.
 9. Variação entre anos: El Niño, Atlântico e chuva contra o total de focos (2004–2026).
 10. Seca acumulada: déficit hídrico nos focos diários e no modelo de umidade.
 11. Transferência entre anos: o tempo diário do ERA5 contra a umidade constante.
-12. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+12. Previsão sem os focos do mês, com a propagação de umidade constante.
+13. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.

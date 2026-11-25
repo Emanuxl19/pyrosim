@@ -38,10 +38,15 @@ import javax.imageio.ImageIO;
  * observada. No mapa de persistência, essa escolha é dentro da amostra, porque o mapa vem dos focos de 2023. A
  * variante concentrada eleva a densidade a um expoente gamma, escolhido para que a fração do peso de sorteio nos 20%
  * de células de maior densidade seja a mesma fração dos focos de 2023 que caem ali.
+ * <p>
+ * A propagação usa, por padrão, o tempo diário do ERA5 com p0 0,6 (fase 5). Com {@code --moisture=constant}, usa
+ * umidade constante com p0 0,7, a escolha da fase 11, e o kappa é recalibrado em 2023 para essa propagação.
  */
 public final class ForecastRun {
 
-    private static final float P0 = 0.6f;
+    /** p0 da propagação com o tempo diário do ERA5 (fase 5) e com umidade constante (fase 11), escolhidos em 2023. */
+    private static final float DAILY_P0 = 0.6f;
+    private static final float CONSTANT_P0 = 0.7f;
     private static final double REFERENCE_EMC = 12;
     private static final int STEPS_PER_DAY = 6;
     private static final double LAG_DAYS = 0.5;
@@ -54,7 +59,8 @@ public final class ForecastRun {
     private static final List<YearMonth> QUIET = List.of(YearMonth.of(2024, 9), YearMonth.of(2024, 10),
             YearMonth.of(2025, 9), YearMonth.of(2025, 10));
 
-    private final SpreadParameters params = CalibrationRun.params(P0);
+    private final boolean constantMoisture;
+    private final SpreadParameters params;
     private final FuelMoistureModel moisture =
             new FuelMoistureModel(REFERENCE_EMC, CalibrationRun.RAIN_SCALE_MILLIMETERS, LAG_DAYS);
     private final Map<YearMonth, MonthScenario> scenarios = new HashMap<>();
@@ -77,17 +83,46 @@ public final class ForecastRun {
         }
     }
 
-    private ForecastRun() {
+    private ForecastRun(boolean constantMoisture) {
+        this.constantMoisture = constantMoisture;
+        this.params = CalibrationRun.params(constantMoisture ? CONSTANT_P0 : DAILY_P0);
     }
 
+    /** Opções: {@code --moisture=daily} (padrão, fases 7 e 8) ou {@code --moisture=constant} (fase 12) e a pasta de saída. */
     public static void main(String[] args) throws IOException {
-        new ForecastRun().run(Path.of(args.length > 0 ? args[0] : "results/previsao"));
+        boolean constant = false;
+        String output = null;
+        for (String arg : args) {
+            if (arg.equals("--moisture=constant")) {
+                constant = true;
+            } else if (arg.equals("--moisture=daily")) {
+                constant = false;
+            } else if (arg.startsWith("--")) {
+                throw new IllegalArgumentException("opção desconhecida: " + arg);
+            } else {
+                output = arg;
+            }
+        }
+        new ForecastRun(constant).run(Path.of(output != null ? output
+                : constant ? "results/previsao-constante" : "results/previsao"));
+    }
+
+    /** Fator de umidade da propagação: o do tempo diário (fase 5) ou 1 em todos os dias (fase 11). */
+    private float[] spreadFactors(MonthScenario s) {
+        if (!constantMoisture) {
+            return s.moistureFactors(moisture);
+        }
+        float[] constant = new float[s.days()];
+        Arrays.fill(constant, 1f);
+        return constant;
     }
 
     private void run(Path output) throws IOException {
         long t0 = System.nanoTime();
         Files.createDirectories(output);
         List<String> report = new ArrayList<>();
+        report.add(constantMoisture ? "propagacao com umidade constante e p0 0,7 (fase 11)"
+                : "propagacao com o tempo diario do ERA5 e p0 0,6 (fase 5)");
         MonthScenario first = scenario(TEST.get(0));
         GeoGrid grid = first.grid;
         double[] burnable = first.burnable();
@@ -188,8 +223,8 @@ public final class ForecastRun {
         for (YearMonth m : TEST) {
             MonthScenario s = scenario(m);
             report.add(header(m, s));
-            report.add("    replay com os focos observados (fase 5): " + CalibrationRun.metrics(BurnedAreaComparison
-                    .compare(grid, s.replay(params, s.moistureFactors(moisture), STEPS_PER_DAY, FireDemo.SEED),
+            report.add("    replay com os focos observados (mesma propagacao): " + CalibrationRun.metrics(BurnedAreaComparison
+                    .compare(grid, s.replay(params, spreadFactors(s), STEPS_PER_DAY, FireDemo.SEED),
                             s.burned, CalibrationRun.PIXEL_THRESHOLD)));
             report.add("    pixel com foco = queimado: " + CalibrationRun.metrics(BurnedAreaComparison.compare(grid,
                     s.pixelsWithDetections(), s.burned, CalibrationRun.PIXEL_THRESHOLD)));
@@ -284,7 +319,7 @@ public final class ForecastRun {
     }
 
     private Ensemble ensemble(MonthScenario s, IgnitionSampler sampler, double[] expected, int members) {
-        float[] factors = s.moistureFactors(moisture);
+        float[] factors = spreadFactors(s);
         List<BurnedAreaComparison> results = new ArrayList<>();
         double[] pixelFrequency = null;
         boolean[] observed = null;
