@@ -57,6 +57,22 @@ class InpeFocosTest {
     }
 
     @Test
+    void viirsSemONoaa21ContaIgualEmTodosOsAnos() throws IOException {
+        Path arquivo = pasta.resolve("constelacao.csv");
+        Files.writeString(arquivo, """
+                id,lat,lon,data_hora_gmt,satelite
+                b1, -3.39, -59.85,2026-09-03 17:42:00,NOAA-20
+                b2, -3.39, -59.85,2026-09-03 18:30:00,NOAA-21
+                b3, -3.39, -59.85,2026-09-03 05:10:00,NPP-375D
+                b4, -3.39, -59.85,2026-09-03 16:00:00,AQUA_M-T
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, InpeFocos.viirsNppNoaa20());
+
+        assertThat(focos).extracting(FireDetection::satellite).containsExactly("NOAA-20", "NPP-375D");
+    }
+
+    @Test
     void enderecoDoArquivoMensal() {
         assertThat(InpeFocos.monthlyUrl(java.time.YearMonth.of(2023, 10))).isEqualTo(
                 "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_202310.zip");

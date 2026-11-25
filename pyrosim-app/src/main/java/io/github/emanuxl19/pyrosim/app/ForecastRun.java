@@ -5,6 +5,7 @@ import io.github.emanuxl19.pyrosim.core.FuelMoistureModel;
 import io.github.emanuxl19.pyrosim.core.SpreadParameters;
 import io.github.emanuxl19.pyrosim.geo.BurnedAreaComparison;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
+import io.github.emanuxl19.pyrosim.geo.InpeFocos;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -118,7 +120,7 @@ public final class ForecastRun {
         for (YearMonth m : FocusHistory.season(2023)) {
             MonthScenario s = scenario(m);
             float[] factors = s.moistureFactors(moisture);
-            int[] counts = s.detectionsPerDay();
+            int[] counts = s.detectionsPerDay(InpeFocos.viirsNppNoaa20());
             for (int d = 0; d < s.days(); d++) {
                 if (factors[d] <= 1) {
                     dryFocos += counts[d];
@@ -231,7 +233,7 @@ public final class ForecastRun {
 
     /** Nível A: kappa vezes os focos observados em cada dia. */
     private static double[] observedCounts(MonthScenario s, double kappa) {
-        int[] counts = s.detectionsPerDay();
+        int[] counts = s.detectionsPerDay(InpeFocos.viirsNppNoaa20());
         double[] expected = new double[counts.length];
         for (int d = 0; d < counts.length; d++) {
             expected[d] = kappa * counts[d];
@@ -305,8 +307,10 @@ public final class ForecastRun {
         for (float factor : s.moistureFactors(moisture)) {
             dry += factor <= 1 ? 1 : 0;
         }
-        return String.format(Locale.ROOT, "  %s: %d focos VIIRS, %d dias secos de %d, area observada %.0f ha", m,
-                s.detections.size(), dry, s.days(), observedHectares(s));
+        return String.format(Locale.ROOT, "  %s: %d focos VIIRS (%d sem o NOAA-21), %d dias secos de %d, area"
+                + " observada %.0f ha", m, s.detections.size(),
+                Arrays.stream(s.detectionsPerDay(InpeFocos.viirsNppNoaa20())).sum(), dry, s.days(),
+                observedHectares(s));
     }
 
     /** Frequência de queima por célula (do escuro ao laranja) e contorno dos pixels queimados do AQ1km, em ciano. */

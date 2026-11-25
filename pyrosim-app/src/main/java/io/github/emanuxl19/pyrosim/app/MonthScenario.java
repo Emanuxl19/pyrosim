@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.function.IntFunction;
+import java.util.function.Predicate;
 
 /**
  * Um mês na grade de Careiro, com tudo que a calibração precisa: terreno real, focos VIIRS do mês, vento e tempo
@@ -142,12 +143,12 @@ final class MonthScenario {
         return engine.snapshot();
     }
 
-    /** Focos VIIRS de cada dia do mês, pela data UTC, como no replay. */
-    int[] detectionsPerDay() {
+    /** Focos VIIRS de cada dia do mês que passam no filtro, pela data UTC, como no replay. */
+    int[] detectionsPerDay(Predicate<FireDetection> filter) {
         int[] counts = new int[days()];
         for (FireDetection f : detections) {
             LocalDate day = f.timeUtc().toLocalDate();
-            if (YearMonth.from(day).equals(month)) {
+            if (YearMonth.from(day).equals(month) && filter.test(f)) {
                 counts[day.getDayOfMonth() - 1]++;
             }
         }

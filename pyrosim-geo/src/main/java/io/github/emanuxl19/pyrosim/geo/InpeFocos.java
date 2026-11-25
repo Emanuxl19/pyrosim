@@ -132,4 +132,12 @@ public final class InpeFocos {
         return f -> f.satellite().startsWith("NPP-375") || f.satellite().startsWith("NOAA-20")
                 || f.satellite().startsWith("NOAA-21");
     }
+
+    /**
+     * VIIRS sem o NOAA-21, que só aparece nos arquivos do INPE depois de 2023 e responde por cerca de um terço das
+     * detecções de 2025 e 2026. Com NPP e NOAA-20, presentes desde 2018, a contagem de focos é comparável entre anos.
+     */
+    public static Predicate<FireDetection> viirsNppNoaa20() {
+        return viirs().and(f -> !f.satellite().startsWith("NOAA-21"));
+    }
 }
