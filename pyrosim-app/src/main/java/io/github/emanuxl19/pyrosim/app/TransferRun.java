@@ -85,8 +85,7 @@ public final class TransferRun {
             return constant;
         });
         // diagnóstico, decidido depois de ver 2026: chuva efetiva do FFMC canadense (a chuva menos 0,5 mm)
-        sources.put("ponto, chuva efetiva -0,5 mm", s -> MOISTURE.dailyFactors(s.maxTemperature, s.minHumidity,
-                Arrays.stream(s.rain).map(r -> Math.max(0, r - FFMC_RAIN_THRESHOLD_MM)).toArray()));
+        sources.put("ponto, chuva efetiva -0,5 mm", s -> s.effectiveRainFactors(MOISTURE, FFMC_RAIN_THRESHOLD_MM));
 
         report.add("");
         report.add("PARTE B: p0 recalibrado em ago-nov/2023 pelo IoU medio (EMC 12%, 6 passos/dia), teste em 2026");

@@ -200,6 +200,12 @@ final class MonthScenario {
         return model.dailyFactors(maxTemperature, minHumidity, rain, waterDeficit);
     }
 
+    /** Fator de umidade com a chuva efetiva: a de cada dia menos a interceptação da copa (FFMC: 0,5 mm). */
+    float[] effectiveRainFactors(FuelMoistureModel model, double interceptionMillimeters) {
+        return model.dailyFactors(maxTemperature, minHumidity,
+                FuelMoistureModel.effectiveRain(rain, interceptionMillimeters), waterDeficit);
+    }
+
     /** Fator de umidade da área de 3 x 3 pontos do ERA5: a média dos fatores de cada ponto ({@code meanDailyFactors}). */
     float[] areaMoistureFactors(FuelMoistureModel model) {
         return model.meanDailyFactors(areaWeather[0], areaWeather[1], areaWeather[2]);
