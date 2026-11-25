@@ -25,6 +25,10 @@ public final class InpeFocos {
 
     private static final String MONTHLY_URL =
             "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_%s.zip";
+    private static final String REFERENCE_URL = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
+            + "anual/Brasil_sat_ref/focos_br_ref_%d.zip";
+    /** Satélite dos arquivos de referência, que não têm coluna de satélite: o AQUA_M-T de 2003 em diante. */
+    public static final String REFERENCE = "REFERENCIA";
     private static final String ANNUAL_URL = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
             + "anual/Brasil_todos_sats/focos_br_todos-sats_%d.zip";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
@@ -35,6 +39,11 @@ public final class InpeFocos {
 
     public static String monthlyUrl(YearMonth month) {
         return String.format(Locale.ROOT, MONTHLY_URL, month.format(MONTH));
+    }
+
+    /** Arquivo anual só do satélite de referência, feito para séries longas: a mesma órbita e o mesmo sensor. */
+    public static String referenceUrl(int year) {
+        return String.format(Locale.ROOT, REFERENCE_URL, year);
     }
 
     /** Arquivo anual com todos os satélites: o único formato para 2022 e antes, quando não há arquivo mensal. */
@@ -82,6 +91,17 @@ public final class InpeFocos {
         return unzipCsv(Downloads.fetchIfMissing(URI.create(annualUrl(year)), directory.resolve(name + ".zip")), csv);
     }
 
+    /** Baixa (uma vez) o arquivo anual do satélite de referência e devolve o caminho do CSV no cache. */
+    public static Path referenceBrazil(int year) throws IOException {
+        Path directory = Downloads.cacheRoot().resolve("inpe");
+        String name = "focos_br_ref_" + year;
+        Path csv = directory.resolve(name + ".csv");
+        if (Files.exists(csv)) {
+            return csv;
+        }
+        return unzipCsv(Downloads.fetchIfMissing(URI.create(referenceUrl(year)), directory.resolve(name + ".zip")), csv);
+    }
+
     private static Path unzipCsv(Path zip, Path csv) throws IOException {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry entry = in.getNextEntry(); entry != null; entry = in.getNextEntry()) {
@@ -112,7 +132,7 @@ public final class InpeFocos {
             int lat = require(columns, "lat", "latitude");
             int lon = require(columns, "lon", "longitude");
             int time = require(columns, "data_hora_gmt", "data_pas");
-            int satellite = require(columns, "satelite");
+            int satellite = columns.indexOf("satelite");
             int municipality = columns.indexOf("municipio");
             int frp = columns.indexOf("frp");
 
@@ -126,7 +146,7 @@ public final class InpeFocos {
                         Double.parseDouble(f[lat].trim()),
                         Double.parseDouble(f[lon].trim()),
                         LocalDateTime.parse(f[time].trim(), TIME),
-                        f[satellite].trim(),
+                        satellite >= 0 ? f[satellite].trim() : REFERENCE,
                         municipality >= 0 ? f[municipality].trim() : "",
                         frp >= 0 && !f[frp].isBlank() ? Float.valueOf(f[frp].trim()) : null);
                 if (filter.test(detection)) {

@@ -93,6 +93,29 @@ class InpeFocosTest {
     }
 
     @Test
+    void arquivoDoSateliteDeReferenciaNaoTemColunaDeSatelite() throws IOException {
+        // formato do focos_br_ref_AAAA.csv: só o satélite de referência (o AQUA_M-T desde 2003)
+        Path arquivo = pasta.resolve("referencia.csv");
+        Files.writeString(arquivo, """
+                id_bdq,foco_id,lat,lon,data_pas,pais,estado,municipio,bioma
+                 9988885 ,5e864494,  -3.390000 ,  -59.850000 ,2015-09-20 17:05:00,Brasil,AMAZONAS,CAREIRO,Amazônia
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos).hasSize(1);
+        assertThat(focos.get(0).satellite()).isEqualTo(InpeFocos.REFERENCE);
+        assertThat(focos.get(0).timeUtc()).isEqualTo(LocalDateTime.of(2015, 9, 20, 17, 5));
+        assertThat(focos.get(0).frp()).isNull();
+    }
+
+    @Test
+    void enderecoDoArquivoDeReferencia() {
+        assertThat(InpeFocos.referenceUrl(2025)).isEqualTo("https://dataserver-coids.inpe.br/queimadas/queimadas/"
+                + "focos/csv/anual/Brasil_sat_ref/focos_br_ref_2025.zip");
+    }
+
+    @Test
     void enderecoDoArquivoAnual() {
         assertThat(InpeFocos.annualUrl(2022)).isEqualTo("https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
                 + "anual/Brasil_todos_sats/focos_br_todos-sats_2022.zip");
