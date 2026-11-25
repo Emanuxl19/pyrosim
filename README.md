@@ -69,6 +69,13 @@ quantidade prevista pelo tempo, o IoU caiu para 0,067. O modelo de umidade viu s
 teve 608 focos, e em set/2024 houve 16 dias secos e 7 focos. A quantidade de queimadas, mais do que o lugar, é o
 que falta prever. [Método, resultados e limites](docs/fase-7.md).
 
+**Fase 8 — Quanto queima (concluída).** Em 625 blocos de 15 km a leste de Manaus, uma regressão de Poisson previu
+os focos de agosto a novembro de 2026 com dados de antes de agosto. A perda de floresta acumulada desde 2001
+(Global Forest Change) foi o melhor preditor: desvio de 59,7 por bloco, contra 149,9 dos focos do ano anterior. Para
+Careiro, previu 405 focos contra 510 observados, mas errou 2024 e 2025 por seis vezes. Nenhum modelo acerta o
+total do ano, que variou de 9 mil a 44 mil focos na região. A previsão completa de setembro de 2026, sem nenhum
+dado de fogo do ano, ficou em IoU 0,070. [Método, resultados e limites](docs/fase-8.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -172,4 +179,5 @@ e roda na CPU.
 5. Meteorologia variável, calibração com área queimada e modelo espacial de focos.
 6. Persistência espacial dos focos: onde o fogo começa.
 7. Previsão da área queimada com ignições sorteadas, sem os focos do mês.
-8. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+8. Quantidade de focos por estação, com perda de floresta e regressão de Poisson.
+9. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.

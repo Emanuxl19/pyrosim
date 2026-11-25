@@ -25,12 +25,14 @@ import javax.imageio.ImageIO;
  * Previsão da área queimada em Careiro sem os focos observados do mês: as ignições são sorteadas de um mapa, e a
  * propagação usa os parâmetros calibrados na fase 5. Uso: {@code ./gradlew :pyrosim-app:forecast}.
  * <p>
- * Dois níveis:
+ * Três níveis:
  * <ul>
  *   <li><b>A, onde:</b> o dia tem em média kappa vezes os focos VIIRS observados nele. Só o lugar é previsto, o que
  *   isola o valor do mapa.</li>
  *   <li><b>B, previsão completa:</b> o dia tem em média kappa vezes a média de focos por dia de 2023, separada em
  *   dias secos (fator de umidade até 1) e úmidos. Nenhum dado de fogo do mês entra.</li>
+ *   <li><b>C, previsão pela perda de floresta:</b> a estação de Careiro prevista pelo modelo de perda da
+ *   {@link RegionalCounts} (treinado em 2023 a 2025), na fração regional do mês e igual em todos os dias.</li>
  * </ul>
  * O kappa (ignições por foco) é escolhido para cada mapa em ago-nov/2023, para que a área simulada bata com a
  * observada. No mapa de persistência, essa escolha é dentro da amostra, porque o mapa vem dos focos de 2023. A
@@ -165,6 +167,21 @@ public final class ForecastRun {
         }
         report.add("  escolhidos: " + kappa);
 
+        // contagem do nível C: modelo de perda de floresta da fase 8, treinado nas estações de 2023 a 2025
+        RegionalCounts regional = RegionalCounts.load();
+        PoissonRegression countModel = regional.fit(RegionalCounts.TRAIN, RegionalCounts.LOSS_MODEL);
+        Map<Integer, Double> season = new HashMap<>();
+        StringBuilder seasons = new StringBuilder("nivel C, focos de ago-nov em Careiro (NPP e NOAA-20) previstos pela"
+                + " perda de floresta:");
+        for (int year = 2024; year <= RegionalCounts.TEST; year++) {
+            season.put(year, countModel.predict(regional.features(year, regional.careiroBlock,
+                    RegionalCounts.LOSS_MODEL)));
+            seasons.append(String.format(Locale.ROOT, " %d %.0f (observado %.0f)%s", year, season.get(year),
+                    regional.focos(year, regional.careiroBlock), year == RegionalCounts.TEST ? "" : " |"));
+        }
+        report.add("");
+        report.add(seasons.toString());
+
         report.add("");
         report.add(String.format(Locale.ROOT, "teste (%d rodadas por variante; IoU medio +- desvio, area simulada,"
                 + " AUC da frequencia de queima por pixel):", MEMBERS));
@@ -180,14 +197,19 @@ public final class ForecastRun {
                 double k = kappa.get(map.getKey());
                 Ensemble a = ensemble(s, map.getValue(), observedCounts(s, k), MEMBERS);
                 Ensemble b = ensemble(s, map.getValue(), climatology(s, k, perDryDay, perWetDay), MEMBERS);
+                Ensemble c = ensemble(s, map.getValue(), fromCountModel(s, k, season.get(m.getYear()),
+                        regional.monthShare(RegionalCounts.TRAIN, m.getMonthValue())), MEMBERS);
                 report.add("    A " + row(map.getKey(), a, s));
                 report.add("    B " + row(map.getKey(), b, s));
+                report.add("    C " + row(map.getKey(), c, s));
                 if (map.getKey().startsWith("persistencia") && m.equals(TEST.get(0))) {
                     String slug = map.getKey().contains("gamma") ? "concentrada" : "persistencia";
                     ImageIO.write(frequencyMap(s, a.cellFrequency()), "png",
                             output.resolve("previsao-A-" + m + "-" + slug + ".png").toFile());
                     ImageIO.write(frequencyMap(s, b.cellFrequency()), "png",
                             output.resolve("previsao-B-" + m + "-" + slug + ".png").toFile());
+                    ImageIO.write(frequencyMap(s, c.cellFrequency()), "png",
+                            output.resolve("previsao-C-" + m + "-" + slug + ".png").toFile());
                 }
             }
         }
@@ -203,6 +225,9 @@ public final class ForecastRun {
                     ensemble(s, persistence, observedCounts(s, k), MEMBERS), s));
             report.add("    B " + row("persistencia de 2023", ensemble(s, persistence,
                     climatology(s, k, perDryDay, perWetDay), MEMBERS), s));
+            report.add("    C " + row("persistencia de 2023 (estacao de treino)", ensemble(s, persistence,
+                    fromCountModel(s, k, season.get(m.getYear()), regional.monthShare(RegionalCounts.TRAIN,
+                            m.getMonthValue())), MEMBERS), s));
         }
         report.add(String.format(Locale.ROOT, "tempo total: %.0f s", (System.nanoTime() - t0) / 1e9));
         report.forEach(System.out::println);
@@ -248,6 +273,13 @@ public final class ForecastRun {
         for (int d = 0; d < factors.length; d++) {
             expected[d] = kappa * (factors[d] <= 1 ? perDryDay : perWetDay);
         }
+        return expected;
+    }
+
+    /** Nível C: kappa vezes a estação prevista pelo modelo de perda, na fração do mês, igual em todos os dias. */
+    private static double[] fromCountModel(MonthScenario s, double kappa, double season, double monthShare) {
+        double[] expected = new double[s.days()];
+        Arrays.fill(expected, kappa * season * monthShare / s.days());
         return expected;
     }
 
