@@ -84,3 +84,12 @@ tasks.register<JavaExec>("forecast") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
 }
+
+tasks.register<JavaExec>("count") {
+    group = "application"
+    description = "Prevê a quantidade de focos por bloco a leste de Manaus com persistência e perda de floresta."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.CountRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
