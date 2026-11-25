@@ -104,6 +104,12 @@ da fase 11. Sem nenhum dado de fogo de 2026, setembro foi de IoU 0,07 para 0,19�
 
 ![previsão completa](docs/img/careiro-previsao-completa-2026-09.png)
 
+**Fase 13 — Chuva efetiva (concluída).** A propagação ganhou um terceiro modo, o tempo diário com a chuva efetiva
+do FFMC canadense, que desconta os primeiros 0,5 mm de cada dia. Os alarmes falsos dos anos calmos voltam ao nível
+do tempo diário ou ficam abaixo dele, mas a previsão completa de setembro de 2026 cai de 0,21 para 0,13. Com a
+quantidade observada, chuva efetiva e mapa concentrado chegam a IoU 0,326, o melhor resultado do projeto com ignições
+sorteadas. Nenhum modo é melhor em tudo. [Método, resultados e limites](docs/fase-13.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -212,4 +218,5 @@ e roda na CPU.
 10. Seca acumulada: déficit hídrico nos focos diários e no modelo de umidade.
 11. Transferência entre anos: o tempo diário do ERA5 contra a umidade constante.
 12. Previsão sem os focos do mês, com a propagação de umidade constante.
-13. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+13. Chuva efetiva: um meio-termo entre o tempo diário e a umidade constante.
+14. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.

@@ -40,13 +40,13 @@ import javax.imageio.ImageIO;
  * de células de maior densidade seja a mesma fração dos focos de 2023 que caem ali.
  * <p>
  * A propagação usa, por padrão, o tempo diário do ERA5 com p0 0,6 (fase 5). Com {@code --moisture=constant}, usa
- * umidade constante com p0 0,7, a escolha da fase 11, e o kappa é recalibrado em 2023 para essa propagação.
+ * umidade constante com p0 0,7 (fase 12); com {@code --moisture=effective}, o tempo diário com a chuva efetiva do
+ * FFMC e p0 0,6 (fase 13). Os p0 são os escolhidos em 2023 na fase 11, e o kappa é recalibrado em 2023 em cada modo.
  */
 public final class ForecastRun {
 
-    /** p0 da propagação com o tempo diário do ERA5 (fase 5) e com umidade constante (fase 11), escolhidos em 2023. */
-    private static final float DAILY_P0 = 0.6f;
-    private static final float CONSTANT_P0 = 0.7f;
+    /** Chuva que a copa intercepta no FFMC do sistema canadense (Van Wagner, 1987). */
+    private static final double FFMC_INTERCEPTION_MM = 0.5;
     private static final double REFERENCE_EMC = 12;
     private static final int STEPS_PER_DAY = 6;
     private static final double LAG_DAYS = 0.5;
@@ -59,7 +59,25 @@ public final class ForecastRun {
     private static final List<YearMonth> QUIET = List.of(YearMonth.of(2024, 9), YearMonth.of(2024, 10),
             YearMonth.of(2025, 9), YearMonth.of(2025, 10));
 
-    private final boolean constantMoisture;
+    /** Fator de umidade da propagação, com o p0 escolhido em 2023 para ele (fase 11) e a pasta de saída padrão. */
+    private enum Moisture {
+        DAILY(0.6f, "tempo diario do ERA5 e p0 0,6 (fase 5)", "results/previsao"),
+        CONSTANT(0.7f, "umidade constante e p0 0,7 (fase 12)", "results/previsao-constante"),
+        EFFECTIVE(0.6f, "tempo diario com chuva efetiva do FFMC (-0,5 mm) e p0 0,6 (fase 13)",
+                "results/previsao-chuva-efetiva");
+
+        final float p0;
+        final String description;
+        final String output;
+
+        Moisture(float p0, String description, String output) {
+            this.p0 = p0;
+            this.description = description;
+            this.output = output;
+        }
+    }
+
+    private final Moisture mode;
     private final SpreadParameters params;
     private final FuelMoistureModel moisture =
             new FuelMoistureModel(REFERENCE_EMC, CalibrationRun.RAIN_SCALE_MILLIMETERS, LAG_DAYS);
@@ -83,46 +101,45 @@ public final class ForecastRun {
         }
     }
 
-    private ForecastRun(boolean constantMoisture) {
-        this.constantMoisture = constantMoisture;
-        this.params = CalibrationRun.params(constantMoisture ? CONSTANT_P0 : DAILY_P0);
+    private ForecastRun(Moisture mode) {
+        this.mode = mode;
+        this.params = CalibrationRun.params(mode.p0);
     }
 
-    /** Opções: {@code --moisture=daily} (padrão, fases 7 e 8) ou {@code --moisture=constant} (fase 12) e a pasta de saída. */
+    /** Opções: {@code --moisture=daily} (padrão, fases 7 e 8), {@code constant} ou {@code effective}, e a pasta de saída. */
     public static void main(String[] args) throws IOException {
-        boolean constant = false;
+        Moisture mode = Moisture.DAILY;
         String output = null;
         for (String arg : args) {
-            if (arg.equals("--moisture=constant")) {
-                constant = true;
-            } else if (arg.equals("--moisture=daily")) {
-                constant = false;
+            if (arg.startsWith("--moisture=")) {
+                mode = Moisture.valueOf(arg.substring("--moisture=".length()).toUpperCase(Locale.ROOT));
             } else if (arg.startsWith("--")) {
                 throw new IllegalArgumentException("opção desconhecida: " + arg);
             } else {
                 output = arg;
             }
         }
-        new ForecastRun(constant).run(Path.of(output != null ? output
-                : constant ? "results/previsao-constante" : "results/previsao"));
+        new ForecastRun(mode).run(Path.of(output != null ? output : mode.output));
     }
 
-    /** Fator de umidade da propagação: o do tempo diário (fase 5) ou 1 em todos os dias (fase 11). */
+    /** Fator de umidade da propagação no modo escolhido. */
     private float[] spreadFactors(MonthScenario s) {
-        if (!constantMoisture) {
-            return s.moistureFactors(moisture);
-        }
-        float[] constant = new float[s.days()];
-        Arrays.fill(constant, 1f);
-        return constant;
+        return switch (mode) {
+            case DAILY -> s.moistureFactors(moisture);
+            case EFFECTIVE -> s.effectiveRainFactors(moisture, FFMC_INTERCEPTION_MM);
+            case CONSTANT -> {
+                float[] constant = new float[s.days()];
+                Arrays.fill(constant, 1f);
+                yield constant;
+            }
+        };
     }
 
     private void run(Path output) throws IOException {
         long t0 = System.nanoTime();
         Files.createDirectories(output);
         List<String> report = new ArrayList<>();
-        report.add(constantMoisture ? "propagacao com umidade constante e p0 0,7 (fase 11)"
-                : "propagacao com o tempo diario do ERA5 e p0 0,6 (fase 5)");
+        report.add("propagacao com " + mode.description);
         MonthScenario first = scenario(TEST.get(0));
         GeoGrid grid = first.grid;
         double[] burnable = first.burnable();
