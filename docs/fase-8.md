@@ -134,6 +134,9 @@ Em outubro de 2026, nenhuma variante do nível C passou de IoU 0,009.
 - **Perda de floresta mistura desmatamento e fogo:** a perda recente não é um sinal limpo de desmatamento. O DETER
   estava fora do ar.
 - **Uma peça do Hansen:** a região fica a leste de Careiro, porque Manaus e o oeste estão na peça 00N_070W.
+- **Novembro de 2026 incompleto:** o arquivo mensal de novembro de 2026 foi baixado em 18/11/2026 e vai até o dia
+  17. Como novembro tem cerca de 13% dos focos da estação, a contagem de 2026 fica subestimada em uns 6%. As
+  conclusões não mudam, e a fase 9 passa a usar a estação de agosto a outubro.
 - **Blocos sem dependência espacial:** a regressão trata os blocos como independentes. Isso não muda as previsões,
   mas tornaria otimista qualquer intervalo de confiança dos coeficientes, que por isso não são mostrados.
 
