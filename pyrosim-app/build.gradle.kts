@@ -110,3 +110,12 @@ tasks.register<JavaExec>("drought") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
 }
+
+tasks.register<JavaExec>("transfer") {
+    group = "application"
+    description = "Diagnostica por que a propagação calibrada em 2023 queima pouco em 2026 (tempo de ponto x área)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.TransferRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}

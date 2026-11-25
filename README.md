@@ -90,6 +90,12 @@ região, o fator de umidade do dia explica 44% do erro do total anual, mais que 
 nada a ele. No replay, a calibração em 2023 rejeitou o termo de seca. Ele melhoraria 2026, mas só porque espalha
 mais o fogo, já que Careiro teve menos déficit em 2026 do que em 2023. [Método, resultados e limites](docs/fase-10.md).
 
+**Fase 11 — Transferência entre anos (concluída).** A propagação calibrada em 2023 queimava só 22% da área de
+setembro de 2026. A causa é o tempo diário do ERA5: em 2026, ele põe chuva fraca em quase todos os dias de fogo, e o
+modelo de umidade molha o combustível com qualquer chuva. Com umidade constante, o modelo calibra 2023 quase igual
+(IoU 0,268 contra 0,275) e acerta setembro de 2026 com IoU 0,644. Pela primeira vez, a simulação supera a referência
+dos pixels com foco (0,595). [Método, resultados e limites](docs/fase-11.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -196,4 +202,5 @@ e roda na CPU.
 8. Quantidade de focos por estação, com perda de floresta e regressão de Poisson.
 9. Variação entre anos: El Niño, Atlântico e chuva contra o total de focos (2004–2026).
 10. Seca acumulada: déficit hídrico nos focos diários e no modelo de umidade.
-11. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+11. Transferência entre anos: o tempo diário do ERA5 contra a umidade constante.
+12. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
