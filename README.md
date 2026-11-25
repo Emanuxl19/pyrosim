@@ -84,6 +84,12 @@ apontam para causas humanas. [Método, resultados e limites](docs/fase-9.md).
 
 ![focos por ano](docs/img/interanual.png)
 
+**Fase 10 — Seca acumulada (concluída).** A fase 9 sugeriu que o modelo de umidade não guardava a seca de meses. O
+déficit hídrico acumulado (MCWD) foi testado nos focos diários de 2004 a 2026 e no replay de Careiro. Na média da
+região, o fator de umidade do dia explica 44% do erro do total anual, mais que o déficit (24%), que não acrescenta
+nada a ele. No replay, a calibração em 2023 rejeitou o termo de seca. Ele melhoraria 2026, mas só porque espalha
+mais o fogo, já que Careiro teve menos déficit em 2026 do que em 2023. [Método, resultados e limites](docs/fase-10.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -189,4 +195,5 @@ e roda na CPU.
 7. Previsão da área queimada com ignições sorteadas, sem os focos do mês.
 8. Quantidade de focos por estação, com perda de floresta e regressão de Poisson.
 9. Variação entre anos: El Niño, Atlântico e chuva contra o total de focos (2004–2026).
-10. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+10. Seca acumulada: déficit hídrico nos focos diários e no modelo de umidade.
+11. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.

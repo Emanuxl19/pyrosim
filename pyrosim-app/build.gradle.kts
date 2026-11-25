@@ -101,3 +101,12 @@ tasks.register<JavaExec>("interannual") {
     mainClass = "io.github.emanuxl19.pyrosim.app.InterannualRun"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
+
+tasks.register<JavaExec>("drought") {
+    group = "application"
+    description = "Testa a seca acumulada (déficit hídrico) nos focos diários e no replay de Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.DroughtRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
