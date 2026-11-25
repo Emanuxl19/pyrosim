@@ -26,6 +26,8 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.function.IntFunction;
 
 /**
  * Um mês na grade de Careiro, com tudo que a calibração precisa: terreno real, focos VIIRS do mês, vento e tempo
@@ -97,21 +99,70 @@ final class MonthScenario {
      * Roda no motor paralelo da CPU, que dá o mesmo resultado da GPU e aceita parâmetros novos a cada rodada.
      */
     byte[] replay(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed) {
+        return run(params, moistureFactors, stepsPerDay, seed, d -> {
+            LocalDate day = month.atDay(d + 1);
+            return detections.stream()
+                    .filter(f -> f.timeUtc().toLocalDate().equals(day))
+                    .flatMap(f -> grid.cellOf(f.latitude(), f.longitude()).stream())
+                    .mapToInt(c -> c.y() * grid.width() + c.x())
+                    .toArray();
+        });
+    }
+
+    /**
+     * Previsão sem os focos do mês: a cada dia, acende em média {@code expectedIgnitions[d]} células sorteadas pelo
+     * {@code sampler}. A semente do sorteio é separada da semente da propagação.
+     */
+    byte[] forecast(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed,
+                    double[] expectedIgnitions, IgnitionSampler sampler, long samplingSeed) {
+        SplittableRandom rng = new SplittableRandom(samplingSeed);
+        return run(params, moistureFactors, stepsPerDay, seed, d -> {
+            int[] cells = new int[IgnitionSampler.count(expectedIgnitions[d], rng)];
+            for (int k = 0; k < cells.length; k++) {
+                cells[k] = sampler.sample(rng);
+            }
+            return cells;
+        });
+    }
+
+    /** O laço diário: troca vento e umidade, acende as células do dia ({@code y * largura + x}) e dá N passos. */
+    private byte[] run(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed,
+                       IntFunction<int[]> ignitionsOfDay) {
         FireSimulation engine = CpuFireEngine.parallel(landscape, dailyWind[0], params, seed);
         for (int d = 0; d < days(); d++) {
             Weather wind = dailyWind[d];
             engine.setWeather(new Weather(wind.windX(), wind.windY(), moistureFactors[d]));
-            LocalDate day = month.atDay(d + 1);
-            for (FireDetection f : detections) {
-                if (f.timeUtc().toLocalDate().equals(day)) {
-                    grid.cellOf(f.latitude(), f.longitude()).ifPresent(c -> engine.ignite(c.x(), c.y()));
-                }
+            for (int cell : ignitionsOfDay.apply(d)) {
+                engine.ignite(cell % grid.width(), cell / grid.width());
             }
             for (int i = 0; i < stepsPerDay; i++) {
                 engine.step();
             }
         }
         return engine.snapshot();
+    }
+
+    /** Focos VIIRS de cada dia do mês, pela data UTC, como no replay. */
+    int[] detectionsPerDay() {
+        int[] counts = new int[days()];
+        for (FireDetection f : detections) {
+            LocalDate day = f.timeUtc().toLocalDate();
+            if (YearMonth.from(day).equals(month)) {
+                counts[day.getDayOfMonth() - 1]++;
+            }
+        }
+        return counts;
+    }
+
+    /** 1 onde a célula pode pegar fogo (sem barreira e com combustível), 0 no resto: a máscara dos sorteios. */
+    double[] burnable() {
+        byte[] initial = landscape.initialState();
+        float[] fuel = landscape.fuel();
+        double[] mask = new double[initial.length];
+        for (int i = 0; i < mask.length; i++) {
+            mask[i] = initial[i] != CellState.NON_BURNABLE && fuel[i] > 0 ? 1 : 0;
+        }
+        return mask;
     }
 
     float[] moistureFactors(FuelMoistureModel model) {
