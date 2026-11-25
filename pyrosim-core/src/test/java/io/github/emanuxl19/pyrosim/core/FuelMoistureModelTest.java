@@ -55,6 +55,24 @@ class FuelMoistureModelTest {
     }
 
     @Test
+    void fatorDeAreaEhAMediaDosFatoresDeCadaPonto() {
+        var modelo = new FuelMoistureModel(8.1, 5, 2);
+        double[][] t = {{33, 33, 33}, {30, 31, 34}};
+        double[][] rh = {{45, 45, 45}, {60, 40, 35}};
+        // chuva só no segundo ponto, no segundo dia: ele molha e seca com atraso, o primeiro não
+        double[][] chuva = {{0, 0, 0}, {0, 12, 0}};
+        float[] a = modelo.dailyFactors(t[0], rh[0], chuva[0]);
+        float[] b = modelo.dailyFactors(t[1], rh[1], chuva[1]);
+
+        float[] area = modelo.meanDailyFactors(t, rh, chuva);
+
+        for (int d = 0; d < 3; d++) {
+            assertThat((double) area[d]).isCloseTo((a[d] + b[d]) / 2.0, within(1e-6));
+        }
+        assertThat(area[1]).isGreaterThan(a[1]);
+    }
+
+    @Test
     void chuvaMolhaNaHoraESecarLevaDias() {
         double referencia = FuelMoistureModel.equilibriumMoisturePercent(35, 30);
         var modelo = new FuelMoistureModel(referencia, 5.0, 2.0);

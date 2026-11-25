@@ -63,6 +63,22 @@ public final class FuelMoistureModel {
     }
 
     /**
+     * Fator de uma área: o fator de cada ponto ({@code [ponto][dia]}), com a chuva e o atraso dele, e a média dos
+     * pontos em cada dia. Uma chuva convectiva que cai num ponto só molha a área pela fração dela.
+     */
+    public float[] meanDailyFactors(double[][] maxTemperature, double[][] minHumidity, double[][] rainMillimeters) {
+        int points = maxTemperature.length;
+        float[] mean = new float[maxTemperature[0].length];
+        for (int p = 0; p < points; p++) {
+            float[] factors = dailyFactors(maxTemperature[p], minHumidity[p], rainMillimeters[p]);
+            for (int d = 0; d < mean.length; d++) {
+                mean[d] += factors[d] / points;
+            }
+        }
+        return mean;
+    }
+
+    /**
      * Um fator por dia vezes {@code exp(-déficit / escala)}: com o solo seco há semanas, o combustível morto também
      * está mais seco do que a umidade do ar do dia indica.
      */
