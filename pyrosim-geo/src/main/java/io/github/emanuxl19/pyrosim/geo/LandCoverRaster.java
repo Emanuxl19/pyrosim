@@ -116,6 +116,28 @@ public final class LandCoverRaster implements LandCoverSource {
         return classes[y * width + x] & 0xFF;
     }
 
+    /** Quantos pixels de cada classe (0 a 255) têm o centro dentro da caixa. */
+    public int[] histogram(double south, double north, double west, double east) {
+        int[] counts = new int[256];
+        int x0 = (int) Math.ceil((west - this.west) / degreesPerPixelX - 0.5);
+        int x1 = (int) Math.floor((east - this.west) / degreesPerPixelX - 0.5);
+        int y0 = (int) Math.ceil((this.north - north) / degreesPerPixelY - 0.5);
+        int y1 = (int) Math.floor((this.north - south) / degreesPerPixelY - 0.5);
+        for (int y = Math.max(y0, 0); y <= Math.min(y1, height - 1); y++) {
+            for (int x = Math.max(x0, 0); x <= Math.min(x1, width - 1); x++) {
+                counts[classes[y * width + x] & 0xFF]++;
+            }
+        }
+        return counts;
+    }
+
+    /** Área de um pixel em hectares na latitude dada, com os metros por grau do WGS84 da {@link GeoGrid}. */
+    public double pixelHectares(double latitude) {
+        GeoGrid here = new GeoGrid(latitude, 0, 1, 1, 1f);
+        return degreesPerPixelX * here.metersPerDegreeLongitude() * degreesPerPixelY * here.metersPerDegreeLatitude()
+                / 10_000;
+    }
+
     /** Classe mais frequente entre os pixels cujo centro cai na caixa; na falta de pixel, a do centro da caixa. */
     @Override
     public int dominantClass(double south, double north, double west, double east) {
