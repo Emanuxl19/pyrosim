@@ -78,7 +78,7 @@ public final class IgnitionRun {
 
         Files.createDirectories(output);
         Files.write(output.resolve("ignicao.txt"), report, StandardCharsets.UTF_8);
-        ImageIO.write(map(grid, model, test), "png", output.resolve("ignicao.png").toFile());
+        ImageIO.write(map(grid, model.scores(), test), "png", output.resolve("ignicao.png").toFile());
     }
 
     private static List<Integer> cells(GeoGrid grid, YearMonth... months) throws IOException {
@@ -91,36 +91,41 @@ public final class IgnitionRun {
         return cells;
     }
 
-    /** Taxa de ignição em escala de cinza a laranja (norte para cima), com os focos de teste em ciano. */
-    private static BufferedImage map(GeoGrid grid, IgnitionModel model, List<Integer> test) {
+    /** Nota por célula em escala de cinza a laranja (norte para cima), com os focos de teste em ciano. */
+    static BufferedImage map(GeoGrid grid, double[] scores, List<Integer> test) {
         double max = 0;
         for (int i = 0; i < grid.width() * grid.height(); i++) {
-            max = Math.max(max, model.score(i));
+            max = Math.max(max, scores[i]);
         }
         BufferedImage image = new BufferedImage(grid.width(), grid.height(), BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
-                double t = Math.sqrt(model.score(y * grid.width() + x) / max);
+                double t = Math.sqrt(scores[y * grid.width() + x] / max);
                 int r = (int) (40 + 215 * t);
                 int g = (int) (40 + 110 * t);
                 int b = (int) (40 * (1 - t));
                 image.setRGB(x, grid.height() - 1 - y, (r << 16) | (g << 8) | b);
             }
         }
-        for (int cell : test) {
-            int x = cell % grid.width();
-            int y = grid.height() - 1 - cell / grid.width();
-            for (int k = -1; k <= 1; k++) {
-                set(image, x + k, y);
-                set(image, x, y + k);
-            }
-        }
+        mark(image, test, 0x00E5FF);
         return image;
     }
 
-    private static void set(BufferedImage image, int x, int y) {
+    /** Desenha uma cruz de 3 pixels na cor {@code rgb} em cada célula (índice da grade, norte para cima). */
+    static void mark(BufferedImage image, List<Integer> cells, int rgb) {
+        for (int cell : cells) {
+            int x = cell % image.getWidth();
+            int y = image.getHeight() - 1 - cell / image.getWidth();
+            for (int k = -1; k <= 1; k++) {
+                set(image, x + k, y, rgb);
+                set(image, x, y + k, rgb);
+            }
+        }
+    }
+
+    private static void set(BufferedImage image, int x, int y, int rgb) {
         if (x >= 0 && y >= 0 && x < image.getWidth() && y < image.getHeight()) {
-            image.setRGB(x, y, 0x00E5FF);
+            image.setRGB(x, y, rgb);
         }
     }
 }

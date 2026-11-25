@@ -52,6 +52,16 @@ com quatro meses de 2023 e avaliada em setembro e outubro de 2026, em Careiro. O
 respectivamente, abaixo da referência baseada nos focos observados. Um modelo espacial de focos por cobertura
 do solo e borda da floresta foi avaliado nos mesmos meses de 2026. [Método, resultados e comandos](docs/fase-5.md).
 
+**Fase 6 — Onde o fogo começa (concluída).** A densidade dos focos VIIRS de 2023, suavizada por um núcleo
+gaussiano de 2,4 km, previu onde surgiram os focos de setembro de 2026. A AUC foi 0,858, e 79% dos focos caíram
+nos 20% de células com maior densidade. Em outubro, o fogo foi para áreas novas, e a AUC caiu para 0,475. A
+classe de cobertura ficou em 0,577 nos dois meses juntos. O desvio do núcleo foi escolhido com 2024, sem olhar 2026.
+[Método, resultados e limites](docs/fase-6.md).
+
+![persistência](docs/img/careiro-persistencia-2023.png)
+
+Densidade dos focos de 2023 (do escuro ao laranja). Ciano: focos de setembro de 2026; magenta: outubro.
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -153,4 +163,5 @@ e roda na CPU.
 3. Renderer Vulkan: janela, swapchain, malha do terreno, textura dinâmica da frente de fogo.
 4. Terrenos reais: GeoTIFF, vegetação, ignição georreferenciada.
 5. Meteorologia variável, calibração com área queimada e modelo espacial de focos.
-6. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+6. Persistência espacial dos focos: onde o fogo começa.
+7. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.

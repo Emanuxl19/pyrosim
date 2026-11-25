@@ -67,3 +67,11 @@ tasks.register<JavaExec>("ignition") {
     mainClass = "io.github.emanuxl19.pyrosim.app.IgnitionRun"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
 }
+
+tasks.register<JavaExec>("persistence") {
+    group = "application"
+    description = "Testa a persistência espacial dos focos VIIRS em Careiro (densidade de anos e meses anteriores)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.PersistenceRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}
