@@ -50,10 +50,12 @@ final class MonthScenario {
     final double[] rain;
     /** Déficit hídrico de cada dia do mês (mm), acumulado desde 1º de janeiro ({@link WaterDeficit}). */
     final double[] waterDeficit;
+    /** Temperatura máxima, umidade mínima e chuva dos 9 pontos do ERA5 em volta de Careiro: [variável][ponto][dia]. */
+    final double[][][] areaWeather;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
                           LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
-                          double[] minHumidity, double[] rain, double[] waterDeficit) {
+                          double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
@@ -64,6 +66,7 @@ final class MonthScenario {
         this.minHumidity = minHumidity;
         this.rain = rain;
         this.waterDeficit = waterDeficit;
+        this.areaWeather = areaWeather;
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
@@ -98,11 +101,24 @@ final class MonthScenario {
         if (!sinceJanuary.get(sinceJanuary.size() - days).date().equals(first)) {
             throw new IllegalStateException("o ERA5 desde janeiro tem dias faltando antes de " + month);
         }
+        // 3 x 3 pontos a 0,25 grau (o espaçamento do ERA5), com Careiro no centro
+        double[][][] area = new double[3][9][];
+        for (int k = 0; k < 9; k++) {
+            List<OpenMeteoDaily.Day> point = k == 4 ? daily : OpenMeteoDaily.daily(
+                    RealScenario.CAREIRO_LATITUDE + 0.25 * (k / 3 - 1), RealScenario.CAREIRO_LONGITUDE
+                            + 0.25 * (k % 3 - 1), first, last);
+            if (point.size() != days) {
+                throw new IllegalStateException("o ERA5 devolveu " + point.size() + " de " + days + " dias");
+            }
+            area[0][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray();
+            area[1][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray();
+            area[2][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray();
+        }
         return new MonthScenario(month, grid, landscape, detections, InpeBurnedArea.forGrid(grid, month), wind,
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),
-                Arrays.copyOfRange(deficit, deficit.length - days, deficit.length));
+                Arrays.copyOfRange(deficit, deficit.length - days, deficit.length), area);
     }
 
     int days() {
@@ -182,6 +198,11 @@ final class MonthScenario {
 
     float[] moistureFactors(FuelMoistureModel model) {
         return model.dailyFactors(maxTemperature, minHumidity, rain, waterDeficit);
+    }
+
+    /** Fator de umidade da área de 3 x 3 pontos do ERA5: a média dos fatores de cada ponto ({@code meanDailyFactors}). */
+    float[] areaMoistureFactors(FuelMoistureModel model) {
+        return model.meanDailyFactors(areaWeather[0], areaWeather[1], areaWeather[2]);
     }
 
     /** Referência sem simulação: queimou todo pixel do AQ1km que teve pelo menos um foco no mês. */
