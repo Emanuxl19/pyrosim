@@ -17,6 +17,7 @@ public final class FuelMoistureModel {
     private final double referenceEmcPercent;
     private final double rainScaleMillimeters;
     private final double lagDays;
+    private final double droughtScaleMillimeters;
 
     /**
      * @param referenceEmcPercent  EMC do dia "neutro", que dá fator 1
@@ -24,13 +25,23 @@ public final class FuelMoistureModel {
      * @param lagDays              tempo característico para o combustível secar depois de molhado
      */
     public FuelMoistureModel(double referenceEmcPercent, double rainScaleMillimeters, double lagDays) {
-        if (!(referenceEmcPercent > 0 && rainScaleMillimeters > 0 && lagDays > 0)) {
+        this(referenceEmcPercent, rainScaleMillimeters, lagDays, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * @param droughtScaleMillimeters déficit hídrico ({@link WaterDeficit}) que divide o fator por e; infinito desliga
+     *                                a seca acumulada
+     */
+    public FuelMoistureModel(double referenceEmcPercent, double rainScaleMillimeters, double lagDays,
+                             double droughtScaleMillimeters) {
+        if (!(referenceEmcPercent > 0 && rainScaleMillimeters > 0 && lagDays > 0 && droughtScaleMillimeters > 0)) {
             throw new IllegalArgumentException("parâmetros devem ser positivos: " + referenceEmcPercent + ", "
-                    + rainScaleMillimeters + ", " + lagDays);
+                    + rainScaleMillimeters + ", " + lagDays + ", " + droughtScaleMillimeters);
         }
         this.referenceEmcPercent = referenceEmcPercent;
         this.rainScaleMillimeters = rainScaleMillimeters;
         this.lagDays = lagDays;
+        this.droughtScaleMillimeters = droughtScaleMillimeters;
     }
 
     /** EMC de Simard em %, com a temperatura em °C (as fórmulas originais usam °F) e a umidade relativa em %. */
@@ -46,10 +57,19 @@ public final class FuelMoistureModel {
         return 21.0606 + 0.005565 * h * h - 0.00035 * h * t - 0.483199 * h;
     }
 
-    /** Um fator por dia, na ordem dos dias; os três vetores têm o mesmo tamanho. */
+    /** Um fator por dia, na ordem dos dias, sem seca acumulada; os três vetores têm o mesmo tamanho. */
     public float[] dailyFactors(double[] maxTemperature, double[] minHumidity, double[] rainMillimeters) {
+        return dailyFactors(maxTemperature, minHumidity, rainMillimeters, new double[maxTemperature.length]);
+    }
+
+    /**
+     * Um fator por dia vezes {@code exp(-déficit / escala)}: com o solo seco há semanas, o combustível morto também
+     * está mais seco do que a umidade do ar do dia indica.
+     */
+    public float[] dailyFactors(double[] maxTemperature, double[] minHumidity, double[] rainMillimeters,
+                                double[] waterDeficit) {
         int days = maxTemperature.length;
-        if (minHumidity.length != days || rainMillimeters.length != days) {
+        if (minHumidity.length != days || rainMillimeters.length != days || waterDeficit.length != days) {
             throw new IllegalArgumentException("os vetores de tempo têm tamanhos diferentes");
         }
         float[] factors = new float[days];
@@ -61,7 +81,7 @@ public final class FuelMoistureModel {
             double factor = Double.isNaN(previous) || target >= previous
                     ? target
                     : target + (previous - target) * decay;
-            factors[d] = (float) Math.max(0, factor);
+            factors[d] = (float) (Math.max(0, factor) * Math.exp(-waterDeficit[d] / droughtScaleMillimeters));
             previous = factor;
         }
         return factors;

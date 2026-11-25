@@ -37,6 +37,24 @@ class FuelMoistureModelTest {
     }
 
     @Test
+    void secaAcumuladaSecaOCombustivelEEscalaInfinitaNaoMudaNada() {
+        double[] t = {33, 33, 33};
+        double[] rh = {45, 45, 45};
+        double[] chuva = {0, 0, 0};
+        double[] deficit = {0, 100, 300};
+        float[] semSeca = new FuelMoistureModel(8.1, 5, 2).dailyFactors(t, rh, chuva);
+
+        float[] infinita = new FuelMoistureModel(8.1, 5, 2, Double.POSITIVE_INFINITY).dailyFactors(t, rh, chuva, deficit);
+        float[] comSeca = new FuelMoistureModel(8.1, 5, 2, 200).dailyFactors(t, rh, chuva, deficit);
+
+        assertThat(infinita).containsExactly(semSeca);
+        // fator vezes exp(-déficit / 200): 1, exp(-0,5), exp(-1,5)
+        assertThat(comSeca[0]).isEqualTo(semSeca[0]);
+        assertThat((double) comSeca[1]).isCloseTo(semSeca[1] * Math.exp(-0.5), within(1e-6));
+        assertThat((double) comSeca[2]).isCloseTo(semSeca[2] * Math.exp(-1.5), within(1e-6));
+    }
+
+    @Test
     void chuvaMolhaNaHoraESecarLevaDias() {
         double referencia = FuelMoistureModel.equilibriumMoisturePercent(35, 30);
         var modelo = new FuelMoistureModel(referencia, 5.0, 2.0);
