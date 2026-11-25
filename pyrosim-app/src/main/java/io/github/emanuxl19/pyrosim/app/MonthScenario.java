@@ -5,6 +5,7 @@ import io.github.emanuxl19.pyrosim.core.FireSimulation;
 import io.github.emanuxl19.pyrosim.core.FuelMoistureModel;
 import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.core.SpreadParameters;
+import io.github.emanuxl19.pyrosim.core.WaterDeficit;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
@@ -22,6 +23,7 @@ import io.github.emanuxl19.pyrosim.geo.WorldCover;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -46,10 +48,12 @@ final class MonthScenario {
     final double[] maxTemperature;
     final double[] minHumidity;
     final double[] rain;
+    /** Déficit hídrico de cada dia do mês (mm), acumulado desde 1º de janeiro ({@link WaterDeficit}). */
+    final double[] waterDeficit;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
                           LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
-                          double[] minHumidity, double[] rain) {
+                          double[] minHumidity, double[] rain, double[] waterDeficit) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
@@ -59,6 +63,7 @@ final class MonthScenario {
         this.maxTemperature = maxTemperature;
         this.minHumidity = minHumidity;
         this.rain = rain;
+        this.waterDeficit = waterDeficit;
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
@@ -85,10 +90,19 @@ final class MonthScenario {
         if (daily.size() != days) {
             throw new IllegalStateException("o ERA5 devolveu " + daily.size() + " de " + days + " dias de " + month);
         }
+        // o déficit acumula desde janeiro, no fim da estação chuvosa, quando o solo está cheio
+        List<OpenMeteoDaily.Day> sinceJanuary = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
+                RealScenario.CAREIRO_LONGITUDE, LocalDate.of(month.getYear(), 1, 1), last);
+        double[] deficit = WaterDeficit.daily(sinceJanuary.stream()
+                .mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(), 0);
+        if (!sinceJanuary.get(sinceJanuary.size() - days).date().equals(first)) {
+            throw new IllegalStateException("o ERA5 desde janeiro tem dias faltando antes de " + month);
+        }
         return new MonthScenario(month, grid, landscape, detections, InpeBurnedArea.forGrid(grid, month), wind,
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
-                daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray());
+                daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),
+                Arrays.copyOfRange(deficit, deficit.length - days, deficit.length));
     }
 
     int days() {
@@ -167,7 +181,7 @@ final class MonthScenario {
     }
 
     float[] moistureFactors(FuelMoistureModel model) {
-        return model.dailyFactors(maxTemperature, minHumidity, rain);
+        return model.dailyFactors(maxTemperature, minHumidity, rain, waterDeficit);
     }
 
     /** Referência sem simulação: queimou todo pixel do AQ1km que teve pelo menos um foco no mês. */

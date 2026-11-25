@@ -1,8 +1,6 @@
 package io.github.emanuxl19.pyrosim.app;
 
 import io.github.emanuxl19.pyrosim.geo.ClimateIndices;
-import io.github.emanuxl19.pyrosim.geo.FireDetection;
-import io.github.emanuxl19.pyrosim.geo.InpeFocos;
 import io.github.emanuxl19.pyrosim.geo.OpenMeteoDaily;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -17,11 +15,11 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 
 /**
@@ -39,7 +37,6 @@ public final class InterannualRun {
     private static final int FIRST = 2003;
     private static final int MODEL_FIRST = 2004;
     private static final int TEST = 2026;
-    private static final String AQUA = "AQUA_M-T";
 
     private InterannualRun() {
     }
@@ -51,22 +48,16 @@ public final class InterannualRun {
     public static void main(String[] args) throws IOException {
         Path output = Path.of(args.length > 0 ? args[0] : "results/interanual");
         RegionalCounts.Box region = RegionalCounts.region();
-        Predicate<FireDetection> inRegion = f -> region.contains(f.latitude(), f.longitude())
-                && f.timeUtc().getMonthValue() >= 8 && f.timeUtc().getMonthValue() <= 10;
 
         int years = TEST - FIRST + 1;
         double[] total = new double[years];
-        for (int year = FIRST; year < TEST; year++) {
-            total[year - FIRST] = InpeFocos.read(InpeFocos.referenceBrazil(year), inRegion).size();
-        }
-        for (int month = 8; month <= 10; month++) {
-            total[TEST - FIRST] += InpeFocos.read(InpeFocos.monthlyBrazil(YearMonth.of(TEST, month)),
-                    inRegion.and(f -> f.satellite().equals(AQUA))).size();
+        for (int year = FIRST; year <= TEST; year++) {
+            total[year - FIRST] = Arrays.stream(RegionalCounts.aquaDaily(year)).sum();
         }
 
         Map<String, Double> oni = ClimateIndices.oni();
         Map<YearMonth, Double> tna = ClimateIndices.tna();
-        double[][] rain = rain(region); // [ano][0 = jan-jul, 1 = ago-out], média de 5 pontos do ERA5
+        double[][] rain = rain(); // [ano][0 = jan-jul, 1 = ago-out], média de 5 pontos do ERA5
 
         // previsores por ano: [0] ONI mai-jul, [1] TNA mai-jul, [2](mm), [3] log do total anterior,
         // [4] chuva ago-out (mm), [5] ONI ago-out
@@ -158,13 +149,8 @@ public final class InterannualRun {
     }
 
     /** Chuva média de 5 pontos do ERA5 (centro e centros dos quadrantes): [ano][jan-jul, ago-out], em mm. */
-    private static double[][] rain(RegionalCounts.Box region) throws IOException {
-        double latC = (region.south() + region.north()) / 2;
-        double lonC = (region.west() + region.east()) / 2;
-        double dLat = (region.north() - region.south()) / 4;
-        double dLon = (region.east() - region.west()) / 4;
-        double[][] points = {{latC, lonC}, {latC - dLat, lonC - dLon}, {latC - dLat, lonC + dLon},
-                {latC + dLat, lonC - dLon}, {latC + dLat, lonC + dLon}};
+    private static double[][] rain() throws IOException {
+        double[][] points = RegionalCounts.era5Points();
         double[][] rain = new double[TEST - FIRST + 1][2];
         for (double[] point : points) {
             for (OpenMeteoDaily.Day day : OpenMeteoDaily.daily(point[0], point[1], LocalDate.of(FIRST, 1, 1),

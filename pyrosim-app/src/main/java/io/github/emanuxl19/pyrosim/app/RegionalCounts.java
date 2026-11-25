@@ -6,7 +6,9 @@ import io.github.emanuxl19.pyrosim.geo.HansenLoss;
 import io.github.emanuxl19.pyrosim.geo.InpeFocos;
 import io.github.emanuxl19.pyrosim.geo.LandCoverRaster;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -59,6 +61,44 @@ final class RegionalCounts {
         double blockLon = careiro.east() - careiro.west();
         return new Box(careiro.south() - HALF_ROWS * blockLat, careiro.north() + HALF_ROWS * blockLat, careiro.west(),
                 careiro.east() + (COLUMNS - 1) * blockLon);
+    }
+
+    /** Último ano com arquivo anual do satélite de referência; depois dele, o AQUA sai dos arquivos mensais. */
+    static final int LAST_REFERENCE_YEAR = 2025;
+    /** De 1º de agosto a 31 de outubro: a estação das fases 9 e 10, completa em todos os anos. */
+    static final int SEASON_DAYS = 92;
+
+    /** Focos do satélite de referência (AQUA_M-T) na região em cada dia de agosto a outubro do ano. */
+    static int[] aquaDaily(int year) throws IOException {
+        Box box = region();
+        Predicate<FireDetection> inSeason = f -> box.contains(f.latitude(), f.longitude())
+                && f.timeUtc().getMonthValue() >= 8 && f.timeUtc().getMonthValue() <= 10;
+        List<FireDetection> detections = new ArrayList<>();
+        if (year <= LAST_REFERENCE_YEAR) {
+            detections.addAll(InpeFocos.read(InpeFocos.referenceBrazil(year), inSeason));
+        } else {
+            for (int month = 8; month <= 10; month++) {
+                detections.addAll(InpeFocos.read(InpeFocos.monthlyBrazil(YearMonth.of(year, month)),
+                        inSeason.and(f -> f.satellite().equals("AQUA_M-T"))));
+            }
+        }
+        LocalDate first = LocalDate.of(year, 8, 1);
+        int[] counts = new int[SEASON_DAYS];
+        for (FireDetection f : detections) {
+            counts[(int) ChronoUnit.DAYS.between(first, f.timeUtc().toLocalDate())]++;
+        }
+        return counts;
+    }
+
+    /** Cinco pontos do ERA5 que representam a região: o centro e os centros dos quatro quadrantes. */
+    static double[][] era5Points() {
+        Box box = region();
+        double latC = (box.south() + box.north()) / 2;
+        double lonC = (box.west() + box.east()) / 2;
+        double dLat = (box.north() - box.south()) / 4;
+        double dLon = (box.east() - box.west()) / 4;
+        return new double[][] {{latC, lonC}, {latC - dLat, lonC - dLon}, {latC - dLat, lonC + dLon},
+                {latC + dLat, lonC - dLon}, {latC + dLat, lonC + dLon}};
     }
 
     /** Lê a perda de floresta (uma peça de ~120 MB) e os focos de cada estação, inclusive o arquivo anual de 2022. */
