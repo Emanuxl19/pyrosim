@@ -1,8 +1,8 @@
 package io.github.emanuxl19.pyrosim.geo;
 
 import io.github.emanuxl19.pyrosim.core.CellState;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Compara a área queimada simulada (células de 30 m) com a observada num raster mais grosso (o AQ1km, ~1,1 km).
@@ -14,6 +14,10 @@ import java.util.Map;
 public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int bothPixels,
                                    double simulatedHectares, double observedHectares) {
 
+    /** Os pixels do raster que a grade toca, em ordem crescente de índice: se a simulação e o observado queimaram. */
+    public record Pixels(int[] ids, boolean[] simulated, boolean[] observed) {
+    }
+
     /**
      * @param state          estado final da simulação; conta como queimada a célula BURNED ou BURNING
      * @param observed       raster com 1 onde queimou
@@ -21,40 +25,61 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
      */
     public static BurnedAreaComparison compare(GeoGrid grid, byte[] state, LandCoverRaster observed,
                                                double pixelThreshold) {
-        Map<Integer, int[]> pixels = new HashMap<>(); // pixel → {células, queimadas na simulação, observado}
         double cellHectares = grid.cellSizeMeters() * (double) grid.cellSizeMeters() / 10_000;
         int simulatedCells = 0;
         int observedCells = 0;
         for (int y = 0; y < grid.height(); y++) {
             double latitude = grid.latitudeOf(y);
             for (int x = 0; x < grid.width(); x++) {
+                simulatedCells += burned(state[y * grid.width() + x]) ? 1 : 0;
+                observedCells += observed.classAt(latitude, grid.longitudeOf(x)) == 1 ? 1 : 0;
+            }
+        }
+        Pixels p = pixels(grid, state, observed, pixelThreshold);
+        int simulated = 0;
+        int observedCount = 0;
+        int both = 0;
+        for (int i = 0; i < p.ids().length; i++) {
+            simulated += p.simulated()[i] ? 1 : 0;
+            observedCount += p.observed()[i] ? 1 : 0;
+            both += p.simulated()[i] && p.observed()[i] ? 1 : 0;
+        }
+        return new BurnedAreaComparison(simulated, observedCount, both,
+                simulatedCells * cellHectares, observedCells * cellHectares);
+    }
+
+    /** A comparação pixel a pixel, com o mesmo limiar de {@link #compare}. */
+    public static Pixels pixels(GeoGrid grid, byte[] state, LandCoverRaster observed, double pixelThreshold) {
+        Map<Integer, int[]> pixels = new TreeMap<>(); // pixel → {células, queimadas na simulação, observado}
+        for (int y = 0; y < grid.height(); y++) {
+            double latitude = grid.latitudeOf(y);
+            for (int x = 0; x < grid.width(); x++) {
                 double longitude = grid.longitudeOf(x);
-                byte s = state[y * grid.width() + x];
-                boolean burned = s == CellState.BURNED || s == CellState.BURNING;
-                boolean seen = observed.classAt(latitude, longitude) == 1;
-                simulatedCells += burned ? 1 : 0;
-                observedCells += seen ? 1 : 0;
                 int pixel = observed.pixelAt(latitude, longitude);
                 if (pixel >= 0) {
                     int[] p = pixels.computeIfAbsent(pixel, k -> new int[3]);
                     p[0]++;
-                    p[1] += burned ? 1 : 0;
-                    p[2] = seen ? 1 : 0;
+                    p[1] += burned(state[y * grid.width() + x]) ? 1 : 0;
+                    p[2] = observed.classAt(latitude, longitude) == 1 ? 1 : 0;
                 }
             }
         }
-        int simulated = 0;
-        int observedCount = 0;
-        int both = 0;
-        for (int[] p : pixels.values()) {
-            boolean sim = p[1] >= pixelThreshold * p[0];
-            boolean obs = p[2] == 1;
-            simulated += sim ? 1 : 0;
-            observedCount += obs ? 1 : 0;
-            both += sim && obs ? 1 : 0;
+        int[] ids = new int[pixels.size()];
+        boolean[] simulated = new boolean[ids.length];
+        boolean[] seen = new boolean[ids.length];
+        int i = 0;
+        for (var entry : pixels.entrySet()) {
+            int[] p = entry.getValue();
+            ids[i] = entry.getKey();
+            simulated[i] = p[1] >= pixelThreshold * p[0];
+            seen[i] = p[2] == 1;
+            i++;
         }
-        return new BurnedAreaComparison(simulated, observedCount, both,
-                simulatedCells * cellHectares, observedCells * cellHectares);
+        return new Pixels(ids, simulated, seen);
+    }
+
+    private static boolean burned(byte state) {
+        return state == CellState.BURNED || state == CellState.BURNING;
     }
 
     /** Interseção sobre união dos pixels queimados: 1 é coincidência perfeita. */

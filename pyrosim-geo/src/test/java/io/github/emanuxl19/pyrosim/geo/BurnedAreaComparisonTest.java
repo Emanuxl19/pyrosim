@@ -62,6 +62,22 @@ class BurnedAreaComparisonTest {
     }
 
     @Test
+    void pixelAPixelDizOQueASimulacaoEOObservadoQueimaram() {
+        byte[] estado = estado(new byte[] {BURNED, BURNING, UNBURNED, BURNED},
+                new byte[] {BURNED, UNBURNED, UNBURNED, UNBURNED});
+
+        var pixels = BurnedAreaComparison.pixels(grade, estado, observado, 0.5);
+
+        // dois pixels em ordem crescente de índice no raster: o oeste, queimado nos dois, e o leste
+        assertThat(pixels.ids()).hasSize(2);
+        assertThat(pixels.ids()[0]).isLessThan(pixels.ids()[1]);
+        assertThat(pixels.simulated()).containsExactly(true, false);
+        assertThat(pixels.observed()).containsExactly(true, false);
+        // com limiar de 25%, a célula queimada do pixel leste basta
+        assertThat(BurnedAreaComparison.pixels(grade, estado, observado, 0.25).simulated()).containsExactly(true, true);
+    }
+
+    @Test
     void areaSimuladaContaCelulasEAObservadaContaAsCelulasDosPixelsQueimados() {
         byte[] estado = estado(new byte[] {BURNED, BURNING, UNBURNED, BURNED},
                 new byte[] {BURNED, UNBURNED, UNBURNED, UNBURNED});
