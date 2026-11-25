@@ -45,15 +45,32 @@ final class RegionalCounts {
         this.loss = loss;
     }
 
+    /** Caixa em latitude e longitude. */
+    record Box(double south, double north, double west, double east) {
+        boolean contains(double latitude, double longitude) {
+            return latitude >= south && latitude < north && longitude >= west && longitude < east;
+        }
+    }
+
+    /** A região dos blocos: Careiro na borda oeste, {@value #HALF_ROWS} linhas ao norte e ao sul. */
+    static Box region() {
+        GeoGrid careiro = new GeoGrid(RealScenario.CAREIRO_LATITUDE, RealScenario.CAREIRO_LONGITUDE, 512, 512, 30f);
+        double blockLat = careiro.north() - careiro.south();
+        double blockLon = careiro.east() - careiro.west();
+        return new Box(careiro.south() - HALF_ROWS * blockLat, careiro.north() + HALF_ROWS * blockLat, careiro.west(),
+                careiro.east() + (COLUMNS - 1) * blockLon);
+    }
+
     /** Lê a perda de floresta (uma peça de ~120 MB) e os focos de cada estação, inclusive o arquivo anual de 2022. */
     static RegionalCounts load() throws IOException {
         GeoGrid careiro = new GeoGrid(RealScenario.CAREIRO_LATITUDE, RealScenario.CAREIRO_LONGITUDE, 512, 512, 30f);
         double blockLat = careiro.north() - careiro.south();
         double blockLon = careiro.east() - careiro.west();
-        double south = careiro.south() - HALF_ROWS * blockLat;
-        double north = careiro.north() + HALF_ROWS * blockLat;
-        double west = careiro.west();
-        double east = careiro.east() + (COLUMNS - 1) * blockLon;
+        Box box = region();
+        double south = box.south();
+        double north = box.north();
+        double west = box.west();
+        double east = box.east();
         String tile = HansenLoss.tileName(careiro.centerLatitude(), careiro.centerLongitude());
         if (!tile.equals(HansenLoss.tileName(south, west)) || !tile.equals(HansenLoss.tileName(north, east))) {
             throw new IllegalStateException("a região passa da peça " + tile);
@@ -70,8 +87,7 @@ final class RegionalCounts {
             }
         }
 
-        Predicate<FireDetection> region = f -> f.latitude() >= south && f.latitude() < north
-                && f.longitude() >= west && f.longitude() < east;
+        Predicate<FireDetection> region = f -> box.contains(f.latitude(), f.longitude());
         double[][][] focos = new double[LAST_SEASON - FIRST_SEASON + 1][4][blocks];
         for (int year = FIRST_SEASON; year <= LAST_SEASON; year++) {
             for (FireDetection f : season(year, region.and(InpeFocos.viirsNppNoaa20()))) {

@@ -93,3 +93,11 @@ tasks.register<JavaExec>("count") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
 }
+
+tasks.register<JavaExec>("interannual") {
+    group = "application"
+    description = "Explica e prevê o total anual de focos a leste de Manaus com El Niño, Atlântico e chuva (2004-2026)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.InterannualRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+}

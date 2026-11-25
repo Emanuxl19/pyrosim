@@ -76,6 +76,14 @@ Careiro, previu 405 focos contra 510 observados, mas errou 2024 e 2025 por seis 
 total do ano, que variou de 9 mil a 44 mil focos na região. A previsão completa de setembro de 2026, sem nenhum
 dado de fogo do ano, ficou em IoU 0,070. [Método, resultados e limites](docs/fase-8.md).
 
+**Fase 9 — Variação entre anos (concluída).** Uma série de 23 anos (2004–2026) com o satélite de referência do INPE
+mostra que a seca da própria estação explica boa parte da variação do total de focos: a chuva de agosto a outubro
+reduz o erro da média em 38%. Antes de agosto, quase nada prevê. O El Niño de maio a julho ganha só 6%, mas acerta
+os anos de El Niño forte: em 2026, previu 2.369 focos contra 2.613. Anos como 2009, com muito fogo e clima normal,
+apontam para causas humanas. [Método, resultados e limites](docs/fase-9.md).
+
+![focos por ano](docs/img/interanual.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -180,4 +188,5 @@ e roda na CPU.
 6. Persistência espacial dos focos: onde o fogo começa.
 7. Previsão da área queimada com ignições sorteadas, sem os focos do mês.
 8. Quantidade de focos por estação, com perda de floresta e regressão de Poisson.
-9. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+9. Variação entre anos: El Niño, Atlântico e chuva contra o total de focos (2004–2026).
+10. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
