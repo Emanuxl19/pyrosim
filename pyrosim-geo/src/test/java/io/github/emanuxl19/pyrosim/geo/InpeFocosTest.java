@@ -48,6 +48,35 @@ class InpeFocosTest {
     }
 
     @Test
+    void leDiasSemChuvaERiscoDeFogoEMarcaOValorAusenteDoInpeComoNulo() throws IOException {
+        Path arquivo = pasta.resolve("risco.csv");
+        Files.writeString(arquivo, """
+                id,lat,lon,data_hora_gmt,satelite,municipio,numero_dias_sem_chuva,precipitacao,risco_fogo,frp
+                b1, -3.39, -59.85,2026-09-07 17:42:00,NOAA-20,CAREIRO DA VARZEA,12,0.0,0.87,40.5
+                b2, -3.38, -59.84,2026-09-07 05:10:00,NPP-375,CAREIRO DA VARZEA,-999,0.0,-999,
+                b3, -3.37, -59.83,2026-09-07 05:12:00,NPP-375,CAREIRO DA VARZEA,,0.0,,
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos.get(0).daysWithoutRain()).isEqualTo(12f);
+        assertThat(focos.get(0).fireRisk()).isEqualTo(0.87f);
+        assertThat(focos.get(1).daysWithoutRain()).as("-999 do INPE").isNull();
+        assertThat(focos.get(1).fireRisk()).isNull();
+        assertThat(focos.get(2).daysWithoutRain()).as("vazio").isNull();
+        assertThat(focos.get(2).fireRisk()).isNull();
+        // o CSV mensal completo traz as duas colunas
+        assertThat(InpeFocos.read(gravar(), f -> true).get(0).fireRisk()).isEqualTo(0.62f);
+        // sem as colunas (arquivos anual e de referência), nulo
+        Path semColunas = pasta.resolve("sem-colunas.csv");
+        Files.writeString(semColunas, """
+                id,lat,lon,data_hora_gmt,satelite
+                c1, -3.39, -59.85,2026-09-07 17:42:00,NOAA-20
+                """, StandardCharsets.UTF_8);
+        assertThat(InpeFocos.read(semColunas, f -> true).get(0).daysWithoutRain()).isNull();
+    }
+
+    @Test
     void filtraPelaGradeEPelosSatelitesViirs() throws IOException {
         var grade = new GeoGrid(-3.387, -59.848, 512, 512, 30f);
 

@@ -115,6 +115,8 @@ public final class InpeFocos {
             int satellite = columns.indexOf("satelite");
             int municipality = columns.indexOf("municipio");
             int frp = columns.indexOf("frp");
+            int daysWithoutRain = columns.indexOf("numero_dias_sem_chuva");
+            int fireRisk = columns.indexOf("risco_fogo");
 
             List<FireDetection> detections = new ArrayList<>();
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
@@ -128,13 +130,24 @@ public final class InpeFocos {
                         LocalDateTime.parse(f[time].trim(), TIME),
                         satellite >= 0 ? f[satellite].trim() : REFERENCE,
                         municipality >= 0 ? f[municipality].trim() : "",
-                        frp >= 0 && !f[frp].isBlank() ? Float.valueOf(f[frp].trim()) : null);
+                        frp >= 0 && !f[frp].isBlank() ? Float.valueOf(f[frp].trim()) : null,
+                        optional(f, daysWithoutRain),
+                        optional(f, fireRisk));
                 if (filter.test(detection)) {
                     detections.add(detection);
                 }
             }
             return detections;
         }
+    }
+
+    /** Valor da coluna, ou {@code null} se a coluna não existe, está vazia ou tem o -999 que o INPE usa para ausente. */
+    private static Float optional(String[] fields, int column) {
+        if (column < 0 || fields[column].isBlank()) {
+            return null;
+        }
+        float value = Float.parseFloat(fields[column].trim());
+        return value < 0 ? null : value;
     }
 
     private static InputStream open(Path file) throws IOException {
