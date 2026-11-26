@@ -117,6 +117,12 @@ no log e corta os alarmes falsos dos meses calmos nos três modos, sem perder se
 o nível D chega a IoU 0,202 em setembro de 2026, com alarmes falsos de ×7,2, ×2,9 e ×1,8 (antes, ×12,5, ×9,4 e
 ×4,7). [Método, resultados e limites](docs/fase-14.md).
 
+**Fase 15 — Sem o tempo do mês (concluída).** O nível D usava o tempo do ERA5 do próprio mês, como uma previsão do
+tempo perfeita. Só com o que se sabe no fim do mês anterior, nenhuma previsão da contagem bate uma constante da série
+longa, e o nível E (essa constante) leva setembro de 2026 de IoU 0,202 para 0,148 com umidade constante. Mesmo assim,
+o E ainda tem menos área falsa que o B em 11 das 12 combinações de mês calmo e modo. Para uma previsão de verdade,
+falta uma previsão sazonal do tempo com data de emissão conhecida. [Método, resultados e limites](docs/fase-15.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -227,4 +233,5 @@ e roda na CPU.
 12. Previsão sem os focos do mês, com a propagação de umidade constante.
 13. Chuva efetiva: um meio-termo entre o tempo diário e a umidade constante.
 14. Quantas ignições: a série longa do AQUA em Careiro (2004–2026) e o nível D da previsão.
-15. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+15. Sem o tempo do mês: quanto do nível D sobra com o que se sabe no fim do mês anterior (nível E).
+16. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
