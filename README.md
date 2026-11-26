@@ -156,6 +156,15 @@ novembro](docs/fase-18.md).
 
 ![Mapa regional em novembro de 2026](docs/img/regional-2026-11.png)
 
+**Fase 19 — A cidade (concluída).** Manaus ganhou as ruas e avenidas reais do OpenStreetMap, desenhadas na grade de
+30 m, com pontes sobre os rios, zonas industriais e comerciais, o aeroporto e telhados de cores variadas com sombra. As
+seis zonas administrativas e pontos conhecidos (Teatro Amazonas, Arena da Amazônia, Porto, Ponte Rio Negro) aparecem
+de perto. No mapa regional, as vias principais ligam Manaus às cidades e povoados em volta, com os nomes do OSM. É
+desenho: a propagação não usa as ruas. Os dados vêm do Overpass, lidos em fluxo, sem custo de memória visível.
+[Dados, desenho e limites](docs/fase-19.md). Ruas e zonas: © colaboradores do OpenStreetMap.
+
+![Manaus com as ruas do OpenStreetMap](docs/img/cidade-manaus-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -270,4 +279,5 @@ e roda na CPU.
 16. O 3D atualizado: a propagação calibrada na janela, num quadro de 61 km com Manaus.
 17. A interface do 3D: andar pelo mapa, nomes, focos com os seus dados e painéis.
 18. Agora: o mês em curso, o mapa regional de 300 km e a memória medida e reduzida.
-19. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+19. A cidade: as ruas, zonas e estradas do OpenStreetMap no 3D.
+20. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
