@@ -120,6 +120,15 @@ tasks.register<JavaExec>("transfer") {
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
 }
 
+tasks.register<JavaExec>("region") {
+    group = "application"
+    description = "Testa a propagação calibrada em Careiro no quadro de 61 km com Manaus, dentro e fora de Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.RegionRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
+
 tasks.register<JavaExec>("localcount") {
     group = "application"
     description = "Testa quais variáveis de tempo preveem os focos de Careiro na série do AQUA (2004-2026)."

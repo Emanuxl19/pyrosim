@@ -33,7 +33,7 @@ import java.util.function.IntFunction;
 import java.util.function.Predicate;
 
 /**
- * Um mês na grade de Careiro, com tudo que a calibração precisa: terreno real, focos VIIRS do mês, vento e tempo
+ * Um mês num quadro do mapa ({@link MapArea}), com tudo que a calibração precisa: terreno real, focos VIIRS do mês, vento e tempo
  * diários do ERA5 e a área queimada observada (AQ1km). O tempo muda dia a dia: vento médio do dia e fator de
  * umidade do {@link FuelMoistureModel}.
  */
@@ -43,6 +43,8 @@ final class MonthScenario {
     final GeoGrid grid;
     final Landscape landscape;
     final List<FireDetection> detections;
+    /** Classe do WorldCover de cada célula ({@code y * largura + x}). */
+    final byte[] landCover;
     final LandCoverRaster burned;
     final Weather[] dailyWind;
     final double[] maxTemperature;
@@ -54,12 +56,13 @@ final class MonthScenario {
     final double[][][] areaWeather;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
-                          LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
+                          byte[] landCover, LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
                           double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
         this.detections = detections;
+        this.landCover = landCover;
         this.burned = burned;
         this.dailyWind = dailyWind;
         this.maxTemperature = maxTemperature;
@@ -71,9 +74,15 @@ final class MonthScenario {
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
     static MonthScenario careiro(YearMonth month) throws IOException {
-        GeoGrid grid = new GeoGrid(RealScenario.CAREIRO_LATITUDE, RealScenario.CAREIRO_LONGITUDE, 512, 512, 30f);
+        return load(MapArea.CAREIRO, month);
+    }
+
+    /** O quadro pedido no mês; o tempo do ERA5 é sempre o do ponto de Careiro, onde a propagação foi calibrada. */
+    static MonthScenario load(MapArea mapArea, YearMonth month) throws IOException {
+        GeoGrid grid = mapArea.grid;
+        byte[] classes = RealLandscape.classes(grid, WorldCover.forGrid(grid));
         Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(), 13),
-                RealLandscape.classes(grid, WorldCover.forGrid(grid)), FuelTable.worldCover());
+                classes, FuelTable.worldCover());
         List<FireDetection> detections = InpeFocos.read(InpeFocos.monthlyBrazil(month),
                         InpeFocos.inside(grid).and(InpeFocos.viirs())).stream()
                 .sorted(Comparator.comparing(FireDetection::timeUtc))
@@ -114,7 +123,7 @@ final class MonthScenario {
             area[1][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray();
             area[2][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray();
         }
-        return new MonthScenario(month, grid, landscape, detections, InpeBurnedArea.forGrid(grid, month), wind,
+        return new MonthScenario(month, grid, landscape, detections, classes, InpeBurnedArea.forGrid(grid, month), wind,
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),
@@ -130,14 +139,17 @@ final class MonthScenario {
      * Roda no motor paralelo da CPU, que dá o mesmo resultado da GPU e aceita parâmetros novos a cada rodada.
      */
     byte[] replay(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed) {
-        return run(params, moistureFactors, stepsPerDay, seed, d -> {
-            LocalDate day = month.atDay(d + 1);
-            return detections.stream()
-                    .filter(f -> f.timeUtc().toLocalDate().equals(day))
-                    .flatMap(f -> grid.cellOf(f.latitude(), f.longitude()).stream())
-                    .mapToInt(c -> c.y() * grid.width() + c.x())
-                    .toArray();
-        });
+        return run(params, moistureFactors, stepsPerDay, seed, this::detectionCells);
+    }
+
+    /** Células ({@code y * largura + x}) dos focos VIIRS do dia (0 = primeiro do mês), pela data UTC. */
+    int[] detectionCells(int day) {
+        LocalDate date = month.atDay(day + 1);
+        return detections.stream()
+                .filter(f -> f.timeUtc().toLocalDate().equals(date))
+                .flatMap(f -> grid.cellOf(f.latitude(), f.longitude()).stream())
+                .mapToInt(c -> c.y() * grid.width() + c.x())
+                .toArray();
     }
 
     /**
@@ -156,19 +168,14 @@ final class MonthScenario {
         });
     }
 
-    /** O laço diário: troca vento e umidade, acende as células do dia ({@code y * largura + x}) e dá N passos. */
+    /** O laço diário ({@link MonthPlayback}): troca vento e umidade, acende as células do dia e dá N passos. */
     private byte[] run(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed,
                        IntFunction<int[]> ignitionsOfDay) {
         FireSimulation engine = CpuFireEngine.parallel(landscape, dailyWind[0], params, seed);
-        for (int d = 0; d < days(); d++) {
-            Weather wind = dailyWind[d];
-            engine.setWeather(new Weather(wind.windX(), wind.windY(), moistureFactors[d]));
-            for (int cell : ignitionsOfDay.apply(d)) {
-                engine.ignite(cell % grid.width(), cell / grid.width());
-            }
-            for (int i = 0; i < stepsPerDay; i++) {
-                engine.step();
-            }
+        MonthPlayback playback = new MonthPlayback(engine, grid.width(), dailyWind, moistureFactors, stepsPerDay,
+                ignitionsOfDay);
+        while (playback.step()) {
+            // o mês inteiro
         }
         return engine.snapshot();
     }

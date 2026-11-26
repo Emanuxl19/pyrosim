@@ -50,11 +50,7 @@ import javax.imageio.ImageIO;
  */
 public final class ForecastRun {
 
-    /** Chuva que a copa intercepta no FFMC do sistema canadense (Van Wagner, 1987). */
-    private static final double FFMC_INTERCEPTION_MM = 0.5;
-    private static final double REFERENCE_EMC = 12;
-    private static final int STEPS_PER_DAY = 6;
-    private static final double LAG_DAYS = 0.5;
+    private static final int STEPS_PER_DAY = SpreadMode.STEPS_PER_DAY;
     /** Desvio do núcleo da persistência escolhido na fase 6, com os focos de 2024. */
     private static final double PERSISTENCE_SIGMA_METERS = 2400;
     private static final double[] KAPPA = {0.05, 0.1, 0.2, 0.5, 1, 2};
@@ -64,28 +60,9 @@ public final class ForecastRun {
     private static final List<YearMonth> QUIET = List.of(YearMonth.of(2024, 9), YearMonth.of(2024, 10),
             YearMonth.of(2025, 9), YearMonth.of(2025, 10));
 
-    /** Fator de umidade da propagação, com o p0 escolhido em 2023 para ele (fase 11) e a pasta de saída padrão. */
-    private enum Moisture {
-        DAILY(0.6f, "tempo diario do ERA5 e p0 0,6 (fase 5)", "results/previsao"),
-        CONSTANT(0.7f, "umidade constante e p0 0,7 (fase 12)", "results/previsao-constante"),
-        EFFECTIVE(0.6f, "tempo diario com chuva efetiva do FFMC (-0,5 mm) e p0 0,6 (fase 13)",
-                "results/previsao-chuva-efetiva");
-
-        final float p0;
-        final String description;
-        final String output;
-
-        Moisture(float p0, String description, String output) {
-            this.p0 = p0;
-            this.description = description;
-            this.output = output;
-        }
-    }
-
-    private final Moisture mode;
+    private final SpreadMode mode;
     private final SpreadParameters params;
-    private final FuelMoistureModel moisture =
-            new FuelMoistureModel(REFERENCE_EMC, CalibrationRun.RAIN_SCALE_MILLIMETERS, LAG_DAYS);
+    private final FuelMoistureModel moisture = SpreadMode.MOISTURE;
     private final Map<YearMonth, MonthScenario> scenarios = new HashMap<>();
 
     /** Resultado de um conjunto de rodadas num mês. */
@@ -106,38 +83,38 @@ public final class ForecastRun {
         }
     }
 
-    private ForecastRun(Moisture mode) {
+    private ForecastRun(SpreadMode mode) {
         this.mode = mode;
-        this.params = CalibrationRun.params(mode.p0);
+        this.params = mode.params();
     }
 
     /** Opções: {@code --moisture=daily} (padrão, fases 7 e 8), {@code constant} ou {@code effective}, e a pasta de saída. */
     public static void main(String[] args) throws IOException {
-        Moisture mode = Moisture.DAILY;
+        SpreadMode mode = SpreadMode.DAILY;
         String output = null;
         for (String arg : args) {
             if (arg.startsWith("--moisture=")) {
-                mode = Moisture.valueOf(arg.substring("--moisture=".length()).toUpperCase(Locale.ROOT));
+                mode = SpreadMode.parse(arg.substring("--moisture=".length()));
             } else if (arg.startsWith("--")) {
                 throw new IllegalArgumentException("opção desconhecida: " + arg);
             } else {
                 output = arg;
             }
         }
-        new ForecastRun(mode).run(Path.of(output != null ? output : mode.output));
+        new ForecastRun(mode).run(Path.of(output != null ? output : defaultOutput(mode)));
+    }
+
+    private static String defaultOutput(SpreadMode mode) {
+        return switch (mode) {
+            case DAILY -> "results/previsao";
+            case CONSTANT -> "results/previsao-constante";
+            case EFFECTIVE -> "results/previsao-chuva-efetiva";
+        };
     }
 
     /** Fator de umidade da propagação no modo escolhido. */
     private float[] spreadFactors(MonthScenario s) {
-        return switch (mode) {
-            case DAILY -> s.moistureFactors(moisture);
-            case EFFECTIVE -> s.effectiveRainFactors(moisture, FFMC_INTERCEPTION_MM);
-            case CONSTANT -> {
-                float[] constant = new float[s.days()];
-                Arrays.fill(constant, 1f);
-                yield constant;
-            }
-        };
+        return mode.factors(s);
     }
 
     private void run(Path output) throws IOException {
