@@ -99,5 +99,5 @@ No PowerShell, na raiz do repositório:
 .\gradlew.bat :pyrosim-app:forecast --args="--moisture=effective"
 ```
 
-O relatório e os mapas ficam em `pyrosim-app/results/previsao-chuva-efetiva/`. A rodada leva de 10 a 15 minutos (578 s e 862 s em duas máquinas).
+O relatório e os mapas ficam em `pyrosim-app/results/previsao-chuva-efetiva/`. A rodada leva de 10 a 15 minutos (578 s e 862 s em duas rodadas na mesma máquina).
 Os modos `daily` (padrão) e `constant` repetem as fases 7, 8 e 12.
