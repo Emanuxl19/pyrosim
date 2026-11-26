@@ -1,17 +1,20 @@
 package io.github.emanuxl19.pyrosim.vulkan;
 
 import io.github.emanuxl19.pyrosim.core.Landscape;
+import java.util.Arrays;
 
 /**
- * Malha do terreno: um vértice por célula e dois triângulos por quadrado entre quatro células vizinhas.
+ * Malha do terreno: um vértice a cada {@code stride} células e dois triângulos por quadrado entre quatro vértices
+ * vizinhos. Com passo 1, um vértice por célula.
  * <p>
  * Mundo em metros, com o centro do mapa na origem: x para leste, y para cima e o norte em −z. Cada vértice tem
- * posição (3), normal (3), a célula (x, y) que ele representa e o combustível dela. O shader usa a célula
- * interpolada para buscar o estado da célula mais próxima, então cada célula aparece com borda nítida.
+ * posição (3), normal (3) e a célula (x, y) que ele representa. O shader usa a célula interpolada para buscar o estado
+ * e a superfície da célula mais próxima ({@link TerrainSurface}), então cada célula aparece com borda nítida mesmo
+ * quando a malha tem menos vértices que a grade.
  */
 public final class TerrainMesh {
 
-    public static final int FLOATS_PER_VERTEX = 9;
+    public static final int FLOATS_PER_VERTEX = 8;
 
     private final float[] vertices;
     private final int[] indices;
@@ -23,34 +26,49 @@ public final class TerrainMesh {
 
     /** @param verticalExaggeration multiplica as elevações, para o relevo aparecer num mapa de quilômetros */
     public static TerrainMesh build(Landscape landscape, float verticalExaggeration) {
+        return build(landscape, verticalExaggeration, 1);
+    }
+
+    /**
+     * Malha com um vértice a cada {@code stride} células; a última coluna e a última linha sempre entram. A elevação
+     * do vértice é a média das células a até {@code stride / 2} dele em cada direção (cortada na borda da grade), o
+     * que também suaviza o ruído do relevo.
+     */
+    public static TerrainMesh build(Landscape landscape, float verticalExaggeration, int stride) {
+        if (stride < 1) {
+            throw new IllegalArgumentException("o passo da malha precisa ser pelo menos 1: " + stride);
+        }
         int width = landscape.width();
         int height = landscape.height();
         float cell = landscape.cellSizeMeters();
-        float[] elevation = landscape.elevation();
-        float[] fuel = landscape.fuel();
+        int[] columns = positions(width, stride);
+        int[] rows = positions(height, stride);
+        float[] elevation = blockMeans(landscape, columns, rows, stride / 2);
         float halfWidth = (width - 1) / 2f;
         float halfHeight = (height - 1) / 2f;
 
-        float[] vertices = new float[width * height * FLOATS_PER_VERTEX];
-        for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int i = y * width + x;
-                int o = i * FLOATS_PER_VERTEX;
+        int vertexColumns = columns.length;
+        float[] vertices = new float[columns.length * rows.length * FLOATS_PER_VERTEX];
+        for (int j = 0; j < rows.length; j++) {
+            for (int i = 0; i < vertexColumns; i++) {
+                int x = columns[i];
+                int y = rows[j];
+                int o = (j * vertexColumns + i) * FLOATS_PER_VERTEX;
                 vertices[o] = (x - halfWidth) * cell;
-                vertices[o + 1] = elevation[i] * verticalExaggeration;
+                vertices[o + 1] = elevation[j * vertexColumns + i] * verticalExaggeration;
                 vertices[o + 2] = -(y - halfHeight) * cell;
 
-                // inclinação por diferença central (na borda, para o lado que existe), em metros por metro
-                int west = Math.max(x - 1, 0);
-                int east = Math.min(x + 1, width - 1);
-                int south = Math.max(y - 1, 0);
-                int north = Math.min(y + 1, height - 1);
+                // inclinação por diferença central entre vértices (na borda, para o lado que existe), em m/m
+                int west = Math.max(i - 1, 0);
+                int east = Math.min(i + 1, vertexColumns - 1);
+                int south = Math.max(j - 1, 0);
+                int north = Math.min(j + 1, rows.length - 1);
                 float dEast = east == west ? 0f
-                        : (elevation[y * width + east] - elevation[y * width + west]) * verticalExaggeration
-                                / ((east - west) * cell);
+                        : (elevation[j * vertexColumns + east] - elevation[j * vertexColumns + west])
+                                * verticalExaggeration / ((columns[east] - columns[west]) * cell);
                 float dNorth = north == south ? 0f
-                        : (elevation[north * width + x] - elevation[south * width + x]) * verticalExaggeration
-                                / ((north - south) * cell);
+                        : (elevation[north * vertexColumns + i] - elevation[south * vertexColumns + i])
+                                * verticalExaggeration / ((rows[north] - rows[south]) * cell);
                 // superfície y = f(x, z) com z = −norte: normal (−∂f/∂x, 1, −∂f/∂z) = (−dEast, 1, dNorth)
                 float nx = 0f - dEast;
                 float length = (float) Math.sqrt(nx * nx + 1f + dNorth * dNorth);
@@ -60,17 +78,16 @@ public final class TerrainMesh {
 
                 vertices[o + 6] = x;
                 vertices[o + 7] = y;
-                vertices[o + 8] = fuel[i];
             }
         }
 
-        int[] indices = new int[(width - 1) * (height - 1) * 6];
+        int[] indices = new int[(vertexColumns - 1) * (rows.length - 1) * 6];
         int k = 0;
-        for (int y = 0; y < height - 1; y++) {
-            for (int x = 0; x < width - 1; x++) {
-                int a = y * width + x;
+        for (int j = 0; j < rows.length - 1; j++) {
+            for (int i = 0; i < vertexColumns - 1; i++) {
+                int a = j * vertexColumns + i;
                 int b = a + 1;
-                int c = a + width;
+                int c = a + vertexColumns;
                 int d = c + 1;
                 indices[k++] = a;
                 indices[k++] = b;
@@ -81,6 +98,60 @@ public final class TerrainMesh {
             }
         }
         return new TerrainMesh(vertices, indices);
+    }
+
+    /** 0, passo, 2 × passo... e a última posição, se ainda não entrou. */
+    private static int[] positions(int size, int stride) {
+        int count = (size - 1) / stride + 1;
+        boolean lastMissing = (size - 1) % stride != 0;
+        int[] positions = new int[count + (lastMissing ? 1 : 0)];
+        for (int k = 0; k < count; k++) {
+            positions[k] = k * stride;
+        }
+        if (lastMissing) {
+            positions[count] = size - 1;
+        }
+        return positions;
+    }
+
+    /** Média da elevação no bloco de raio {@code radius} em volta de cada vértice, com somas acumuladas em linha. */
+    private static float[] blockMeans(Landscape landscape, int[] columns, int[] rows, int radius) {
+        int width = landscape.width();
+        int height = landscape.height();
+        float[] elevation = landscape.elevation();
+        if (radius == 0) {
+            float[] picked = new float[columns.length * rows.length];
+            for (int j = 0; j < rows.length; j++) {
+                for (int i = 0; i < columns.length; i++) {
+                    picked[j * columns.length + i] = elevation[rows[j] * width + columns[i]];
+                }
+            }
+            return picked;
+        }
+        double[] rowSums = new double[width + 1];
+        double[] sums = new double[columns.length * rows.length];
+        int[] counts = new int[sums.length];
+        for (int j = 0; j < rows.length; j++) {
+            int y0 = Math.max(rows[j] - radius, 0);
+            int y1 = Math.min(rows[j] + radius, height - 1);
+            for (int y = y0; y <= y1; y++) {
+                Arrays.fill(rowSums, 0);
+                for (int x = 0; x < width; x++) {
+                    rowSums[x + 1] = rowSums[x] + elevation[y * width + x];
+                }
+                for (int i = 0; i < columns.length; i++) {
+                    int x0 = Math.max(columns[i] - radius, 0);
+                    int x1 = Math.min(columns[i] + radius, width - 1);
+                    sums[j * columns.length + i] += rowSums[x1 + 1] - rowSums[x0];
+                    counts[j * columns.length + i] += x1 - x0 + 1;
+                }
+            }
+        }
+        float[] means = new float[sums.length];
+        for (int k = 0; k < means.length; k++) {
+            means[k] = (float) (sums[k] / counts[k]);
+        }
+        return means;
     }
 
     public float[] vertices() {

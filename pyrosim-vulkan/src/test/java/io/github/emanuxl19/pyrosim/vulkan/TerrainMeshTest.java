@@ -40,15 +40,47 @@ class TerrainMeshTest {
     }
 
     @Test
-    void cadaVerticeCarregaASuaCelulaEOCombustivel() {
+    void cadaVerticeCarregaASuaCelula() {
         var terreno = Landscape.flat(3, 2, 10f, 1f, 0f);
-        terreno.setFuel(2, 1, 0.25f);
         float[] v = TerrainMesh.build(terreno, 1f).vertices();
 
         int i = terreno.index(2, 1) * F;
         assertThat(v[i + 6]).isEqualTo(2f);
         assertThat(v[i + 7]).isEqualTo(1f);
-        assertThat(v[i + 8]).isEqualTo(0.25f);
+    }
+
+    @Test
+    void comPassoUmVerticeACadaNCelulasEAUltimaColunaSempreEntra() {
+        // 10 x 5 com passo 4: colunas 0, 4, 8 e 9; linhas 0 e 4
+        var mesh = TerrainMesh.build(Landscape.flat(10, 5, 30f, 1f, 0f), 1f, 4);
+        float[] v = mesh.vertices();
+
+        assertThat(mesh.vertexCount()).isEqualTo(4 * 2);
+        assertThat(mesh.indexCount()).isEqualTo(3 * 1 * 6);
+        float[] colunas = new float[4];
+        for (int k = 0; k < 4; k++) {
+            colunas[k] = v[k * F + 6];
+        }
+        assertThat(colunas).containsExactly(0f, 4f, 8f, 9f);
+        // segunda linha de vértices: célula y = 4, a 120 m ao norte da primeira
+        assertThat(v[4 * F + 7]).isEqualTo(4f);
+        assertThat(v[2] - v[4 * F + 2]).isEqualTo(120f);
+        // as posições continuam em metros, com o centro do mapa na origem
+        assertThat(v[3 * F]).isEqualTo(4.5f * 30f);
+    }
+
+    @Test
+    void comPassoAElevacaoEhAMediaDoBlocoEmVoltaDoVertice() {
+        var terreno = Landscape.flat(9, 1, 30f, 1f, 0f);
+        for (int x = 0; x < 9; x++) {
+            terreno.setElevation(x, 0, x * 10f);
+        }
+        float[] v = TerrainMesh.build(terreno, 2f, 4).vertices();
+
+        // vértice na coluna 4: média das colunas 2 a 6 = 40 m, exagerada 2x
+        assertThat(v[F + 1]).isCloseTo(80f, within(1e-4f));
+        // na borda, o bloco é cortado: colunas 0 a 2, média 10 m
+        assertThat(v[1]).isCloseTo(20f, within(1e-4f));
     }
 
     @Test

@@ -48,6 +48,7 @@ public final class TerrainRenderer implements AutoCloseable {
     private final int indexCount;
     private final DeviceBuffer vertexBuffer;
     private final DeviceBuffer indexBuffer;
+    private final DeviceBuffer surfaceBuffer;
     private final long descriptorSetLayout;
     private final long pipelineLayout;
     private final long descriptorPool;
@@ -60,12 +61,14 @@ public final class TerrainRenderer implements AutoCloseable {
     private boolean framebufferResized;
     private Path pendingCapture;
     private DeviceBuffer captureBuffer;
+    private boolean showObserved;
 
     private record Frame(VkCommandBuffer commands, long imageAvailable, long fence, DeviceBuffer uniforms,
                          DeviceBuffer state, long descriptorSet) {
     }
 
-    public TerrainRenderer(VulkanContext ctx, TerrainMesh mesh, int gridWidth, int gridHeight) {
+    /** @param surface superfície fixa de cada célula ({@link TerrainSurface}), indexada por {@code y * largura + x} */
+    public TerrainRenderer(VulkanContext ctx, TerrainMesh mesh, int gridWidth, int gridHeight, byte[] surface) {
         this.ctx = ctx;
         this.gridWidth = gridWidth;
         this.gridHeight = gridHeight;
@@ -78,6 +81,14 @@ public final class TerrainRenderer implements AutoCloseable {
         ByteBuffer indices = BufferUtils.createByteBuffer(mesh.indices().length * Integer.BYTES);
         indices.asIntBuffer().put(mesh.indices());
         this.indexBuffer = ctx.createDeviceLocalBuffer(indices, VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+        if (surface.length != cellCount) {
+            throw new IllegalArgumentException("a superfície precisa de um byte por célula: " + surface.length
+                    + " para " + cellCount);
+        }
+        // o shader lê palavras de 4 bytes: arredonda para cima
+        ByteBuffer surfaceBytes = BufferUtils.createByteBuffer((cellCount + 3) / 4 * 4);
+        surfaceBytes.put(0, surface);
+        this.surfaceBuffer = ctx.createDeviceLocalBuffer(surfaceBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
         this.descriptorSetLayout = createDescriptorSetLayout();
         this.pipelineLayout = createPipelineLayout();
@@ -90,6 +101,11 @@ public final class TerrainRenderer implements AutoCloseable {
         for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
             frames[i] = createFrame();
         }
+    }
+
+    /** Mostra ou esconde, por cima do terreno, as células marcadas como queimado observado na superfície. */
+    public void setShowObserved(boolean show) {
+        showObserved = show;
     }
 
     /** Avise quando a janela mudar de tamanho: a swapchain é recriada no próximo quadro. */
@@ -162,7 +178,7 @@ public final class TerrainRenderer implements AutoCloseable {
         FloatBuffer uniforms = MemoryUtil.memFloatBuffer(frame.uniforms.mapped(), UNIFORM_BYTES / Float.BYTES);
         viewProjection.get(0, uniforms);
         uniforms.put(16, TOWARD_LIGHT.x).put(17, TOWARD_LIGHT.y).put(18, TOWARD_LIGHT.z).put(19, 0f);
-        uniforms.put(20, timeSeconds).put(21, gridWidth).put(22, gridHeight).put(23, 0f);
+        uniforms.put(20, timeSeconds).put(21, gridWidth).put(22, gridHeight).put(23, showObserved ? 1f : 0f);
     }
 
     private void record(MemoryStack stack, Frame frame, int imageIndex, boolean capture) {
@@ -392,12 +408,16 @@ public final class TerrainRenderer implements AutoCloseable {
 
     private long createDescriptorSetLayout() {
         try (MemoryStack stack = stackPush()) {
-            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
+            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(3, stack);
             bindings.get(0).binding(0)
                     .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                     .descriptorCount(1)
                     .stageFlags(VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT);
             bindings.get(1).binding(1)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                    .descriptorCount(1)
+                    .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+            bindings.get(2).binding(2)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .descriptorCount(1)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -423,7 +443,7 @@ public final class TerrainRenderer implements AutoCloseable {
         try (MemoryStack stack = stackPush()) {
             VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(2, stack);
             sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(FRAMES_IN_FLIGHT);
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(FRAMES_IN_FLIGHT);
+            sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * FRAMES_IN_FLIGHT);
             VkDescriptorPoolCreateInfo info = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
                     .maxSets(FRAMES_IN_FLIGHT)
                     .pPoolSizes(sizes);
@@ -446,9 +466,10 @@ public final class TerrainRenderer implements AutoCloseable {
             binding.get(0).binding(0).stride(TerrainMesh.FLOATS_PER_VERTEX * Float.BYTES)
                     .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
             VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+            // posição (3), normal (3) e célula (2)
             for (int location = 0; location < 3; location++) {
                 attributes.get(location).location(location).binding(0)
-                        .format(VK_FORMAT_R32G32B32_SFLOAT)
+                        .format(location < 2 ? VK_FORMAT_R32G32B32_SFLOAT : VK_FORMAT_R32G32_SFLOAT)
                         .offset(location * 3 * Float.BYTES);
             }
             VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack)
@@ -565,12 +586,16 @@ public final class TerrainRenderer implements AutoCloseable {
             VkDescriptorBufferInfo.Buffer uniformInfo = VkDescriptorBufferInfo.calloc(1, stack);
             uniformInfo.get(0).buffer(uniforms.handle()).range(UNIFORM_BYTES);
             VkDescriptorBufferInfo.Buffer stateInfo = VkDescriptorBufferInfo.calloc(1, stack);
+            VkDescriptorBufferInfo.Buffer surfaceInfo = VkDescriptorBufferInfo.calloc(1, stack);
+            surfaceInfo.get(0).buffer(surfaceBuffer.handle()).range(VK_WHOLE_SIZE);
             stateInfo.get(0).buffer(state.handle()).range(VK_WHOLE_SIZE);
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc( 3, stack);
             writes.get(0).sType$Default().dstSet(descriptorSet).dstBinding(0).descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(uniformInfo);
             writes.get(1).sType$Default().dstSet(descriptorSet).dstBinding(1).descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(stateInfo);
+            writes.get(2).sType$Default().dstSet(descriptorSet).dstBinding(2).descriptorCount(1)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(surfaceInfo);
             vkUpdateDescriptorSets(ctx.device, writes, null);
 
             return new Frame(commands, imageAvailable, pFence.get(0), uniforms, state, descriptorSet);
@@ -599,5 +624,6 @@ public final class TerrainRenderer implements AutoCloseable {
         vkDestroyDescriptorSetLayout(ctx.device, descriptorSetLayout, null);
         vertexBuffer.destroy(ctx.device);
         indexBuffer.destroy(ctx.device);
+        surfaceBuffer.destroy(ctx.device);
     }
 }
