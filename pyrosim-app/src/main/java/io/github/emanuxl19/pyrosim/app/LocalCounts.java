@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.HashSet;
@@ -43,9 +44,34 @@ final class LocalCounts {
      */
     static final int[] MODEL = {0};
 
+    /** Previsões da contagem do mês sem o tempo dele (fase 15). */
+    enum Forecast {
+        CONSTANT("constante da serie longa"),
+        CLIMATOLOGY("climatologia do mes"),
+        PERSISTENCE("fator dos 30 dias antes");
+
+        private final String label;
+
+        Forecast(String label) {
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** A previsão do nível E, escolhida pelo erro nos meses de 2004-2025 ({@link LocalCountRun}, fase 15). */
+    static final Forecast FORECAST = Forecast.CONSTANT;
+
     final SeasonTable table;
 
-    private LocalCounts(SeasonTable table) {
+    /** Para os testes, com uma tabela de {@value #FIRST} a {@value #TEST}; o programa usa {@link #load()}. */
+    LocalCounts(SeasonTable table) {
+        if (table.firstYear() != FIRST || table.lastYear() != TEST) {
+            throw new IllegalArgumentException("a tabela vai de " + table.firstYear() + " a " + table.lastYear());
+        }
         this.table = table;
     }
 
@@ -110,8 +136,88 @@ final class LocalCounts {
         }
         PoissonRegression fit = table.fit(chosen, new HashSet<>(List.of(month.getYear(), TEST)));
         double[] season = table.predict(fit, month.getYear(), chosen);
-        int from = (int) ChronoUnit.DAYS.between(LocalDate.of(month.getYear(), 8, 1), month.atDay(1));
+        int from = seasonDay(month);
         return Arrays.copyOfRange(season, from, from + month.lengthOfMonth());
+    }
+
+    /** Dia da estação (contado de 1º de agosto) em que o mês começa. */
+    private static int seasonDay(YearMonth month) {
+        return (int) ChronoUnit.DAYS.between(LocalDate.of(month.getYear(), 8, 1), month.atDay(1));
+    }
+
+    /** Focos do AQUA observados no mês (agosto a outubro). */
+    double monthAqua(YearMonth month) {
+        int from = seasonDay(month);
+        return table.total(month.getYear(), from, from + month.lengthOfMonth());
+    }
+
+    /**
+     * Previsão sem o tempo do mês, pela constante da série longa: o modelo só com intercepto, a mesma taxa de focos em
+     * todos os dias de agosto a outubro, sem o ano do mês e sem o ano de teste.
+     */
+    double constantAqua(YearMonth month) {
+        return Arrays.stream(dailyAqua(month, new int[] {})).sum();
+    }
+
+    /**
+     * Previsão sem o tempo do mês, pela climatologia: a média dos focos do mesmo mês nos outros anos, sem o ano de
+     * teste.
+     */
+    double climatologyAqua(YearMonth month) {
+        double total = 0;
+        int years = 0;
+        for (int year = FIRST; year < TEST; year++) {
+            if (year != month.getYear()) {
+                total += monthAqua(YearMonth.of(year, month.getMonthValue()));
+                years++;
+            }
+        }
+        return total / years;
+    }
+
+    /**
+     * Fator regional médio dos 30 dias antes do mês (setembro ou outubro): o que se sabe do tempo no último dia do mês
+     * anterior. É a variável [1] da tabela nesse dia.
+     */
+    double previousFactor(YearMonth month) {
+        if (month.getMonthValue() != 9 && month.getMonthValue() != 10) {
+            throw new IllegalArgumentException("os 30 dias antes do mês só estão na tabela para setembro e outubro: "
+                    + month);
+        }
+        return table.features(month.getYear(), seasonDay(month) - 1)[1];
+    }
+
+    /**
+     * Previsão sem o tempo do mês, pela persistência: regressão de Poisson dos focos de setembro e outubro de cada ano
+     * contra o fator dos 30 dias antes do mês, sem o ano do mês e sem o ano de teste.
+     */
+    double persistenceAqua(YearMonth month) {
+        return persistenceFit(month.getYear()).predict(new double[] {previousFactor(month)});
+    }
+
+    /** Focos do AQUA no mês pela previsão do nível E ({@link #FORECAST}), sem o tempo do mês. */
+    double forecastAqua(YearMonth month) {
+        return switch (FORECAST) {
+            case CONSTANT -> constantAqua(month);
+            case CLIMATOLOGY -> climatologyAqua(month);
+            case PERSISTENCE -> persistenceAqua(month);
+        };
+    }
+
+    /** O ajuste da persistência sem o ano dado e sem o ano de teste: intercepto e coeficiente do fator. */
+    PoissonRegression persistenceFit(int excludedYear) {
+        List<double[]> x = new ArrayList<>();
+        List<Double> y = new ArrayList<>();
+        for (int year = FIRST; year < TEST; year++) {
+            if (year != excludedYear) {
+                for (int m = 9; m <= 10; m++) {
+                    YearMonth month = YearMonth.of(year, m);
+                    x.add(new double[] {previousFactor(month)});
+                    y.add(monthAqua(month));
+                }
+            }
+        }
+        return PoissonRegression.fit(x.toArray(new double[0][]), y.stream().mapToDouble(Double::doubleValue).toArray());
     }
 
     /** Focos VIIRS (NPP e NOAA-20) por foco do AQUA na grade de Careiro, em ago-out do ano de conversão. */

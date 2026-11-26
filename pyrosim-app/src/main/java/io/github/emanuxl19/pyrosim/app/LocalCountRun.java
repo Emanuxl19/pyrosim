@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
 
 /**
  * Quantos focos Careiro terá no mês? Uso: {@code ./gradlew :pyrosim-app:localcount}.
@@ -130,6 +131,54 @@ public final class LocalCountRun {
         report.add(String.format(Locale.ROOT, "  escolhido pelo ganho no total: %s (o nivel D da previsao usa as"
                 + " variaveis %s); os meses de 2024 a 2026 e o erro neles nao escolhem nada", best,
                 Arrays.toString(LocalCounts.MODEL)));
+
+        // fase 15: a contagem do mês só com o que se sabe no último dia do mês anterior
+        report.add("");
+        report.add(String.format(Locale.ROOT, "sem o tempo do mes (o que se sabe no ultimo dia do mes anterior),"
+                + " setembro e outubro de %d-%d, deixando um ano de fora:", LocalCounts.FIRST, LocalCounts.TEST - 1));
+        report.add("  erro medio de log(1 + focos) nesses meses | previsto nos meses de 2024 a 2026 | erro nesses meses");
+        Map<String, ToDoubleFunction<YearMonth>> forecasts = new LinkedHashMap<>();
+        forecasts.put("tempo do mes (ERA5, fase 14)", m -> sum(local.dailyAqua(m, LocalCounts.MODEL)));
+        forecasts.put(LocalCounts.Forecast.CONSTANT.toString(), local::constantAqua);
+        forecasts.put(LocalCounts.Forecast.CLIMATOLOGY.toString(), local::climatologyAqua);
+        forecasts.put(LocalCounts.Forecast.PERSISTENCE.toString(), local::persistenceAqua);
+        String bestForecast = null;
+        double bestForecastError = Double.POSITIVE_INFINITY;
+        for (var forecast : forecasts.entrySet()) {
+            double error = 0;
+            for (int year = LocalCounts.FIRST; year < LocalCounts.TEST; year++) {
+                for (int month = 9; month <= 10; month++) {
+                    YearMonth m = YearMonth.of(year, month);
+                    error += Math.abs(Math.log1p(forecast.getValue().applyAsDouble(m))
+                            - Math.log1p(local.monthAqua(m))) / (2 * trainYears);
+                }
+            }
+            StringBuilder months = new StringBuilder();
+            double shownError = 0;
+            for (YearMonth m : SHOWN) {
+                double predicted = forecast.getValue().applyAsDouble(m);
+                shownError += Math.abs(Math.log1p(predicted) - Math.log1p(local.monthAqua(m))) / SHOWN.size();
+                months.append(String.format(Locale.ROOT, " %s %.1f |", m, predicted));
+            }
+            if (!forecast.getKey().startsWith("tempo do mes") && error < bestForecastError) {
+                bestForecastError = error;
+                bestForecast = forecast.getKey();
+            }
+            report.add(String.format(Locale.ROOT, "  %-28s | erro %.2f |%s erro nesses meses %.2f", forecast.getKey(),
+                    error, months, shownError));
+        }
+        StringBuilder persistence = new StringBuilder();
+        for (double c : local.persistenceFit(LocalCounts.TEST).coefficients()) {
+            persistence.append(String.format(Locale.ROOT, " %+.3f", c));
+        }
+        report.add("  fator dos 30 dias antes, ajustado em " + LocalCounts.FIRST + "-" + (LocalCounts.TEST - 1)
+                + ": coef" + persistence);
+        report.add(String.format(Locale.ROOT, "  fator dos 30 dias antes de cada mes: %s",
+                previousFactors(local)));
+        report.add(String.format(Locale.ROOT, "  escolhida pelo erro nos meses de %d-%d, entre as que nao usam o tempo"
+                + " do mes: %s (o nivel E da previsao usa: %s)", LocalCounts.FIRST, LocalCounts.TEST - 1, bestForecast,
+                LocalCounts.FORECAST));
+
         double ratio = local.viirsPerAqua();
         report.add("");
         report.add(String.format(Locale.ROOT, "conversao: %.1f focos VIIRS (NPP e NOAA-20) por foco do AQUA em Careiro,"
@@ -137,6 +186,16 @@ public final class LocalCountRun {
         report.forEach(System.out::println);
         Files.createDirectories(output);
         Files.write(output.resolve("contagem-local.txt"), report, StandardCharsets.UTF_8);
+    }
+
+    private static String previousFactors(LocalCounts local) {
+        StringBuilder line = new StringBuilder();
+        for (YearMonth m : SHOWN) {
+            line.append(String.format(Locale.ROOT, "%s %.2f | ", m, local.previousFactor(m)));
+        }
+        line.append(String.format(Locale.ROOT, "2023-09 %.2f | 2023-10 %.2f", local.previousFactor(YearMonth.of(2023, 9)),
+                local.previousFactor(YearMonth.of(2023, 10))));
+        return line.toString();
     }
 
     private static double monthTotal(SeasonTable t, YearMonth m) {
