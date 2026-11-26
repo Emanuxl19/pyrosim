@@ -79,6 +79,9 @@ public final class TerrainRenderer implements AutoCloseable {
     /** Opções da camada no push constant: bit 0 deixa mostrar o queimado observado; bit 1, camada sem fogo. */
     private static final int LAYER_OBSERVED = 1;
     private static final int LAYER_STATIC = 2;
+    /** Bit 2: a superfície tem as ruas do OpenStreetMap; a cidade deixa o padrão de ruas falso. */
+    private static final int LAYER_OSM = 4;
+    private int osmOption;
 
     private ContextLayer context;
 
@@ -175,6 +178,11 @@ public final class TerrainRenderer implements AutoCloseable {
     /** Exagero vertical em relação ao da malha (2 dobra as alturas e as inclinações), sem refazer a malha. */
     public void setExaggerationRatio(float ratio) {
         exaggerationRatio = ratio;
+    }
+
+    /** Avise quando a superfície tiver as ruas do OpenStreetMap ({@link TerrainSurface#overlayOsm}). */
+    public void setOsmCity(boolean osm) {
+        osmOption = osm ? LAYER_OSM : 0;
     }
 
     /** Largura e altura da tela, em pixels, para montar o lote 2D. */
@@ -330,7 +338,7 @@ public final class TerrainRenderer implements AutoCloseable {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
                     stack.longs(context.descriptorSets()[currentFrame]), null);
             vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                    stack.floats(context.width(), context.height(), LAYER_STATIC, 0f));
+                    stack.floats(context.width(), context.height(), LAYER_STATIC | osmOption, 0f));
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(context.vertices().handle()), stack.longs(0));
             vkCmdBindIndexBuffer(cmd, context.indices().handle(), 0, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(cmd, context.indexCount(), 1, 0, 0, 0);
@@ -338,7 +346,7 @@ public final class TerrainRenderer implements AutoCloseable {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
                 stack.longs(frame.descriptorSet), null);
         vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                stack.floats(gridWidth, gridHeight, LAYER_OBSERVED, 0f));
+                stack.floats(gridWidth, gridHeight, LAYER_OBSERVED | osmOption, 0f));
         vkCmdBindVertexBuffers(cmd, 0, stack.longs(vertexBuffer.handle()), stack.longs(0));
         vkCmdBindIndexBuffer(cmd, indexBuffer.handle(), 0, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);

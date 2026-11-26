@@ -43,6 +43,26 @@ class TerrainSurfaceTest {
     }
 
     @Test
+    void ruasEZonasDoOsmPorCimaDaCoberturaComAPonteSobreAAgua() {
+        var terreno = Landscape.flat(5, 1, 30f, 1f, 0f);
+        terreno.setBarrier(3, 0);
+        terreno.setBarrier(4, 0);
+        byte[] superficie = TerrainSurface.encode(terreno, new byte[] {50, 10, 30, 80, 80},
+                new boolean[] {true, false, false, false, false});
+        // rua na cidade, via principal na floresta, zona no pasto, ponte e zona sobre a água
+        byte[] osm = {3, 4, 1, 4, 1};
+
+        TerrainSurface.overlayOsm(superficie, osm);
+
+        assertThat(superficie[0] & 0x7F).isEqualTo(TerrainSurface.ROAD);
+        assertThat(superficie[0] & TerrainSurface.OBSERVED).as("o bit do observado fica").isNotZero();
+        assertThat(superficie[1]).isEqualTo((byte) TerrainSurface.MAJOR_ROAD);
+        assertThat(superficie[2]).isEqualTo((byte) TerrainSurface.ZONE);
+        assertThat(superficie[3]).as("ponte").isEqualTo((byte) TerrainSurface.MAJOR_ROAD);
+        assertThat(superficie[4]).as("zona não cobre a água").isEqualTo((byte) TerrainSurface.WATER);
+    }
+
+    @Test
     void queimadoObservadoLigaOBitAlto() {
         var terreno = Landscape.flat(2, 1, 30f, 1f, 0f);
 

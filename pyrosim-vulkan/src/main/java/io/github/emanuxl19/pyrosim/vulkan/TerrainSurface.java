@@ -22,6 +22,11 @@ public final class TerrainSurface {
     public static final int WETLAND = 9;
     public static final int MANGROVE = 10;
     public static final int MOSS = 11;
+    /** Feições do OpenStreetMap ({@link #overlayOsm}): rua, via principal, zona industrial ou comercial e aeroporto. */
+    public static final int ROAD = 12;
+    public static final int MAJOR_ROAD = 13;
+    public static final int ZONE = 14;
+    public static final int AIRPORT = 15;
     /** Combustível de 0 a 100% vira 16 a 116. */
     public static final int FUEL_BASE = 16;
     public static final int OBSERVED = 0x80;
@@ -66,6 +71,30 @@ public final class TerrainSurface {
             surface[i] = (byte) kind;
         }
         return surface;
+    }
+
+    /**
+     * Põe por cima da superfície as feições do OpenStreetMap, uma por célula: 1 zona industrial ou comercial, 2
+     * aeroporto, 3 rua, 4 via principal ou pista (os códigos do {@code OsmMap}). Ruas e vias também passam sobre a
+     * água (pontes); zonas e aeroportos não. O bit do queimado observado fica.
+     */
+    public static void overlayOsm(byte[] surface, byte[] osm) {
+        if (osm.length != surface.length) {
+            throw new IllegalArgumentException("as feições precisam de uma posição por célula");
+        }
+        for (int i = 0; i < surface.length; i++) {
+            int kind = switch (osm[i]) {
+                case 1 -> ZONE;
+                case 2 -> AIRPORT;
+                case 3 -> ROAD;
+                case 4 -> MAJOR_ROAD;
+                default -> 0;
+            };
+            if (kind == 0 || (kind == ZONE || kind == AIRPORT) && (surface[i] & 0x7F) == WATER) {
+                continue;
+            }
+            surface[i] = (byte) (kind | surface[i] & OBSERVED);
+        }
     }
 
     /** Classe do WorldCover (10 a 100) para o tipo de cobertura; 0 se a classe não existe. */

@@ -7,7 +7,8 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 eye;
 } frame;
 
-// camada desenhada: x, y = largura e altura da grade; z = opções (bit 0: pode mostrar o observado; bit 1: sem fogo)
+// camada desenhada: x, y = largura e altura da grade; z = opções (bit 0: pode mostrar o observado; bit 1: sem fogo;
+// bit 2: superfície com as ruas do OpenStreetMap)
 layout(push_constant) uniform Layer {
     vec4 grid;
 } layer;
@@ -17,7 +18,8 @@ layout(std430, set = 0, binding = 1) readonly buffer State {
     uint words[];
 } state;
 
-// superfície fixa (TerrainSurface): 1-11 cobertura do WorldCover, 16-116 combustível; bit 7: queimado observado
+// superfície fixa (TerrainSurface): 1-11 cobertura do WorldCover, 12-15 feições do OSM, 16-116 combustível; bit 7:
+// queimado observado
 layout(std430, set = 0, binding = 2) readonly buffer Surface {
     uint words[];
 } surface;
@@ -37,7 +39,22 @@ const vec3 NO_FUEL = vec3(0.784, 0.722, 0.541);
 const vec3 OBSERVED = vec3(0.0, 0.85, 0.95);
 const uint URBAN = 5u;
 const uint WATER = 8u;
+// feições do OpenStreetMap (TerrainSurface.overlayOsm)
+const uint ROAD = 12u;
+const uint MAJOR_ROAD = 13u;
+const uint ZONE = 14u;
+const uint AIRPORT = 15u;
 const uint FUEL_BASE = 16u;
+const vec3 ASPHALT = vec3(0.30, 0.30, 0.32);
+const vec3 AVENUE = vec3(0.47, 0.45, 0.42);
+const vec3 SHED = vec3(0.56, 0.59, 0.64);
+const vec3 APRON = vec3(0.60, 0.65, 0.50);
+// telhados de Manaus: metal, fibrocimento, telha cerâmica e concreto claro
+const vec3 ROOFS[4] = vec3[4](
+    vec3(0.72, 0.72, 0.70),
+    vec3(0.56, 0.55, 0.53),
+    vec3(0.62, 0.38, 0.30),
+    vec3(0.80, 0.78, 0.74));
 const uint OBSERVED_BIT = 128u;
 
 // cores próximas das naturais para as classes do WorldCover (índice = classe / 10; 10 = mangue, 11 = musgo)
@@ -94,7 +111,8 @@ void main() {
     }
 
     vec3 light = normalize(frame.lightDirection.xyz);
-    if (s == 3u && kind != URBAN && (kind == WATER || kind >= FUEL_BASE || kind == 0u)) {
+    bool road = kind == ROAD || kind == MAJOR_ROAD;
+    if (s == 3u && !road && kind != URBAN && (kind == WATER || kind >= FUEL_BASE || kind == 0u)) {
         // água: superfície plana com o brilho do sol refletido
         vec3 toEye = normalize(frame.eye.xyz - vWorld);
         float sparkle = pow(max(dot(reflect(-light, vec3(0.0, 1.0, 0.0)), toEye), 0.0), 40.0);
@@ -107,15 +125,38 @@ void main() {
     // terreno plano fica com brilho 1; encostas viradas para a luz, mais claras
     float shade = 0.45 + 0.55 * lambert / max(light.y, 1e-3);
 
+    bool osmCity = (options & 4u) != 0u;
     vec3 base;
     if (s == 2u) {
         base = BURNED * (0.85 + 0.3 * noise);
+    } else if (kind == ROAD) {
+        base = ASPHALT * (0.95 + 0.1 * noise);
+    } else if (kind == MAJOR_ROAD) {
+        base = AVENUE * (0.95 + 0.1 * noise);
+    } else if (kind == ZONE) {
+        // galpões: telhados grandes, com uma emenda a cada 3 células
+        base = SHED * (0.92 + 0.12 * noise);
+        if (cell.x % 3 == 0 || cell.y % 3 == 0) {
+            base *= 0.86;
+        }
+    } else if (kind == AIRPORT) {
+        base = APRON * (0.94 + 0.1 * noise);
     } else if (kind >= FUEL_BASE) {
         base = mix(NO_FUEL, FULL_FUEL, min(float(kind - FUEL_BASE), 100.0) / 100.0);
+    } else if (kind == URBAN && osmCity) {
+        // telhados de cores variadas (metal, fibrocimento, telha, concreto) e a sombra do vizinho mais alto a
+        // noroeste, de onde vem a luz: com as ruas reais do OSM em volta, as quadras leem como quadras
+        uint pick = uint(cellNoise(cell + ivec2(7919, 104729)) * 4.0);
+        // metade da cor vem de um cinza comum: sem isso, a 30 m, os telhados viravam confete
+        base = mix(ROOFS[min(pick, 3u)], vec3(0.62, 0.61, 0.59), 0.4) * (0.88 + 0.22 * noise);
+        ivec2 northwest = clamp(cell + ivec2(-1, 1), ivec2(0), gridMax);
+        if ((cellByte(northwest, true) & 127u) == URBAN && cellNoise(northwest) > noise + 0.25) {
+            base *= 0.72;
+        }
     } else {
         base = COVER[min(kind, 11u)] * (0.92 + 0.16 * noise);
         if (kind == URBAN && (cell.x % 4 == 0 || cell.y % 4 == 0)) {
-            // ruas a cada 4 células (120 m): a cidade lê como cidade de longe
+            // sem as ruas do OSM: um padrão a cada 4 células (120 m), para a cidade ler como cidade de longe
             base *= 0.82;
         }
     }
