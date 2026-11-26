@@ -82,8 +82,18 @@ final class MonthScenario {
         byte[] classes = RealLandscape.classes(grid, WorldCover.forGrid(grid));
         Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(), 13),
                 classes, FuelTable.worldCover());
-        List<FireDetection> detections = InpeFocos.read(InpeFocos.monthlyBrazil(month),
-                        InpeFocos.inside(grid).and(InpeFocos.viirs())).stream()
+        return load(mapArea, month, landscape, classes);
+    }
+
+    /**
+     * O mês num quadro já montado: reaproveita o relevo e a cobertura, que não mudam de um mês para o outro (a janela
+     * troca de mês sem montar o terreno de novo).
+     */
+    static MonthScenario load(MapArea mapArea, YearMonth month, Landscape landscape, byte[] classes)
+            throws IOException {
+        GeoGrid grid = mapArea.grid;
+        List<FireDetection> detections = InpeFocos.read(InpeFocos.monthlyBrazil(month), grid, InpeFocos.viirs())
+                .stream()
                 .sorted(Comparator.comparing(FireDetection::timeUtc))
                 .toList();
         LocalDate first = month.atDay(1);

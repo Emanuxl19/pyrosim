@@ -62,10 +62,33 @@ final class ViewerHud {
         }
     }
 
+    /** O que um botão da barra de filtros faz. */
+    enum Action {
+        MODE_UNTIL_TODAY, MODE_ONE_DAY, MODE_WHOLE_MONTH, DAY_PREVIOUS, DAY_NEXT, MONTH_PREVIOUS, MONTH_NEXT,
+        YEAR_PREVIOUS, YEAR_NEXT
+    }
+
+    /** Um botão desenhado, com a área de clique em pixels. */
+    private record Button(float x, float y, float w, float h, Action action) {
+        boolean contains(float px, float py) {
+            return px >= x && px <= x + w && py >= y && py <= y + h;
+        }
+    }
+
+    /** O botão da barra de filtros no ponto da tela, no último quadro desenhado; {@code null} se nenhum. */
+    Action buttonAt(float x, float y) {
+        for (Button button : buttons) {
+            if (button.contains(x, y)) {
+                return button.action();
+            }
+        }
+        return null;
+    }
+
     /** O que muda a cada quadro. {@code day} é o dia do próximo passo (0 = primeiro); {@code end}, a comparação final. */
     record View(float time, double fps, String engine, String speed, boolean running, boolean finished, int day,
                 long step, byte[] state, BurnedAreaComparison end, boolean labels, boolean foci, boolean observed,
-                boolean panels, boolean help, Selection selection) {
+                boolean panels, boolean help, Selection selection, ViewFilter filter, String loading) {
     }
 
     private final Landscape landscape;
@@ -99,6 +122,10 @@ final class ViewerHud {
     /** Projetor do quadro atual e um par reaproveitado para os marcadores (milhares por quadro). */
     private ScreenProjector projector;
     private final float[] markerScratch = new float[2];
+    /** Quantos focos o filtro mostra, contados no último quadro desenhado. */
+    private int filtered;
+    /** Botões da barra de filtros, com a área de clique de cada um, refeitos a cada quadro. */
+    private final List<Button> buttons = new ArrayList<>();
 
     /**
      * @param grid      grade georreferenciada; {@code null} no terreno de demonstração (sem nomes nem focos)
@@ -300,6 +327,12 @@ final class ViewerHud {
             } else if (grid != null) {
                 drawLegend(b, width - PAD - RIGHT_WIDTH, 76, RIGHT_WIDTH, v);
             }
+            drawToolbar(b, width, v);
+        } else {
+            buttons.clear();
+        }
+        if (v.loading() != null) {
+            drawLoading(b, width, height, v.loading());
         }
         if (v.help()) {
             help().draw(b, width / 2f - 260, height / 2f - 200, 520);
@@ -352,17 +385,21 @@ final class ViewerHud {
     }
 
     private void drawMarkers(OverlayBatch b, OrbitCamera camera, int width, int height, View v) {
-        // no fim, os focos mais recentes brilham: no mês corrente, são os de agora
-        int today = v.finished() ? lastMarkerDay : v.day();
+        // o filtro diz quais focos aparecem e quais brilham; sem filtro, até hoje, e hoje brilha (no fim, os mais
+        // recentes: no mês corrente, são os de agora)
+        ViewFilter filter = v.filter() != null ? v.filter() : new ViewFilter(31);
+        filtered = 0;
         float pulse = 1 + 0.18f * (float) Math.sin(v.time() * 6);
         // dias anteriores primeiro, pequenos; os de hoje por cima, com brilho
         for (int pass = 0; pass < 2; pass++) {
             for (int i = 0; i < markerWorld.length; i++) {
-                boolean isToday = markerDay[i] == today;
+                boolean shows = filter.shows(markerDay[i], v.day(), v.finished(), lastMarkerDay);
+                boolean isToday = filter.glows(markerDay[i], v.day(), v.finished(), lastMarkerDay);
                 if (pass == 0) {
                     markerX[i] = Float.NaN;
+                    filtered += shows ? 1 : 0;
                 }
-                if (markerDay[i] > today || (pass == 0) == isToday) {
+                if (!shows || (pass == 0) == isToday) {
                     continue;
                 }
                 float[] p = project(markerWorld[i], markerScratch);
@@ -523,6 +560,75 @@ final class ViewerHud {
         b.rect(x + length - 2, y - 5, 2, 9, TEXT);
         String label = km < 1 ? String.format(PT_BR, "%.0f m", km * 1000) : String.format(PT_BR, "%.0f km", km);
         b.text(x + length / 2 - b.font().width(label, TextSize.SMALL) / 2, y - 20, label, TextSize.SMALL, TEXT);
+    }
+
+    // ---------------------------------------------------------------- filtros
+
+    /**
+     * Barra de filtros no alto, entre as duas colunas de painéis: o modo dos focos (até o dia da simulação, só um dia,
+     * o mês inteiro), o dia escolhido e o mês e o ano carregados, com botões de clicar e o atalho de cada um.
+     */
+    private void drawToolbar(OverlayBatch b, int width, View v) {
+        buttons.clear();
+        if (month == null || v.filter() == null) {
+            return;
+        }
+        FontAtlas font = b.font();
+        ViewFilter filter = v.filter();
+        float rowHeight = font.lineHeight(TextSize.SMALL) + 8;
+        float w = 560;
+        float x = Math.max(LEFT_WIDTH + 2 * PAD, width / 2f - w / 2);
+        float y = PAD;
+        b.rect(x, y, w, 2 * rowHeight + 3 * 4 + 2 * PAD, PANEL);
+        b.frame(x, y, w, 2 * rowHeight + 3 * 4 + 2 * PAD, 1, BORDER);
+
+        float cx = x + PAD;
+        float cy = y + PAD;
+        cx += b.text(cx, cy + 4, "Focos (U):", TextSize.SMALL, MUTED) + 8;
+        cx = button(b, cx, cy, rowHeight, "até o dia", filter.mode() == ViewFilter.Mode.UNTIL_TODAY,
+                Action.MODE_UNTIL_TODAY) + 6;
+        cx = button(b, cx, cy, rowHeight, "só um dia", filter.mode() == ViewFilter.Mode.ONE_DAY, Action.MODE_ONE_DAY) + 6;
+        cx = button(b, cx, cy, rowHeight, "mês inteiro", filter.mode() == ViewFilter.Mode.WHOLE_MONTH,
+                Action.MODE_WHOLE_MONTH) + 12;
+        b.text(cx, cy + 4, MonthInsights.number(filtered) + " focos no filtro", TextSize.SMALL, TITLE);
+
+        cx = x + PAD;
+        cy += rowHeight + 4;
+        cx += b.text(cx, cy + 4, "Dia (J/K):", TextSize.SMALL, MUTED) + 6;
+        cx = button(b, cx, cy, rowHeight, "«", false, Action.DAY_PREVIOUS) + 4;
+        // no modo "até o dia", o dia mostrado é o da simulação; nos outros, o escolhido
+        int shownDay = filter.mode() == ViewFilter.Mode.UNTIL_TODAY
+                ? Math.min(v.day(), month.month.lengthOfMonth() - 1) : filter.day();
+        cx += b.text(cx, cy + 4, month.month.atDay(shownDay + 1).format(DAY), TextSize.SMALL, TEXT) + 4;
+        cx = button(b, cx, cy, rowHeight, "»", false, Action.DAY_NEXT) + 14;
+        cx += b.text(cx, cy + 4, "Mês (N/M):", TextSize.SMALL, MUTED) + 6;
+        cx = button(b, cx, cy, rowHeight, "«", false, Action.MONTH_PREVIOUS) + 4;
+        cx += b.text(cx, cy + 4, String.format(PT_BR, "%02d/%d", month.month.getMonthValue(), month.month.getYear()),
+                TextSize.SMALL, TEXT) + 4;
+        cx = button(b, cx, cy, rowHeight, "»", false, Action.MONTH_NEXT) + 14;
+        cx += b.text(cx, cy + 4, "Ano (Shift):", TextSize.SMALL, MUTED) + 6;
+        cx = button(b, cx, cy, rowHeight, "«", false, Action.YEAR_PREVIOUS) + 4;
+        cx += b.text(cx, cy + 4, String.valueOf(month.month.getYear()), TextSize.SMALL, TEXT) + 4;
+        button(b, cx, cy, rowHeight, "»", false, Action.YEAR_NEXT);
+    }
+
+    /** Um botão com o texto, destacado se {@code on}; devolve o x da borda direita. */
+    private float button(OverlayBatch b, float x, float y, float h, String label, boolean on, Action action) {
+        float w = b.font().width(label, TextSize.SMALL) + 14;
+        b.rect(x, y, w, h, on ? 0xFFFFB74D : 0xFF2A323A);
+        b.frame(x, y, w, h, 1, on ? 0xFFFFE0B2 : BORDER);
+        b.text(x + 7, y + 4, label, TextSize.SMALL, on ? 0xFF101418 : TEXT);
+        buttons.add(new Button(x, y, w, h, action));
+        return x + w;
+    }
+
+    /** Aviso no meio da tela enquanto outro mês carrega em segundo plano. */
+    private void drawLoading(OverlayBatch b, int width, int height, String message) {
+        float w = b.font().width(message, TextSize.BODY) + 40;
+        float h = b.font().lineHeight(TextSize.BODY) + 24;
+        b.rect(width / 2f - w / 2, height / 2f - h / 2, w, h, 0xE8101418);
+        b.frame(width / 2f - w / 2, height / 2f - h / 2, w, h, 1, TITLE);
+        b.text(width / 2f - w / 2 + 20, height / 2f - h / 2 + 12, message, TextSize.BODY, TEXT);
     }
 
     // ---------------------------------------------------------------- painéis
@@ -752,6 +858,9 @@ final class ViewerHud {
         p.row("+ / -", "velocidade");
         p.row("V", "exagero do relevo (1, 2, 4, 8 ou 16 vezes)");
         p.row("L / F / O", "nomes / focos / queimado observado");
+        p.row("U", "focos: até o dia, só um dia ou o mês inteiro");
+        p.row("J / K", "dia anterior / próximo no filtro");
+        p.row("N / M", "mês anterior / próximo (Shift: ano)");
         p.row("Tab", "mostrar ou esconder os painéis");
         p.row("Esc", "fechar");
         return p;

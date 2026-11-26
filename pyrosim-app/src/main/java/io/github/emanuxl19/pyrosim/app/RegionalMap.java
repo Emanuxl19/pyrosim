@@ -54,12 +54,20 @@ final class RegionalMap {
                 landscape.setElevation(x, y, landscape.elevation()[y * GRID.width() + x] - BELOW_METERS);
             }
         }
-        List<FireDetection> detections = month == null ? List.of()
-                : InpeFocos.read(InpeFocos.monthlyBrazil(month), InpeFocos.inside(GRID).and(InpeFocos.viirs())
-                                .and(f -> detail.cellOf(f.latitude(), f.longitude()).isEmpty())).stream()
-                        .sorted(Comparator.comparing(FireDetection::timeUtc))
-                        .toList();
+        List<FireDetection> detections = month == null ? List.of() : detectionsOutside(detail, month);
         return new RegionalMap(GRID, landscape, classes, detections);
+    }
+
+    /** O mesmo mapa com os focos de outro mês: o relevo e a cobertura não mudam. */
+    RegionalMap withMonth(GeoGrid detail, YearMonth month) throws IOException {
+        return new RegionalMap(grid, landscape, landCover, detectionsOutside(detail, month));
+    }
+
+    private static List<FireDetection> detectionsOutside(GeoGrid detail, YearMonth month) throws IOException {
+        return InpeFocos.read(InpeFocos.monthlyBrazil(month), GRID, InpeFocos.viirs()
+                        .and(f -> detail.cellOf(f.latitude(), f.longitude()).isEmpty())).stream()
+                .sorted(Comparator.comparing(FireDetection::timeUtc))
+                .toList();
     }
 
     /**

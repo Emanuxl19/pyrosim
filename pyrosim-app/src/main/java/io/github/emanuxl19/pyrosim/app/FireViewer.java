@@ -29,6 +29,10 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.function.IntPredicate;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFWErrorCallback;
@@ -71,6 +75,8 @@ public final class FireViewer {
     private static final int MAX_FRAMES_PER_STEP = 16;
     /** Distância da câmera ao ir para um lugar com nome. */
     private static final float PLACE_DISTANCE = 9_000f;
+    /** Raio da média larga do relevo aplainado: 8 células de 30 m, uma janela de uns 500 m. */
+    private static final int FLATTEN_RADIUS_CELLS = 8;
 
     /** Um mês real com a propagação calibrada. */
     private record Month(MapArea area, MonthScenario scenario, SpreadMode mode, MonthPlayback playback) {
@@ -84,7 +90,8 @@ public final class FireViewer {
     private final float meshExaggeration;
     private float exaggeration;
     private final RealScenario scenario;
-    private final Month month;
+    /** O mês na tela; troca quando outro mês termina de carregar ({@link #applyMonth}). */
+    private Month month;
     private final OrbitCamera camera;
     private final Vector3f home;
     private final float homeDistance;
@@ -104,6 +111,28 @@ public final class FireViewer {
     private boolean showPanels = true;
     private boolean showHelp;
     private ViewerHud.Selection selection;
+    /** Filtro dos focos e a troca de mês em segundo plano. */
+    private ViewFilter filter;
+    private MonthLoader loader;
+    private final ExecutorService monthExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "carga-do-mes");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private Future<MonthLoader.Loaded> pending;
+    private YearMonth pendingMonth;
+    private String loadError;
+    private long loadErrorUntil;
+    // o que o HUD precisa de novo quando o mês troca
+    private GeoGrid hudGrid;
+    private byte[] hudLandCover;
+    private MapArea hudArea;
+    private List<OsmXml.Place> hudOsmPlaces;
+    private boolean hudOsm;
+    private RegionalMap regional;
+    /** Para capturas: o mês a pedir no 2º quadro e o quadro em que a captura foi pedida. */
+    private YearMonth loadMonthTarget;
+    private long captureFrame = -1;
     private BurnedAreaComparison endOfMonth;
     private float[] simulatedClick;
     private boolean dragging;
@@ -159,6 +188,8 @@ public final class FireViewer {
         boolean memory = false;
         boolean withRegion = true;
         boolean withOsm = true;
+        String filterOption = null;
+        YearMonth loadMonth = null;
         Float exaggeration = null;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
@@ -198,6 +229,10 @@ public final class FireViewer {
                 withRegion = false;
             } else if (arg.equals("--osm=off")) {
                 withOsm = false;
+            } else if (arg.startsWith("--filter=")) {
+                filterOption = arg.substring(9);
+            } else if (arg.startsWith("--load-month=")) {
+                loadMonth = YearMonth.parse(arg.substring(13));
             } else if (arg.startsWith("--exaggeration=")) {
                 exaggeration = Float.parseFloat(arg.substring(15));
             } else {
@@ -250,7 +285,7 @@ public final class FireViewer {
             month = new Month(area, s, mode, new MonthPlayback(engine, side, s.dailyWind, factors,
                     SpreadMode.STEPS_PER_DAY, s::detectionCells));
             surface = TerrainSurface.encodeWithObserved(landscape, s.landCover,
-                    s.burned == null ? null : observedBurned(s));
+                    s.burned == null ? null : MonthLoader.observedBurned(s));
             defaultExaggeration = REAL_EXAGGERATION;
             grid = s.grid;
             landCover = s.landCover;
@@ -283,11 +318,13 @@ public final class FireViewer {
         }
         // ruas, zonas e nomes do OpenStreetMap: só para o desenho; sem o Overpass, a janela abre sem eles
         boolean osmLoaded = false;
+        byte[] osmCity = null;
         List<OsmXml.Place> osmPlaces = null;
         if (withOsm && grid != null) {
             try {
                 System.out.println("carregando ruas e zonas do OpenStreetMap...");
-                TerrainSurface.overlayOsm(surface, OsmMap.city(grid));
+                osmCity = OsmMap.city(grid);
+                TerrainSurface.overlayOsm(surface, osmCity);
                 osmLoaded = true;
             } catch (IOException e) {
                 System.out.println("sem as ruas do OpenStreetMap: " + e.getMessage());
@@ -321,6 +358,22 @@ public final class FireViewer {
                 viewer.hud = new ViewerHud(landscape, grid, landCover, viewer.meshExaggeration, hudArea,
                         month == null ? null : month.scenario(), mode, factors, month == null ? null : surface, regional,
                         osmPlaces, osmLoaded);
+                viewer.hudGrid = grid;
+                viewer.hudLandCover = landCover;
+                viewer.hudArea = hudArea;
+                viewer.hudOsmPlaces = osmPlaces;
+                viewer.hudOsm = osmLoaded;
+                viewer.regional = regional;
+                if (month != null) {
+                    viewer.filter = new ViewFilter(month.scenario().month.lengthOfMonth());
+                    viewer.loader = new MonthLoader(area, landscape, landCover, osmCity, regional, mode);
+                    viewer.loadMonthTarget = loadMonth;
+                    if (filterOption != null && filterOption.startsWith("day:")) {
+                        viewer.filter.setMode(ViewFilter.Mode.ONE_DAY, Integer.parseInt(filterOption.substring(4)) - 1);
+                    } else if ("month".equals(filterOption)) {
+                        viewer.filter.setMode(ViewFilter.Mode.WHOLE_MONTH, 0);
+                    }
+                }
                 viewer.batch = new OverlayBatch(font);
                 List<String> names = viewer.hud.placeNames();
                 for (int i = 0; i < Math.min(8, names.size()); i++) {
@@ -344,7 +397,9 @@ public final class FireViewer {
                 }
             }
             int stride = Math.max(1, side / MESH_VERTICES_PER_SIDE);
-            TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride);
+            // no desenho, o relevo da cidade, das ruas e da água sai liso: o SRTM mede o topo dos telhados e da copa
+            TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride, null,
+                    grid == null ? null : flatCells(surface), FLATTEN_RADIUS_CELLS);
             int vertexCount = mesh.vertexCount();
             try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface, font)) {
                 // a malha já está na GPU: os arrays dela (15 MB no quadro de Manaus) podem ir embora
@@ -399,17 +454,20 @@ public final class FireViewer {
         }
     }
 
+    /** Células de cidade, rua, zona, aeroporto e água, que a malha aplaina no desenho. */
+    private static IntPredicate flatCells(byte[] surface) {
+        return i -> {
+            int kind = surface[i] & 0x7F;
+            return kind == TerrainSurface.URBAN || kind == TerrainSurface.WATER || kind == TerrainSurface.ROAD
+                    || kind == TerrainSurface.MAJOR_ROAD || kind == TerrainSurface.ZONE || kind == TerrainSurface.AIRPORT;
+        };
+    }
+
     private static FireSimulation createEngine(boolean gpu, Landscape landscape, Weather weather,
                                                SpreadParameters params) {
         return gpu
                 ? new GpuFireEngine(landscape, weather, params, FireDemo.SEED)
                 : CpuFireEngine.parallel(landscape, weather, params, FireDemo.SEED);
-    }
-
-    /** Se a célula ({@code y * largura + x}) cai num pixel do AQ1km marcado como queimado no mês. */
-    private static IntPredicate observedBurned(MonthScenario s) {
-        int width = s.grid.width();
-        return i -> s.burned.classAt(s.grid.latitudeOf(i / width), s.grid.longitudeOf(i % width)) == 1;
     }
 
     /** Sem acentos, para o console do Windows. */
@@ -431,6 +489,9 @@ public final class FireViewer {
             float dt = Math.min(0.1f, (now - lastFrame) / 1e9f);
             lastFrame = now;
             moveCamera(dt);
+            if (pending != null && pending.isDone()) {
+                finishMonthLoad();
+            }
             if (simulatedClick != null && frame == 1) {
                 igniteAt(simulatedClick[0], simulatedClick[1]);
             }
@@ -439,8 +500,14 @@ public final class FireViewer {
                     advance();
                 }
             }
-            if (capture != null && frame == captureFrames) {
+            if (loadMonthTarget != null && frame == 2) {
+                requestMonth((int) java.time.temporal.ChronoUnit.MONTHS.between(month.scenario().month, loadMonthTarget));
+                loadMonthTarget = null;
+            }
+            // a captura espera a troca de mês pedida terminar
+            if (capture != null && captureFrame < 0 && frame >= captureFrames && pending == null && loadMonthTarget == null) {
                 renderer.captureNextFrame(capture);
+                captureFrame = frame;
             }
             float seconds = (now - start) / 1e9f;
             engine.snapshotInto(frameState);
@@ -455,10 +522,10 @@ public final class FireViewer {
             }
             frame++;
             framesSinceTitle++;
-            if (capture != null && frame > captureFrames) {
+            if (capture != null && captureFrame >= 0 && frame > captureFrame && !renderer.capturePending()) {
                 double mean = frame / ((System.nanoTime() - start) / 1e9);
                 System.out.printf(Locale.ROOT, "quadro %d gravado em %s (media de %.1f quadros por segundo)%n",
-                        captureFrames, capture.toAbsolutePath(), mean);
+                        captureFrame, capture.toAbsolutePath(), mean);
                 break;
             }
             if (now - lastTitle > 500_000_000L) {
@@ -474,8 +541,12 @@ public final class FireViewer {
     private ViewerHud.View view(float seconds, double fps, byte[] state) {
         boolean finished = month != null && month.playback().finished();
         int day = month != null ? month.playback().day() : 0;
+        String loading = pending != null
+                ? String.format(Locale.of("pt", "BR"), "Carregando %02d/%d: focos do INPE, tempo do ERA5 e AQ1km...",
+                pendingMonth.getMonthValue(), pendingMonth.getYear())
+                : loadError != null && System.nanoTime() < loadErrorUntil ? loadError : null;
         return new ViewerHud.View(seconds, fps, engineName, speedText(), running, finished, day, engine.stepCount(),
-                state, endOfMonth, showLabels, showFoci, showObserved, showPanels, showHelp, selection);
+                state, endOfMonth, showLabels, showFoci, showObserved, showPanels, showHelp, selection, filter, loading);
     }
 
     /** Teclas de andar e girar, seguradas: a velocidade acompanha a distância da câmera. */
@@ -631,6 +702,15 @@ public final class FireViewer {
                 case GLFW_KEY_TAB -> showPanels = !showPanels;
                 case GLFW_KEY_H -> showHelp = !showHelp;
                 case GLFW_KEY_V -> cycleExaggeration();
+                case GLFW_KEY_U -> {
+                    if (filter != null) {
+                        filter.nextMode(currentMonthDay());
+                    }
+                }
+                case GLFW_KEY_J -> stepDay(-1);
+                case GLFW_KEY_K -> stepDay(1);
+                case GLFW_KEY_N -> requestMonth((mods & GLFW_MOD_SHIFT) != 0 ? -12 : -1);
+                case GLFW_KEY_M -> requestMonth((mods & GLFW_MOD_SHIFT) != 0 ? 12 : 1);
                 case GLFW_KEY_G -> {
                     if (hud != null && selection != null) {
                         flyTo(hud.selectionWorld(selection), Math.min(camera.distance(), PLACE_DISTANCE));
@@ -698,6 +778,89 @@ public final class FireViewer {
         });
     }
 
+    /** Dia da simulação (0 = primeiro), dentro do mês. */
+    private int currentMonthDay() {
+        return month == null ? 0 : Math.min(month.playback().day(), month.scenario().month.lengthOfMonth() - 1);
+    }
+
+    /** Anda o dia do filtro; do modo "até o dia", passa para "só um dia", começando no dia da simulação. */
+    private void stepDay(int delta) {
+        if (filter == null) {
+            return;
+        }
+        if (filter.mode() == ViewFilter.Mode.UNTIL_TODAY) {
+            filter.setMode(ViewFilter.Mode.ONE_DAY, currentMonthDay());
+        }
+        if (delta < 0) {
+            filter.previousDay();
+        } else {
+            filter.nextDay();
+        }
+    }
+
+    /** Pede outro mês ({@code months} depois, ou antes), entre 2012 e o mês corrente; carrega em segundo plano. */
+    private void requestMonth(int months) {
+        if (loader == null || pending != null) {
+            return;
+        }
+        YearMonth target = ViewFilter.step(month.scenario().month, months, YearMonth.now(java.time.ZoneOffset.UTC));
+        if (target.equals(month.scenario().month)) {
+            return;
+        }
+        pendingMonth = target;
+        pending = monthExecutor.submit(() -> loader.load(target));
+    }
+
+    /** Na linha de desenho: troca para o mês carregado, ou mostra por alguns segundos por que não deu. */
+    private void finishMonthLoad() {
+        try {
+            applyMonth(pending.get());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            loadError = String.format(Locale.of("pt", "BR"), "Não deu para carregar %02d/%d: %s",
+                    pendingMonth.getMonthValue(), pendingMonth.getYear(), cause.getMessage());
+            loadErrorUntil = System.nanoTime() + 8_000_000_000L;
+            System.out.println(ascii(loadError));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            pending = null;
+        }
+    }
+
+    /** O mês novo no mesmo motor e na mesma malha: só a superfície, o tempo, os focos e os painéis mudam. */
+    private void applyMonth(MonthLoader.Loaded loaded) {
+        MonthScenario s = loaded.scenario();
+        engine.reset();
+        month = new Month(month.area(), s, month.mode(), new MonthPlayback(engine, side, s.dailyWind, loaded.factors(),
+                SpreadMode.STEPS_PER_DAY, s::detectionCells));
+        renderer.updateSurface(loaded.surface());
+        regional = loaded.regional();
+        hud = new ViewerHud(landscape, hudGrid, hudLandCover, meshExaggeration, hudArea, s, month.mode(),
+                loaded.factors(), loaded.surface(), regional, hudOsmPlaces, hudOsm);
+        hud.setExaggeration(exaggeration);
+        filter = new ViewFilter(s.month.lengthOfMonth());
+        endOfMonth = null;
+        selection = null;
+        running = true;
+        System.out.printf(Locale.ROOT, "mes trocado para %s: %d focos VIIRS no quadro%n", s.month, s.detections.size());
+    }
+
+    /** O que um botão da barra de filtros pede. */
+    private void apply(ViewerHud.Action action) {
+        switch (action) {
+            case MODE_UNTIL_TODAY -> filter.setMode(ViewFilter.Mode.UNTIL_TODAY, currentMonthDay());
+            case MODE_ONE_DAY -> filter.setMode(ViewFilter.Mode.ONE_DAY, currentMonthDay());
+            case MODE_WHOLE_MONTH -> filter.setMode(ViewFilter.Mode.WHOLE_MONTH, currentMonthDay());
+            case DAY_PREVIOUS -> stepDay(-1);
+            case DAY_NEXT -> stepDay(1);
+            case MONTH_PREVIOUS -> requestMonth(-1);
+            case MONTH_NEXT -> requestMonth(1);
+            case YEAR_PREVIOUS -> requestMonth(-12);
+            case YEAR_NEXT -> requestMonth(12);
+        }
+    }
+
     private void restart() {
         if (month != null) {
             month.playback().reset();
@@ -719,6 +882,11 @@ public final class FireViewer {
         int[] screen = renderer.screenSize();
         float sx = (float) (lastX * screen[0] / Math.max(1, windowWidth[0]));
         float sy = (float) (lastY * screen[1] / Math.max(1, windowHeight[0]));
+        ViewerHud.Action action = hud.buttonAt(sx, sy);
+        if (action != null) {
+            apply(action);
+            return;
+        }
         int marker = hud.pickMarker(sx, sy);
         if (marker >= 0) {
             selection = ViewerHud.Selection.marker(marker);
