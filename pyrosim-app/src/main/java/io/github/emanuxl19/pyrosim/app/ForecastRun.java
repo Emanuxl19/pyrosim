@@ -33,6 +33,9 @@ import javax.imageio.ImageIO;
  *   dias secos (fator de umidade até 1) e úmidos. Nenhum dado de fogo do mês entra.</li>
  *   <li><b>C, previsão pela perda de floresta:</b> a estação de Careiro prevista pelo modelo de perda da
  *   {@link RegionalCounts} (treinado em 2023 a 2025), na fração regional do mês e igual em todos os dias.</li>
+ *   <li><b>D, previsão pelo tempo da série longa:</b> os focos do AQUA em Careiro previstos dia a dia pelo fator de
+ *   umidade regional ({@link LocalCounts}, treinado em 2004 a 2025 sem o ano do mês), vezes a conversão do AQUA
+ *   para o VIIRS medida em 2023.</li>
  * </ul>
  * O kappa (ignições por foco) é escolhido para cada mapa em ago-nov/2023, para que a área simulada bata com a
  * observada. No mapa de persistência, essa escolha é dentro da amostra, porque o mapa vem dos focos de 2023. A
@@ -234,6 +237,19 @@ public final class ForecastRun {
         report.add("");
         report.add(seasons.toString());
 
+        // contagem do nível D: focos do AQUA em Careiro previstos pelo tempo (fase 14), convertidos para o VIIRS
+        LocalCounts local = LocalCounts.load();
+        double viirsPerAqua = local.viirsPerAqua();
+        StringBuilder localLine = new StringBuilder(String.format(Locale.ROOT, "nivel D, focos VIIRS (NPP e NOAA-20)"
+                + " previstos pelo fator de umidade regional na serie do AQUA 2004-2025, x %.1f VIIRS por AQUA"
+                + " (ago-out/%d):", viirsPerAqua, LocalCounts.CONVERSION_YEAR));
+        for (YearMonth m : concat(TEST, QUIET)) {
+            localLine.append(String.format(Locale.ROOT, " %s %.0f (observado %d) |", m,
+                    viirsPerAqua * Arrays.stream(local.dailyAqua(m, LocalCounts.MODEL)).sum(),
+                    Arrays.stream(scenario(m).detectionsPerDay(InpeFocos.viirsNppNoaa20())).sum()));
+        }
+        report.add(localLine.toString());
+
         report.add("");
         report.add(String.format(Locale.ROOT, "teste (%d rodadas por variante; IoU medio +- desvio, area simulada,"
                 + " AUC da frequencia de queima por pixel):", MEMBERS));
@@ -251,9 +267,11 @@ public final class ForecastRun {
                 Ensemble b = ensemble(s, map.getValue(), climatology(s, k, perDryDay, perWetDay), MEMBERS);
                 Ensemble c = ensemble(s, map.getValue(), fromCountModel(s, k, season.get(m.getYear()),
                         regional.monthShare(RegionalCounts.TRAIN, m.getMonthValue())), MEMBERS);
+                Ensemble dLevel = ensemble(s, map.getValue(), fromLocalCounts(m, k, local, viirsPerAqua), MEMBERS);
                 report.add("    A " + row(map.getKey(), a, s));
                 report.add("    B " + row(map.getKey(), b, s));
                 report.add("    C " + row(map.getKey(), c, s));
+                report.add("    D " + row(map.getKey(), dLevel, s));
                 if (map.getKey().startsWith("persistencia") && m.equals(TEST.get(0))) {
                     String slug = map.getKey().contains("gamma") ? "concentrada" : "persistencia";
                     ImageIO.write(frequencyMap(s, a.cellFrequency()), "png",
@@ -262,6 +280,8 @@ public final class ForecastRun {
                             output.resolve("previsao-B-" + m + "-" + slug + ".png").toFile());
                     ImageIO.write(frequencyMap(s, c.cellFrequency()), "png",
                             output.resolve("previsao-C-" + m + "-" + slug + ".png").toFile());
+                    ImageIO.write(frequencyMap(s, dLevel.cellFrequency()), "png",
+                            output.resolve("previsao-D-" + m + "-" + slug + ".png").toFile());
                 }
             }
         }
@@ -280,6 +300,8 @@ public final class ForecastRun {
             report.add("    C " + row("persistencia de 2023 (estacao de treino)", ensemble(s, persistence,
                     fromCountModel(s, k, season.get(m.getYear()), regional.monthShare(RegionalCounts.TRAIN,
                             m.getMonthValue())), MEMBERS), s));
+            report.add("    D " + row("persistencia de 2023", ensemble(s, persistence,
+                    fromLocalCounts(m, k, local, viirsPerAqua), MEMBERS), s));
         }
         report.add(String.format(Locale.ROOT, "tempo total: %.0f s", (System.nanoTime() - t0) / 1e9));
         report.forEach(System.out::println);
@@ -333,6 +355,22 @@ public final class ForecastRun {
         double[] expected = new double[s.days()];
         Arrays.fill(expected, kappa * season * monthShare / s.days());
         return expected;
+    }
+
+    /** Nível D: kappa vezes os focos do AQUA previstos para cada dia, convertidos para o VIIRS. */
+    private static double[] fromLocalCounts(YearMonth m, double kappa, LocalCounts local, double viirsPerAqua) {
+        double[] aqua = local.dailyAqua(m, LocalCounts.MODEL);
+        double[] expected = new double[aqua.length];
+        for (int d = 0; d < aqua.length; d++) {
+            expected[d] = kappa * viirsPerAqua * aqua[d];
+        }
+        return expected;
+    }
+
+    private static List<YearMonth> concat(List<YearMonth> a, List<YearMonth> b) {
+        List<YearMonth> all = new ArrayList<>(a);
+        all.addAll(b);
+        return all;
     }
 
     private Ensemble ensemble(MonthScenario s, IgnitionSampler sampler, double[] expected, int members) {
