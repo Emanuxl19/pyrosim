@@ -32,6 +32,16 @@ class InpeFocosTest {
     }
 
     @Test
+    void arquivoDoMesCorrenteVenceComAIdade() throws IOException {
+        Path arquivo = gravar();
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                java.time.Instant.now().minus(java.time.Duration.ofHours(7))));
+
+        assertThat(InpeFocos.isOlderThan(arquivo, java.time.Duration.ofHours(6))).isTrue();
+        assertThat(InpeFocos.isOlderThan(arquivo, java.time.Duration.ofHours(8))).isFalse();
+    }
+
+    @Test
     void leTodasAsLinhasComCoordenadaHorarioESatelite() throws IOException {
         List<FireDetection> focos = InpeFocos.read(gravar(), f -> true);
 

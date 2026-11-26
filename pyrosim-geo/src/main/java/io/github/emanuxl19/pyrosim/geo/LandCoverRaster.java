@@ -1,6 +1,8 @@
 package io.github.emanuxl19.pyrosim.geo;
 
 import java.awt.Rectangle;
+import java.awt.image.ComponentSampleModel;
+import java.awt.image.DataBufferByte;
 import java.awt.image.Raster;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -31,6 +33,9 @@ public final class LandCoverRaster implements LandCoverSource {
     private final double north;
     private final double degreesPerPixelX;
     private final double degreesPerPixelY;
+    /** Contagem por classe do {@link #dominantClass}, reaproveitada; {@code touched} lista as classes a zerar. */
+    private final int[] counts = new int[256];
+    private final int[] touched = new int[256];
 
     private LandCoverRaster(byte[] classes, int width, int height, double west, double north,
                             double degreesPerPixelX, double degreesPerPixelY) {
@@ -46,6 +51,19 @@ public final class LandCoverRaster implements LandCoverSource {
     /** Lê do arquivo só o retângulo que cobre a área pedida, com um pixel de folga em cada lado que não for borda. */
     public static LandCoverRaster read(Path tiff, double south, double north, double west, double east)
             throws IOException {
+        return read(tiff, south, north, west, east, 1);
+    }
+
+    /**
+     * O mesmo recorte, lendo só um pixel a cada {@code step} em cada direção: cada pixel do resultado vale pelo bloco
+     * de {@code step} × {@code step} que começa nele. Para o mapa regional de 300 km, um pixel a cada 20 do WorldCover
+     * (200 m) cabe em uns 2 MB em vez de uns 900 MB.
+     */
+    public static LandCoverRaster read(Path tiff, double south, double north, double west, double east, int step)
+            throws IOException {
+        if (step < 1) {
+            throw new IllegalArgumentException("o passo da leitura precisa ser pelo menos 1: " + step);
+        }
         try (ImageInputStream in = ImageIO.createImageInputStream(tiff.toFile())) {
             if (in == null) {
                 throw new IOException("não foi possível abrir " + tiff);
@@ -84,19 +102,41 @@ public final class LandCoverRaster implements LandCoverSource {
 
                 ImageReadParam param = reader.getDefaultReadParam();
                 param.setSourceRegion(new Rectangle(x0, y0, x1 - x0, y1 - y0));
+                param.setSourceSubsampling(step, step, 0, 0);
                 Raster raster = reader.read(0, param).getRaster();
-                byte[] classes = new byte[raster.getWidth() * raster.getHeight()];
-                for (int y = 0; y < raster.getHeight(); y++) {
-                    for (int x = 0; x < raster.getWidth(); x++) {
-                        classes[y * raster.getWidth() + x] = (byte) raster.getSample(x, y, 0);
-                    }
-                }
+                byte[] classes = samples(raster);
                 return new LandCoverRaster(classes, raster.getWidth(), raster.getHeight(),
-                        fileWest + x0 * scale[0], fileNorth - y0 * scale[1], scale[0], scale[1]);
+                        fileWest + x0 * scale[0], fileNorth - y0 * scale[1], scale[0] * step, scale[1] * step);
             } finally {
                 reader.dispose();
             }
         }
+    }
+
+    /**
+     * As classes do recorte, linha a linha. Quando o leitor já entrega um byte por pixel, sem margem nem deslocamento
+     * (o caso do WorldCover e do AQ1km), usa o próprio array dele em vez de copiar pixel a pixel: no quadro de
+     * Manaus, são 38 MB a menos no pico da leitura. Com um byte por pixel e o array do tamanho exato, a linha tem a
+     * largura do recorte.
+     */
+    static byte[] samples(Raster raster) {
+        int width = raster.getWidth();
+        int height = raster.getHeight();
+        if (raster.getDataBuffer() instanceof DataBufferByte bytes && bytes.getNumBanks() == 1
+                && bytes.getOffset() == 0 && raster.getNumBands() == 1
+                && raster.getSampleModelTranslateX() == 0 && raster.getSampleModelTranslateY() == 0
+                && raster.getSampleModel() instanceof ComponentSampleModel model
+                && model.getPixelStride() == 1
+                && model.getBandOffsets()[0] == 0 && bytes.getData().length == width * height) {
+            return bytes.getData();
+        }
+        byte[] classes = new byte[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                classes[y * width + x] = (byte) raster.getSample(raster.getMinX() + x, raster.getMinY() + y, 0);
+            }
+        }
+        return classes;
     }
 
     private static double[] doubles(TIFFDirectory tags, int tag, Path tiff) throws IOException {
@@ -105,6 +145,11 @@ public final class LandCoverRaster implements LandCoverSource {
             throw new IOException("o arquivo não tem a tag GeoTIFF " + tag + ": " + tiff);
         }
         return field.getAsDoubles();
+    }
+
+    /** Quantos pixels o recorte tem: os índices de {@link #pixelAt} vão de 0 a este valor menos 1. */
+    public int pixelCount() {
+        return width * height;
     }
 
     /** Índice do pixel que contém o ponto, dentro do recorte ({@code linha * largura + coluna}); −1 fora dele. */
@@ -146,10 +191,14 @@ public final class LandCoverRaster implements LandCoverSource {
                 / 10_000;
     }
 
-    /** Classe mais frequente entre os pixels cujo centro cai na caixa; na falta de pixel, a do centro da caixa. */
+    /**
+     * Classe mais frequente entre os pixels cujo centro cai na caixa; na falta de pixel, a do centro da caixa. A
+     * contagem por classe é reaproveitada entre chamadas e zerada só nas classes usadas: alocar 1 KB por célula dava
+     * 4 GB de lixo por quadro de Manaus (fase 18).
+     */
     @Override
-    public int dominantClass(double south, double north, double west, double east) {
-        int[] counts = new int[256];
+    public synchronized int dominantClass(double south, double north, double west, double east) {
+        int touchedCount = 0;
         int x0 = (int) Math.ceil((west - this.west) / degreesPerPixelX - 0.5);
         int x1 = (int) Math.floor((east - this.west) / degreesPerPixelX - 0.5);
         int y0 = (int) Math.ceil((this.north - north) / degreesPerPixelY - 0.5);
@@ -158,11 +207,16 @@ public final class LandCoverRaster implements LandCoverSource {
         for (int y = Math.max(y0, 0); y <= Math.min(y1, height - 1); y++) {
             for (int x = Math.max(x0, 0); x <= Math.min(x1, width - 1); x++) {
                 int c = classes[y * width + x] & 0xFF;
-                counts[c]++;
+                if (counts[c]++ == 0) {
+                    touched[touchedCount++] = c;
+                }
                 if (best < 0 || counts[c] > counts[best]) {
                     best = c;
                 }
             }
+        }
+        for (int i = 0; i < touchedCount; i++) {
+            counts[touched[i]] = 0;
         }
         return best >= 0 ? best : classAt((south + north) / 2, (west + east) / 2);
     }

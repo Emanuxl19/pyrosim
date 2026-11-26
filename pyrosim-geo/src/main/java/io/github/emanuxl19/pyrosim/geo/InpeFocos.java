@@ -8,8 +8,11 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -32,6 +35,8 @@ public final class InpeFocos {
             + "anual/Brasil_todos_sats/focos_br_todos-sats_%d.zip";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter MONTH = DateTimeFormatter.ofPattern("yyyyMM");
+    /** O CSV do mês corrente é baixado de novo depois disso. */
+    private static final Duration CURRENT_MONTH_MAX_AGE = Duration.ofHours(6);
 
     private InpeFocos() {
     }
@@ -63,7 +68,13 @@ public final class InpeFocos {
         Path directory = Downloads.cacheRoot().resolve("inpe");
         String name = "focos_mensal_br_" + month.format(MONTH);
         Path csv = directory.resolve(name + ".csv");
-        if (Files.exists(csv)) {
+        // o arquivo do mês corrente cresce a cada dia: vale por algumas horas
+        boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
+        if (Files.exists(csv) && !(current && isOlderThan(csv, CURRENT_MONTH_MAX_AGE))) {
+            return csv;
+        }
+        if (current) {
+            Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
             return csv;
         }
         try {
@@ -75,6 +86,10 @@ public final class InpeFocos {
             Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
             return csv;
         }
+    }
+
+    static boolean isOlderThan(Path file, Duration age) throws IOException {
+        return Files.getLastModifiedTime(file).toInstant().isBefore(Instant.now().minus(age));
     }
 
     /** Baixa (uma vez) o arquivo anual de todos os satélites (ZIP de ~70 MB, com ~500 MB de CSV dentro). */

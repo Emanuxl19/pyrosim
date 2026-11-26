@@ -61,13 +61,30 @@ public final class WorldCover {
 
     /** Cobertura de vários blocos: cada caixa vai para o bloco que contém o centro dela. */
     static LandCoverSource mosaic(Map<String, LandCoverSource> tiles) {
+        // faixa e coluna de cada bloco como inteiros: formatar o nome a cada célula dava 4 GB de lixo no quadro de
+        // Manaus (fase 18)
+        int[] bands = new int[tiles.size()];
+        int[] columns = new int[tiles.size()];
+        LandCoverSource[] sources = new LandCoverSource[tiles.size()];
+        int k = 0;
+        for (var tile : tiles.entrySet()) {
+            String name = tile.getKey();
+            bands[k] = (name.charAt(0) == 'S' ? -1 : 1) * Integer.parseInt(name.substring(1, 3)) / TILE_DEGREES;
+            columns[k] = (name.charAt(3) == 'W' ? -1 : 1) * Integer.parseInt(name.substring(4, 7)) / TILE_DEGREES;
+            sources[k++] = tile.getValue();
+        }
         return (south, north, west, east) -> {
-            String name = tileName((south + north) / 2, (west + east) / 2);
-            LandCoverSource tile = tiles.get(name);
-            if (tile == null) {
-                throw new IllegalArgumentException("a caixa cai no bloco " + name + ", que não foi lido");
+            double latitude = (south + north) / 2;
+            double longitude = (west + east) / 2;
+            int band = (int) Math.floor(latitude / TILE_DEGREES);
+            int column = (int) Math.floor(longitude / TILE_DEGREES);
+            for (int i = 0; i < sources.length; i++) {
+                if (bands[i] == band && columns[i] == column) {
+                    return sources[i].dominantClass(south, north, west, east);
+                }
             }
-            return tile.dominantClass(south, north, west, east);
+            throw new IllegalArgumentException("a caixa cai no bloco " + tileName(latitude, longitude)
+                    + ", que não foi lido");
         };
     }
 
@@ -76,6 +93,11 @@ public final class WorldCover {
      * e monta um mosaico.
      */
     public static LandCoverSource forGrid(GeoGrid grid) throws IOException {
+        return forGrid(grid, 1);
+    }
+
+    /** O mesmo, lendo um pixel a cada {@code step} (de 10 m): para grades de células bem maiores que o pixel. */
+    public static LandCoverSource forGrid(GeoGrid grid, int step) throws IOException {
         List<String> names = tileNames(grid.south(), grid.north(), grid.west(), grid.east());
         Map<String, LandCoverSource> tiles = new HashMap<>();
         for (String name : names) {
@@ -85,7 +107,7 @@ public final class WorldCover {
                     Math.max(grid.south(), tileSouth),
                     Math.min(grid.north(), tileSouth + TILE_DEGREES),
                     Math.max(grid.west(), tileWest),
-                    Math.min(grid.east(), tileWest + TILE_DEGREES)));
+                    Math.min(grid.east(), tileWest + TILE_DEGREES), step));
         }
         return names.size() == 1 ? tiles.get(names.get(0)) : mosaic(tiles);
     }

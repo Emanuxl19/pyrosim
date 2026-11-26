@@ -1,8 +1,6 @@
 package io.github.emanuxl19.pyrosim.geo;
 
 import io.github.emanuxl19.pyrosim.core.CellState;
-import java.util.Map;
-import java.util.TreeMap;
 import java.util.function.IntPredicate;
 
 /**
@@ -69,30 +67,37 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
     /** A comparação pixel a pixel só com as células que passam no filtro. */
     public static Pixels pixels(GeoGrid grid, byte[] state, LandCoverRaster observed, double pixelThreshold,
                                 IntPredicate cells) {
-        Map<Integer, int[]> pixels = new TreeMap<>(); // pixel → {células, queimadas na simulação, observado}
+        // por pixel do raster: células, queimadas na simulação e se o observado queimou (arrays, sem um Integer por
+        // célula: no quadro de 2048², eram 4 milhões de objetos por comparação)
+        int[] cellsPerPixel = new int[observed.pixelCount()];
+        int[] burnedPerPixel = new int[cellsPerPixel.length];
+        boolean[] observedPixel = new boolean[cellsPerPixel.length];
+        int used = 0;
         for (int y = 0; y < grid.height(); y++) {
             double latitude = grid.latitudeOf(y);
             for (int x = 0; x < grid.width(); x++) {
                 double longitude = grid.longitudeOf(x);
                 int pixel = observed.pixelAt(latitude, longitude);
                 if (pixel >= 0 && cells.test(y * grid.width() + x)) {
-                    int[] p = pixels.computeIfAbsent(pixel, k -> new int[3]);
-                    p[0]++;
-                    p[1] += burned(state[y * grid.width() + x]) ? 1 : 0;
-                    p[2] = observed.classAt(latitude, longitude) == 1 ? 1 : 0;
+                    if (cellsPerPixel[pixel]++ == 0) {
+                        used++;
+                    }
+                    burnedPerPixel[pixel] += burned(state[y * grid.width() + x]) ? 1 : 0;
+                    observedPixel[pixel] = observed.classAt(latitude, longitude) == 1;
                 }
             }
         }
-        int[] ids = new int[pixels.size()];
-        boolean[] simulated = new boolean[ids.length];
-        boolean[] seen = new boolean[ids.length];
+        int[] ids = new int[used];
+        boolean[] simulated = new boolean[used];
+        boolean[] seen = new boolean[used];
         int i = 0;
-        for (var entry : pixels.entrySet()) {
-            int[] p = entry.getValue();
-            ids[i] = entry.getKey();
-            simulated[i] = p[1] >= pixelThreshold * p[0];
-            seen[i] = p[2] == 1;
-            i++;
+        for (int pixel = 0; pixel < cellsPerPixel.length; pixel++) {
+            if (cellsPerPixel[pixel] > 0) {
+                ids[i] = pixel;
+                simulated[i] = burnedPerPixel[pixel] >= pixelThreshold * cellsPerPixel[pixel];
+                seen[i] = observedPixel[pixel];
+                i++;
+            }
         }
         return new Pixels(ids, simulated, seen);
     }

@@ -101,6 +101,59 @@ class LandCoverRasterTest {
     }
 
     @Test
+    void rasterDeUmBytePorPixelEhUsadoSemCopia() {
+        var img = new BufferedImage(4, 3, BufferedImage.TYPE_BYTE_GRAY);
+        img.getRaster().setSample(2, 1, 0, 80);
+        byte[] dados = ((java.awt.image.DataBufferByte) img.getRaster().getDataBuffer()).getData();
+
+        byte[] classes = LandCoverRaster.samples(img.getRaster());
+
+        assertThat(classes).isSameAs(dados);
+        assertThat(classes[1 * 4 + 2] & 0xFF).isEqualTo(80);
+    }
+
+    @Test
+    void recorteComMargemNoArrayEhCopiadoPixelAPixel() {
+        var img = new BufferedImage(6, 5, BufferedImage.TYPE_BYTE_GRAY);
+        img.getRaster().setSample(3, 2, 0, 30);
+        // recorte de 3 x 2 a partir de (2, 1): o array do leitor tem a linha inteira de 6 pixels
+        var recorte = img.getRaster().createChild(2, 1, 3, 2, 0, 0, null);
+
+        byte[] classes = LandCoverRaster.samples(recorte);
+
+        assertThat(classes).hasSize(6);
+        assertThat(classes[1 * 3 + 1] & 0xFF).isEqualTo(30);
+        assertThat(classes[0]).isZero();
+    }
+
+    @Test
+    void leituraComUmPixelACadaNMantemAGeorreferencia() throws IOException {
+        // o arquivo inteiro, um pixel a cada 4: 60 x 60, cada um com o lado de 4 pixels do original
+        var raster = LandCoverRaster.read(tiff, NORTE - LADO * PIXEL, NORTE, OESTE, OESTE + LADO * PIXEL, 4);
+
+        assertThat(raster.classAt(latDoPixel(50), lonDoPixel(30))).isEqualTo(10);
+        assertThat(raster.classAt(latDoPixel(50), lonDoPixel(200))).isEqualTo(30);
+        // a faixa de água das linhas 100 a 109 cai nas amostras das linhas 100, 104 e 108
+        assertThat(raster.classAt(latDoPixel(105), lonDoPixel(30))).isEqualTo(80);
+        assertThat(raster.pixelHectares(-3.0)).isCloseTo(16 * LandCoverRaster.read(tiff, latDoPixel(20),
+                latDoPixel(10), lonDoPixel(10), lonDoPixel(20)).pixelHectares(-3.0), org.assertj.core.api.Assertions.within(1e-9));
+    }
+
+    @Test
+    void contagemDeUmaCelulaNaoVazaParaAProxima() throws IOException {
+        var raster = LandCoverRaster.read(tiff, latDoPixel(200), latDoPixel(10), lonDoPixel(10), lonDoPixel(230));
+        double sul = latDoPixel(54) - PIXEL / 2;
+        double norte = latDoPixel(46) + PIXEL / 2;
+
+        // primeiro uma caixa só de floresta, com 81 pixels
+        assertThat(raster.dominantClass(sul, norte, lonDoPixel(20) - PIXEL / 2, lonDoPixel(28) + PIXEL / 2))
+                .isEqualTo(10);
+        // depois 3 colunas de floresta e 6 de pasto: ganha o pasto, sem a contagem da caixa anterior
+        assertThat(raster.dominantClass(sul, norte, lonDoPixel(117) - PIXEL / 2, lonDoPixel(125) + PIXEL / 2))
+                .isEqualTo(30);
+    }
+
+    @Test
     void areaForaDoArquivoEhRecusada() {
         assertThatThrownBy(() -> LandCoverRaster.read(tiff, -3.5, -3.4, -59.0, -58.9))
                 .isInstanceOf(IllegalArgumentException.class)
