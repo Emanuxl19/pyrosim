@@ -38,6 +38,7 @@ public final class RegionRun {
         Path output = Path.of(args.length > 0 ? args[0] : "results/regiao");
         Files.createDirectories(output);
         long t0 = System.nanoTime();
+        MemoryProbe.Sample start = MemoryProbe.sample("inicio", false);
         List<String> report = new ArrayList<>();
         report.add("propagacao calibrada (EMC 12%, " + SpreadMode.STEPS_PER_DAY + " passos/dia) no quadro de Careiro ("
                 + describe(MapArea.CAREIRO.grid) + ") e no de Manaus (" + describe(MapArea.MANAUS.grid) + ")");
@@ -87,6 +88,7 @@ public final class RegionRun {
                 }
             }
             System.out.printf(Locale.ROOT, "%s pronto (%.0f s)%n", month, (System.nanoTime() - t0) / 1e9);
+            System.out.println(MemoryProbe.describe(MemoryProbe.sample(month.toString(), false), start));
             // salva a cada mês: se a rodada for interrompida, os meses prontos ficam no arquivo
             Files.write(output.resolve("regiao.txt"), report, StandardCharsets.UTF_8);
         }

@@ -43,13 +43,29 @@ final class MapPlaces {
             new Place("Rio Solimões", -3.220, -60.050, Kind.RIVER),
             new Place("Rio Amazonas", -3.130, -59.720, Kind.RIVER));
 
+    /** Cidades do mapa regional de 300 km, fora do quadro simulado. */
+    static final List<Place> REGIONAL = List.of(
+            new Place("Manacapuru", -3.300, -60.621, Kind.CITY),
+            new Place("Novo Airão", -2.621, -60.944, Kind.CITY),
+            new Place("Presidente Figueiredo", -2.041, -60.024, Kind.CITY),
+            new Place("Rio Preto da Eva", -2.699, -59.700, Kind.CITY),
+            new Place("Autazes", -3.580, -59.131, Kind.CITY),
+            new Place("Careiro", -3.768, -60.369, Kind.CITY),
+            new Place("Manaquiri", -3.442, -60.459, Kind.CITY),
+            new Place("Nova Olinda do Norte", -3.888, -59.094, Kind.CITY));
+
     private MapPlaces() {
     }
 
     /** Os lugares que caem na grade, cada um na célula certa. */
     static List<Placed> inside(GeoGrid grid, byte[] landCover) {
+        return inside(ALL, grid, landCover);
+    }
+
+    /** Os lugares da lista que caem na grade, cada um na célula certa. */
+    static List<Placed> inside(List<Place> places, GeoGrid grid, byte[] landCover) {
         List<Placed> placed = new ArrayList<>();
-        for (Place p : ALL) {
+        for (Place p : places) {
             if (grid.cellOf(p.latitude(), p.longitude()).isPresent()) {
                 placed.add(place(p, grid, landCover));
             }

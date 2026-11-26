@@ -10,7 +10,9 @@ import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.vulkan.FontAtlas;
 import io.github.emanuxl19.pyrosim.vulkan.OrbitCamera;
 import io.github.emanuxl19.pyrosim.vulkan.OverlayBatch;
+import io.github.emanuxl19.pyrosim.vulkan.ScreenProjector;
 import io.github.emanuxl19.pyrosim.vulkan.TextSize;
+import io.github.emanuxl19.pyrosim.vulkan.TerrainSurface;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,6 +43,7 @@ final class ViewerHud {
     private static final float RIGHT_WIDTH = 340;
     private static final Locale PT_BR = Locale.of("pt", "BR");
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM");
     private static final FuelTable FUELS = FuelTable.worldCover();
 
     /** O que está selecionado: um foco (índice do marcador) ou uma célula; {@code marker} −1 para célula. */
@@ -74,7 +77,8 @@ final class ViewerHud {
     private final float[] factors;
     private final MonthInsights insights;
     private final double observedHectares;
-    private final boolean[] observedCells;
+    /** Superfície do terreno ({@link TerrainSurface}): o bit alto diz se o AQ1km marcou a célula; nulo fora do mês. */
+    private final byte[] surface;
     private final List<MapPlaces.Placed> places;
     private final Vector3f[] placeWorld;
     private final Vector3f[] markerWorld;
@@ -82,15 +86,30 @@ final class ViewerHud {
     private final FireDetection[] markerDetection;
     private final float[] markerX;
     private final float[] markerY;
+    private final int lastMarkerDay;
+    /** Se o marcador é de um foco do mapa regional, fora do quadro simulado. */
+    private final boolean[] markerRegional;
     private final Vector3f[] boxOutline;
+    private final RegionalMap regional;
+    private final List<MapPlaces.Placed> regionalPlaces;
+    private final Vector3f[] regionalPlaceWorld;
+    /** Projetor do quadro atual e um par reaproveitado para os marcadores (milhares por quadro). */
+    private ScreenProjector projector;
+    private final float[] markerScratch = new float[2];
 
     /**
      * @param grid      grade georreferenciada; {@code null} no terreno de demonstração (sem nomes nem focos)
      * @param landCover classes do WorldCover por célula; {@code null} se não houver
      * @param month     mês real; {@code null} fora do modo de mês (sem focos nem painéis do mês)
+     * @param regional  mapa de 300 km em volta, com as cidades e os focos de fora do quadro; {@code null} se não houver
      */
     ViewerHud(Landscape landscape, GeoGrid grid, byte[] landCover, float exaggeration, MapArea area,
-              MonthScenario month, SpreadMode mode, float[] factors, boolean[] observedCells) {
+              MonthScenario month, SpreadMode mode, float[] factors, byte[] surface, RegionalMap regional) {
+        this.regional = regional;
+        this.regionalPlaces = regional == null ? List.of()
+                : MapPlaces.inside(MapPlaces.REGIONAL, regional.grid, regional.landCover);
+        this.regionalPlaceWorld = regionalPlaces.stream()
+                .map(p -> worldOfRegionalCell(p.cellX(), p.cellY(), 60)).toArray(Vector3f[]::new);
         this.landscape = landscape;
         this.grid = grid;
         this.landCover = landCover;
@@ -99,10 +118,10 @@ final class ViewerHud {
         this.month = month;
         this.mode = mode;
         this.factors = factors;
-        this.observedCells = observedCells;
+        this.surface = surface;
         this.insights = month == null ? null
                 : MonthInsights.of(month, area == MapArea.MANAUS ? MapArea.CAREIRO.grid : null);
-        this.observedHectares = month == null ? 0 : BurnedAreaComparison.compare(month.grid,
+        this.observedHectares = month == null || month.burned == null ? Double.NaN : BurnedAreaComparison.compare(month.grid,
                 new byte[month.grid.width() * month.grid.height()], month.burned, CalibrationRun.PIXEL_THRESHOLD)
                 .observedHectares();
         this.places = grid == null || landCover == null ? List.of() : MapPlaces.inside(grid, landCover);
@@ -112,19 +131,37 @@ final class ViewerHud {
         List<Vector3f> worlds = new ArrayList<>();
         List<Integer> days = new ArrayList<>();
         List<FireDetection> kept = new ArrayList<>();
+        List<Boolean> regionalFlags = new ArrayList<>();
         for (FireDetection f : detections) {
             var cell = grid.cellOf(f.latitude(), f.longitude());
             if (cell.isPresent() && f.timeUtc().getMonth() == month.month.getMonth()) {
                 worlds.add(worldOfCell(cell.get().x(), cell.get().y(), 25));
                 days.add(f.timeUtc().getDayOfMonth() - 1);
                 kept.add(f);
+                regionalFlags.add(false);
+            }
+        }
+        if (regional != null && month != null) {
+            for (FireDetection f : regional.detections) {
+                var cell = regional.grid.cellOf(f.latitude(), f.longitude());
+                if (cell.isPresent() && f.timeUtc().getMonth() == month.month.getMonth()) {
+                    worlds.add(worldOfRegionalCell(cell.get().x(), cell.get().y(), 40));
+                    days.add(f.timeUtc().getDayOfMonth() - 1);
+                    kept.add(f);
+                    regionalFlags.add(true);
+                }
             }
         }
         this.markerWorld = worlds.toArray(Vector3f[]::new);
         this.markerDay = days.stream().mapToInt(Integer::intValue).toArray();
         this.markerDetection = kept.toArray(FireDetection[]::new);
+        this.markerRegional = new boolean[markerWorld.length];
+        for (int i = 0; i < markerRegional.length; i++) {
+            markerRegional[i] = regionalFlags.get(i);
+        }
         this.markerX = new float[markerWorld.length];
         this.markerY = new float[markerWorld.length];
+        this.lastMarkerDay = Arrays.stream(markerDay).max().orElse(0);
         Arrays.fill(markerX, Float.NaN);
         this.boxOutline = area == MapArea.MANAUS && grid != null ? outline(MapArea.CAREIRO.grid) : new Vector3f[0];
     }
@@ -135,6 +172,22 @@ final class ViewerHud {
         float elevation = landscape.elevation()[y * landscape.width() + x];
         return new Vector3f((x - (landscape.width() - 1) / 2f) * cell, elevation + above,
                 -(y - (landscape.height() - 1) / 2f) * cell);
+    }
+
+    /**
+     * Posição na tela do ponto (sem exagero) com o exagero atual, escrita em {@code out}; {@code null} se estiver atrás
+     * da câmera. Usa a matriz do quadro, calculada uma vez em {@link #draw}.
+     */
+    private float[] project(Vector3f raw, float[] out) {
+        return projector.project(raw.x, raw.y * exaggeration, raw.z, out) ? out : null;
+    }
+
+    /** O mesmo para uma célula do mapa regional (mesmo centro, células de 600 m). */
+    private Vector3f worldOfRegionalCell(int x, int y, float above) {
+        Landscape r = regional.landscape;
+        float cell = r.cellSizeMeters();
+        return new Vector3f((x - (r.width() - 1) / 2f) * cell, r.elevation()[y * r.width() + x] + above,
+                -(y - (r.height() - 1) / 2f) * cell);
     }
 
     /** O ponto com a altura exagerada como o terreno está agora. */
@@ -149,12 +202,16 @@ final class ViewerHud {
 
     /** Altura do chão (já exagerada) no ponto do mundo, para a câmera girar em volta do terreno. */
     float groundHeight(float worldX, float worldZ) {
-        float cell = landscape.cellSizeMeters();
-        int x = Math.round(worldX / cell + (landscape.width() - 1) / 2f);
-        int y = Math.round(-worldZ / cell + (landscape.height() - 1) / 2f);
-        x = Math.max(0, Math.min(landscape.width() - 1, x));
-        y = Math.max(0, Math.min(landscape.height() - 1, y));
-        return landscape.elevation()[y * landscape.width() + x] * exaggeration;
+        float half = landscape.width() * landscape.cellSizeMeters() / 2;
+        // fora do quadro simulado, o chão é o do mapa regional
+        Landscape ground = regional != null && (Math.abs(worldX) > half || Math.abs(worldZ) > half)
+                ? regional.landscape : landscape;
+        float cell = ground.cellSizeMeters();
+        int x = Math.round(worldX / cell + (ground.width() - 1) / 2f);
+        int y = Math.round(-worldZ / cell + (ground.height() - 1) / 2f);
+        x = Math.max(0, Math.min(ground.width() - 1, x));
+        y = Math.max(0, Math.min(ground.height() - 1, y));
+        return ground.elevation()[y * ground.width() + x] * exaggeration;
     }
 
     /** Lugares com nome, na ordem das teclas de 1 a 9. */
@@ -176,7 +233,7 @@ final class ViewerHud {
         int best = -1;
         for (int i = 0; i < markerDetection.length; i++) {
             Float frp = markerDetection[i].frp();
-            if (frp != null && (best < 0 || frp > markerDetection[best].frp())) {
+            if (!markerRegional[i] && frp != null && (best < 0 || frp > markerDetection[best].frp())) {
                 best = i;
             }
         }
@@ -203,6 +260,7 @@ final class ViewerHud {
 
     void draw(OverlayBatch b, OrbitCamera camera, int width, int height, View v) {
         b.clear();
+        projector = camera.projector(width, height);
         if (boxOutline.length > 0) {
             drawOutline(b, camera, width, height);
         }
@@ -272,15 +330,15 @@ final class ViewerHud {
     }
 
     private void drawOutline(OverlayBatch b, OrbitCamera camera, int width, int height) {
-        float[] previous = camera.toScreen(lift(boxOutline[0]), width, height);
+        float[] previous = project(boxOutline[0], new float[2]);
         for (int i = 1; i < boxOutline.length; i++) {
-            float[] next = camera.toScreen(lift(boxOutline[i]), width, height);
+            float[] next = project(boxOutline[i], new float[2]);
             if (previous != null && next != null) {
                 b.line(previous[0], previous[1], next[0], next[1], 1.5f, 0xB0FFFFFF);
             }
             previous = next;
         }
-        float[] corner = camera.toScreen(lift(boxOutline[3 * 24]), width, height);
+        float[] corner = project(boxOutline[3 * 24], new float[2]);
         if (onScreen(corner, width, height)) {
             b.textWithShadow(corner[0] + 4, corner[1] - 20, "Quadro de Careiro (fases 4 a 15)", TextSize.SMALL,
                     0xE0FFFFFF);
@@ -288,7 +346,8 @@ final class ViewerHud {
     }
 
     private void drawMarkers(OverlayBatch b, OrbitCamera camera, int width, int height, View v) {
-        int today = v.day();
+        // no fim, os focos mais recentes brilham: no mês corrente, são os de agora
+        int today = v.finished() ? lastMarkerDay : v.day();
         float pulse = 1 + 0.18f * (float) Math.sin(v.time() * 6);
         // dias anteriores primeiro, pequenos; os de hoje por cima, com brilho
         for (int pass = 0; pass < 2; pass++) {
@@ -300,7 +359,7 @@ final class ViewerHud {
                 if (markerDay[i] > today || (pass == 0) == isToday) {
                     continue;
                 }
-                float[] p = camera.toScreen(lift(markerWorld[i]), width, height);
+                float[] p = project(markerWorld[i], markerScratch);
                 if (!onScreen(p, width, height)) {
                     continue;
                 }
@@ -308,7 +367,7 @@ final class ViewerHud {
                 markerY[i] = p[1];
                 if (isToday) {
                     float frp = markerDetection[i].frp() == null ? 5 : markerDetection[i].frp();
-                    float radius = (4 + Math.min(4, (float) Math.log1p(frp))) * pulse;
+                    float radius = (4 + Math.min(4, (float) Math.log1p(frp))) * pulse * (markerRegional[i] ? 0.75f : 1f);
                     b.circle(p[0], p[1], radius * 2.2f, 0x50FF6D00);
                     b.circle(p[0], p[1], radius, FOCUS_TODAY);
                     b.circle(p[0], p[1], radius * 0.45f, 0xFFFFE0B2);
@@ -326,8 +385,16 @@ final class ViewerHud {
     }
 
     private void drawLabels(OverlayBatch b, OrbitCamera camera, int width, int height) {
+        for (int i = 0; i < regionalPlaces.size(); i++) {
+            float[] p = project(regionalPlaceWorld[i], new float[2]);
+            if (onScreen(p, width, height)) {
+                b.circle(p[0], p[1], 4, 0xFF101418);
+                b.circle(p[0], p[1], 2.8f, 0xFFE0E0E0);
+                b.textWithShadow(p[0] + 7, p[1] - 10, regionalPlaces.get(i).place().name(), TextSize.BODY, 0xFFE0E0E0);
+            }
+        }
         for (int i = 0; i < places.size(); i++) {
-            float[] p = camera.toScreen(lift(placeWorld[i]), width, height);
+            float[] p = project(placeWorld[i], new float[2]);
             if (!onScreen(p, width, height)) {
                 continue;
             }
@@ -414,7 +481,9 @@ final class ViewerHud {
     private Panel header(View v) {
         Panel p = new Panel("PyroSim", area != null ? area.label : "terreno de demonstração");
         if (month != null) {
-            String date = v.finished() ? "fim do mês"
+            String end = month.partial() ? "até " + month.lastDay().format(DATE) + " (último dia do ERA5)"
+                    : "fim do mês";
+            String date = v.finished() ? end
                     : month.month.atDay(Math.min(v.day(), month.days() - 1) + 1).format(DATE) + "  (dia "
                             + (Math.min(v.day(), month.days() - 1) + 1) + " de " + month.days() + ")";
             p.row("Data", date);
@@ -422,7 +491,8 @@ final class ViewerHud {
         }
         p.row("Simulação", v.engine() + String.format(PT_BR, " · %.0f quadros/s", v.fps()));
         p.row("Relevo", String.format(PT_BR, "exagerado %.0f× (tecla V)", exaggeration));
-        String state = v.finished() ? "fim do mês" : v.running() ? "rodando, " + v.speed() : "pausado";
+        String end = month != null && month.partial() ? "fim do período com tempo" : "fim do mês";
+        String state = v.finished() ? end : v.running() ? "rodando, " + v.speed() : "pausado";
         p.row("Situação", state + " · passo " + MonthInsights.number(v.step()));
         return p;
     }
@@ -443,14 +513,16 @@ final class ViewerHud {
         int[] perDay = insights.perDay();
         int[] cumulative = insights.cumulative();
         boolean finished = v.finished();
-        p.row("Focos hoje", finished ? "fim do mês" : MonthInsights.number(perDay[day]));
+        p.row("Focos hoje", finished ? (month.partial() ? "fim do período" : "fim do mês")
+                : MonthInsights.number(perDay[day]));
         p.row("Focos até hoje", MonthInsights.number(finished ? insights.total() : cumulative[day]) + " de "
                 + MonthInsights.number(insights.total()));
         StepMetrics m = StepMetrics.of(v.step(), v.state());
         double cellHa = landscape.cellSizeMeters() * (double) landscape.cellSizeMeters() / 10_000;
         p.row("Queimando agora", String.format(PT_BR, "%,.0f ha", m.burning() * cellHa), FIRE);
         p.row("Queimado na simulação", String.format(PT_BR, "%,.0f ha", m.burnedAreaHectares(landscape.cellSizeMeters())));
-        p.row("Queimado observado no mês", String.format(PT_BR, "%,.0f ha (AQ1km)", observedHectares), OBSERVED);
+        p.row("Queimado observado no mês", Double.isNaN(observedHectares) ? "AQ1km ainda não publicado"
+                : String.format(PT_BR, "%,.0f ha (AQ1km)", observedHectares), OBSERVED);
         if (v.end() != null) {
             BurnedAreaComparison c = v.end();
             p.row("Comparação final", String.format(PT_BR, "IoU %.3f · prec. %.2f · cob. %.2f", c.iou(),
@@ -476,7 +548,21 @@ final class ViewerHud {
 
     private Panel highlights(FontAtlas font) {
         Panel p = new Panel("Destaques do mês", MonthInsights.number(insights.total()) + " focos VIIRS no quadro");
-        for (String line : insights.highlights()) {
+        if (month.partial()) {
+            p.line(String.format(PT_BR, "Mês em curso: tempo do ERA5 até %s, focos do INPE até %s",
+                    month.lastDay().format(DAY), insights.day(lastMarkerDay)), TITLE, TextSize.SMALL);
+        }
+        List<String> lines = new ArrayList<>(insights.highlights());
+        if (regional != null) {
+            int outside = 0;
+            for (boolean r : markerRegional) {
+                outside += r ? 1 : 0;
+            }
+            int total = insights.total() + outside;
+            lines.add(String.format(PT_BR, "No mapa regional (300 km): %s focos; %d%% no quadro simulado",
+                    MonthInsights.number(total), total == 0 ? 0 : Math.round(100.0 * insights.total() / total)));
+        }
+        for (String line : lines) {
             List<String> wrapped = wrap(font, "·  " + line, RIGHT_WIDTH - 2 * PAD, TextSize.SMALL);
             for (int i = 0; i < wrapped.size(); i++) {
                 p.line((i > 0 ? "    " : "") + wrapped.get(i), TEXT, TextSize.SMALL);
@@ -490,6 +576,25 @@ final class ViewerHud {
         int x;
         int y;
         Panel p;
+        if (s.isMarker() && markerRegional[s.marker()]) {
+            // foco do mapa regional: só os dados do INPE e a cobertura da célula de 600 m
+            FireDetection f = markerDetection[s.marker()];
+            var cell = regional.grid.cellOf(f.latitude(), f.longitude()).orElseThrow();
+            p = new Panel("Foco de calor", f.satellite() + " · fora do quadro simulado");
+            p.row("Hora (Manaus)", MonthInsights.localTime(f.timeUtc()));
+            p.row("Município", f.municipality().isBlank() ? "sem dado" : MonthInsights.titleCase(f.municipality()));
+            p.row("Potência (FRP)", f.frp() == null ? "sem dado" : String.format(PT_BR, "%.1f MW", f.frp()), FIRE);
+            p.row("Dias sem chuva", f.daysWithoutRain() == null ? "sem dado"
+                    : String.format(PT_BR, "%.0f", f.daysWithoutRain()));
+            p.row("Risco de fogo (INPE)", f.fireRisk() == null ? "sem dado"
+                    : String.format(PT_BR, "%.0f%%", f.fireRisk() * 100));
+            p.row("Posição", position(f.latitude(), f.longitude()));
+            p.row("Cobertura (600 m)", FUELS.of(regional.landCover[cell.y() * regional.grid.width() + cell.x()])
+                    .name());
+            p.row("Distância de Manaus", String.format(PT_BR, "%.1f km", MapPlaces.distanceKm(f.latitude(),
+                    f.longitude(), MapPlaces.MANAUS.latitude(), MapPlaces.MANAUS.longitude())));
+            return p;
+        }
         if (s.isMarker()) {
             FireDetection f = markerDetection[s.marker()];
             var cell = grid.cellOf(f.latitude(), f.longitude()).orElseThrow();
@@ -517,9 +622,11 @@ final class ViewerHud {
             p.row("Cobertura", FUELS.of(landCover[index]).name());
         }
         p.row("Na simulação, agora", stateName(v.state()[index]));
-        if (observedCells != null) {
-            p.row("AQ1km no mês", observedCells[index] ? "queimou" : "não queimou",
-                    observedCells[index] ? OBSERVED : TEXT);
+        if (surface != null && month.partial()) {
+            p.row("AQ1km no mês", "ainda não publicado");
+        } else if (surface != null) {
+            boolean observed = (surface[index] & TerrainSurface.OBSERVED) != 0;
+            p.row("AQ1km no mês", observed ? "queimou" : "não queimou", observed ? OBSERVED : TEXT);
         }
         if (grid != null) {
             p.row("Distância de Manaus", String.format(PT_BR, "%.1f km", MapPlaces.distanceKm(grid.latitudeOf(y),
@@ -538,7 +645,9 @@ final class ViewerHud {
         if (month != null) {
             items.add(new Object[] {FOCUS_TODAY, "Foco VIIRS de hoje", 6f});
             items.add(new Object[] {FOCUS_PAST, "Foco de outro dia", 3f});
-            items.add(new Object[] {v.observed() ? OBSERVED : 0x7000D9F2, "Queimado observado (O)", 0f});
+            if (!month.partial()) {
+                items.add(new Object[] {v.observed() ? OBSERVED : 0x7000D9F2, "Queimado observado (O)", 0f});
+            }
         }
         FontAtlas font = b.font();
         float rowHeight = font.lineHeight(TextSize.SMALL) + 2;
@@ -572,7 +681,8 @@ final class ViewerHud {
         p.row("Q / E", "girar para os lados");
         p.row("Page Up / Page Down", "inclinar");
         p.row("Roda do mouse", "aproximar e afastar");
-        p.row("1 a 9", "ir para um lugar com nome");
+        p.row("1 a 8", "ir para um lugar com nome");
+        p.row("9", "ver o mapa regional de 300 km");
         p.row("G", "ir para o foco ou ponto selecionado");
         p.row("0 ou Home", "ver o mapa inteiro");
         p.row("Clique", "dados do foco ou do ponto");

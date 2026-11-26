@@ -118,7 +118,8 @@ final class MonthInsights {
         int driestDay = 0;
         double rainTotal = 0;
         int rainyDays = 0;
-        for (int d = 0; d < days; d++) {
+        // no mês corrente, o tempo vai só até o último dia do ERA5; os focos, até hoje
+        for (int d = 0; d < Math.min(days, minHumidity.length); d++) {
             if (minHumidity[d] < minHumidity[driestDay]) {
                 driestDay = d;
             }
@@ -150,6 +151,16 @@ final class MonthInsights {
 
     int total() {
         return cumulative.length == 0 ? 0 : cumulative[cumulative.length - 1];
+    }
+
+    /** Último dia (0 = primeiro) com algum foco; −1 se o mês não teve foco. */
+    int lastDetectionDay() {
+        for (int d = perDay.length - 1; d >= 0; d--) {
+            if (perDay[d] > 0) {
+                return d;
+            }
+        }
+        return -1;
     }
 
     int peakDay() {

@@ -30,7 +30,9 @@ tasks.register<JavaExec>("viewer") {
     mainClass = "io.github.emanuxl19.pyrosim.app.FireViewer"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     // o LWJGL ainda usa sun.misc.Unsafe; no Java 25 isso gera um aviso a cada execução
-    jvmArgs(tornadoJvmArgs + "--sun-misc-unsafe-memory-access=allow")
+    // heap de até 768 MB, devolvido ao sistema depois do GC da carga (fase 18: memória medida com --memory)
+    jvmArgs(tornadoJvmArgs + "--sun-misc-unsafe-memory-access=allow" + "-Xmx768m" + "-XX:MaxHeapFreeRatio=30" +
+            "-XX:MinHeapFreeRatio=10")
 }
 
 // ./gradlew :pyrosim-app:scenario --args="--mode=forecast --engine=gpu" — cenário real de Careiro, outubro de 2023
@@ -126,7 +128,8 @@ tasks.register<JavaExec>("region") {
     classpath = sourceSets["main"].runtimeClasspath
     mainClass = "io.github.emanuxl19.pyrosim.app.RegionRun"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
-    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+    // pico vivo de uns 450 MB depois da fase 18; o heap volta ao sistema depois de cada GC grande
+    jvmArgs(tornadoJvmArgs + "-Xmx1g" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
 tasks.register<JavaExec>("localcount") {

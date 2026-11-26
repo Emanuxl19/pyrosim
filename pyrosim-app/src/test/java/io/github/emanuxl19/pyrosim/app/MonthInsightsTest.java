@@ -111,6 +111,25 @@ class MonthInsightsTest {
     }
 
     @Test
+    void mesCorrenteComTempoMaisCurtoQueOMes() {
+        // novembro com tempo até o dia 25 e focos até o 26
+        Weather[] vento = new Weather[25];
+        java.util.Arrays.fill(vento, Weather.calm());
+        double[] umidade = new double[25];
+        java.util.Arrays.fill(umidade, 60);
+        umidade[24] = 35;
+
+        var m = MonthInsights.of(YearMonth.of(2026, 11), List.of(new FireDetection(-3.39, -59.85,
+                LocalDateTime.of(2026, 11, 26, 17, 0), "NOAA-20", "CAREIRO DA VARZEA", 5f)), vento, new double[25],
+                umidade, new double[25], null);
+
+        assertThat(m.perDay()).hasSize(30);
+        assertThat(m.perDay()[25]).isEqualTo(1);
+        assertThat(m.lastDetectionDay()).isEqualTo(25);
+        assertThat(m.driestDay()).isEqualTo(24);
+    }
+
+    @Test
     void horaDeManausEhUtcMenos4() {
         assertThat(MonthInsights.localTime(LocalDateTime.of(2026, 9, 7, 17, 42))).isEqualTo("07/09 13:42");
         assertThat(MonthInsights.localTime(LocalDateTime.of(2026, 9, 8, 2, 5))).isEqualTo("07/09 22:05");

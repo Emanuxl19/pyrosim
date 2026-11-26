@@ -26,6 +26,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntPredicate;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFWErrorCallback;
 
@@ -33,8 +34,8 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * Janela com o terreno em 3D e o incêndio em tempo real (Vulkan), com nomes, focos de calor e painéis por cima.
  * <p>
  * Controles: W A S D ou setas andam pelo mapa; arrastar gira a câmera e o botão direito arrasta o mapa; Q e E giram,
- * Page Up e Page Down inclinam, a roda aproxima; 1 a 9 vão para os lugares com nome e 0 (ou Home) mostra o mapa
- * inteiro; um clique mostra os dados do foco ou do ponto, e Ctrl + clique acende o fogo; Espaço pausa, R recomeça,
+ * Page Up e Page Down inclinam, a roda aproxima; 1 a 8 vão para os lugares com nome, 9 mostra o mapa regional e 0
+ * (ou Home) volta ao quadro simulado; um clique mostra os dados do foco ou do ponto, e Ctrl + clique acende o fogo; Espaço pausa, R recomeça,
  * + e − mudam a velocidade; L, F e O ligam e desligam os nomes, os focos e a área queimada observada; V muda o
  * exagero do relevo (1, 2, 4, 8 ou 16 vezes); G vai para a seleção; Tab esconde os painéis, H mostra a ajuda e Esc fecha.
  * <p>
@@ -85,6 +86,8 @@ public final class FireViewer {
     private final Vector3f home;
     private final float homeDistance;
     private final long window;
+    /** O estado do quadro, reaproveitado: sem ele, cada quadro alocava 4 MB no quadro de 2048². */
+    private final byte[] frameState;
     private TerrainRenderer renderer;
     private ViewerHud hud;
     private OverlayBatch batch;
@@ -108,6 +111,8 @@ public final class FireViewer {
     private double lastY;
     private Vector3f flyTarget;
     private float flyDistance;
+    /** Lado do mapa regional em metros; 0 sem ele. */
+    private float regionalSize;
 
     private FireViewer(long window, Landscape landscape, FireSimulation engine, String engineName, int side,
                        RealScenario scenario, Month month, float verticalExaggeration) {
@@ -120,6 +125,7 @@ public final class FireViewer {
         this.month = month;
         this.meshExaggeration = verticalExaggeration;
         this.exaggeration = verticalExaggeration;
+        this.frameState = new byte[landscape.cellCount()];
         float mapSize = side * landscape.cellSizeMeters();
         double meanElevation = 0;
         for (float e : landscape.elevation()) {
@@ -147,6 +153,8 @@ public final class FireViewer {
         boolean withHud = true;
         int startPlace = 0;
         boolean selectStrongest = false;
+        boolean memory = false;
+        boolean withRegion = true;
         Float exaggeration = null;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
@@ -180,6 +188,10 @@ public final class FireViewer {
                 startPlace = Integer.parseInt(arg.substring(8));
             } else if (arg.equals("--select=strongest")) {
                 selectStrongest = true;
+            } else if (arg.equals("--memory")) {
+                memory = true;
+            } else if (arg.equals("--region=off")) {
+                withRegion = false;
             } else if (arg.startsWith("--exaggeration=")) {
                 exaggeration = Float.parseFloat(arg.substring(15));
             } else {
@@ -218,8 +230,8 @@ public final class FireViewer {
         GeoGrid grid = null;
         byte[] landCover = null;
         MapArea hudArea = null;
+        RegionalMap regional = null;
         float[] factors = null;
-        boolean[] observedCells = null;
         if (monthToShow != null) {
             System.out.println("carregando " + area + " em " + monthToShow + " (relevo, cobertura, focos, tempo e area "
                     + "queimada reais)...");
@@ -231,14 +243,20 @@ public final class FireViewer {
             engine = createEngine(gpu, landscape, s.dailyWind[0], params);
             month = new Month(area, s, mode, new MonthPlayback(engine, side, s.dailyWind, factors,
                     SpreadMode.STEPS_PER_DAY, s::detectionCells));
-            observedCells = observedBurned(s);
-            surface = TerrainSurface.encode(landscape, s.landCover, observedCells);
+            surface = TerrainSurface.encodeWithObserved(landscape, s.landCover,
+                    s.burned == null ? null : observedBurned(s));
             defaultExaggeration = REAL_EXAGGERATION;
             grid = s.grid;
             landCover = s.landCover;
             hudArea = area;
             System.out.printf(Locale.ROOT, "%d focos VIIRS no mes; propagacao com %s%n", s.detections.size(),
                     mode.description);
+            if (withRegion && area == MapArea.MANAUS) {
+                System.out.println("carregando o mapa regional de 300 km (relevo, cobertura e focos em volta)...");
+                regional = RegionalMap.load(s.grid, monthToShow);
+                System.out.printf(Locale.ROOT, "%d focos VIIRS no mapa regional, fora do quadro%n",
+                        regional.detections.size());
+            }
         } else if (real) {
             System.out.println("carregando o cenario de Careiro (relevo, cobertura, focos e vento reais)...");
             scenario = RealScenario.careiro2023(RealScenario.DROUGHT_MOISTURE_FACTOR);
@@ -257,6 +275,10 @@ public final class FireViewer {
             surface = TerrainSurface.encode(landscape, null, null);
             defaultExaggeration = DEMO_EXAGGERATION;
         }
+        MemoryProbe.Sample loaded = memory ? MemoryProbe.sample("cenario carregado", true) : null;
+        if (loaded != null) {
+            System.out.println(MemoryProbe.describe(loaded, null));
+        }
         try (VulkanContext ctx = new VulkanContext(window)) {
             String engineName = gpu ? "GPU " + GpuSupport.describe() : "CPU paralela";
             var viewer = new FireViewer(window, landscape, engine, engineName, side, scenario, month,
@@ -266,11 +288,14 @@ public final class FireViewer {
             viewer.showObserved = observed;
             if (font != null) {
                 viewer.hud = new ViewerHud(landscape, grid, landCover, viewer.meshExaggeration, hudArea,
-                        month == null ? null : month.scenario(), mode, factors, observedCells);
+                        month == null ? null : month.scenario(), mode, factors, month == null ? null : surface, regional);
                 viewer.batch = new OverlayBatch(font);
                 List<String> names = viewer.hud.placeNames();
-                for (int i = 0; i < Math.min(9, names.size()); i++) {
+                for (int i = 0; i < Math.min(8, names.size()); i++) {
                     System.out.println("  tecla " + (i + 1) + ": " + ascii(names.get(i)));
+                }
+                if (regional != null) {
+                    System.out.println("  tecla 9: mapa regional inteiro");
                 }
                 if (startPlace >= 1 && startPlace <= names.size()) {
                     Vector3f place = viewer.hud.placeWorld(startPlace - 1);
@@ -288,15 +313,44 @@ public final class FireViewer {
             }
             int stride = Math.max(1, side / MESH_VERTICES_PER_SIDE);
             TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride);
+            int vertexCount = mesh.vertexCount();
             try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface, font)) {
+                // a malha já está na GPU: os arrays dela (15 MB no quadro de Manaus) podem ir embora
+                mesh = null;
                 viewer.renderer = renderer;
                 renderer.setShowObserved(observed);
-                renderer.setHaze(side * landscape.cellSizeMeters() * 2.2f);
+                float detailSize = side * landscape.cellSizeMeters();
+                if (regional != null) {
+                    // o mapa regional em volta, com um buraco onde o quadro simulado fica
+                    GeoGrid g = regional.grid;
+                    renderer.addContextLayer(regional.mesh(grid, viewer.meshExaggeration), g.width(), g.height(),
+                            TerrainSurface.encode(regional.landscape, regional.landCover, null),
+                            regional.landscape.initialState());
+                    float regionalHalf = g.width() * g.cellSizeMeters() / 2;
+                    viewer.camera.setBounds(-regionalHalf, regionalHalf, -regionalHalf, regionalHalf);
+                    viewer.regionalSize = 2 * regionalHalf;
+                }
+                renderer.setHaze(Math.max(detailSize * 2.2f, viewer.regionalSize * 1.6f));
+                if (startPlace == 9 && viewer.regionalSize > 0) {
+                    viewer.camera.setDistance(viewer.regionalSize * 0.7f);
+                }
                 viewer.installCallbacks();
                 // sem acentos: o console do Windows não usa UTF-8
                 System.out.println("Vulkan: " + ctx.deviceName() + " | simulacao: " + engineName + " | malha: "
-                        + mesh.vertexCount() + " vertices para " + side + " x " + side + " celulas");
-                viewer.loop(capture, captureFrames);
+                        + vertexCount + " vertices para " + side + " x " + side + " celulas");
+                // o lixo da carga (recortes do WorldCover, blocos do relevo, CSV do INPE) sai de uma vez, antes do laço
+                System.gc();
+                MemoryProbe.Sample ready = memory ? MemoryProbe.sample("janela pronta", true) : null;
+                if (ready != null) {
+                    System.out.println(MemoryProbe.describe(ready, loaded));
+                }
+                long frames = viewer.loop(capture, captureFrames);
+                if (ready != null) {
+                    // primeiro sem GC, para a taxa de alocação; depois com GC, para o que ficou vivo
+                    System.out.println(MemoryProbe.describe(MemoryProbe.sample(frames + " quadros", false), ready));
+                    System.out.println(MemoryProbe.describe(MemoryProbe.sample(frames + " quadros, depois do GC", true),
+                            null));
+                }
             }
         } finally {
             if (engine instanceof AutoCloseable closeable) {
@@ -319,16 +373,10 @@ public final class FireViewer {
                 : CpuFireEngine.parallel(landscape, weather, params, FireDemo.SEED);
     }
 
-    /** Células dentro de um pixel do AQ1km marcado como queimado no mês. */
-    private static boolean[] observedBurned(MonthScenario s) {
-        boolean[] observed = new boolean[s.grid.width() * s.grid.height()];
-        for (int y = 0; y < s.grid.height(); y++) {
-            double latitude = s.grid.latitudeOf(y);
-            for (int x = 0; x < s.grid.width(); x++) {
-                observed[y * s.grid.width() + x] = s.burned.classAt(latitude, s.grid.longitudeOf(x)) == 1;
-            }
-        }
-        return observed;
+    /** Se a célula ({@code y * largura + x}) cai num pixel do AQ1km marcado como queimado no mês. */
+    private static IntPredicate observedBurned(MonthScenario s) {
+        int width = s.grid.width();
+        return i -> s.burned.classAt(s.grid.latitudeOf(i / width), s.grid.longitudeOf(i % width)) == 1;
     }
 
     /** Sem acentos, para o console do Windows. */
@@ -336,7 +384,8 @@ public final class FireViewer {
         return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     }
 
-    private void loop(Path capture, int captureFrames) {
+    /** O laço de quadros; devolve quantos quadros desenhou. */
+    private long loop(Path capture, int captureFrames) {
         long start = System.nanoTime();
         long lastTitle = start;
         long lastFrame = start;
@@ -361,7 +410,8 @@ public final class FireViewer {
                 renderer.captureNextFrame(capture);
             }
             float seconds = (now - start) / 1e9f;
-            byte[] state = engine.snapshot();
+            engine.snapshotInto(frameState);
+            byte[] state = frameState;
             var viewProjection = camera.viewProjection(renderer.aspectRatio());
             if (hud != null) {
                 int[] size = renderer.screenSize();
@@ -385,6 +435,7 @@ public final class FireViewer {
                 framesSinceTitle = 0;
             }
         }
+        return frame;
     }
 
     private ViewerHud.View view(float seconds, double fps, byte[] state) {
@@ -472,6 +523,11 @@ public final class FireViewer {
             return;
         }
         MonthScenario s = month.scenario();
+        if (s.burned == null) {
+            System.out.printf(Locale.ROOT, "fim do periodo com tempo do ERA5 (ate %s); o AQ1km de %s ainda nao saiu%n",
+                    s.lastDay(), s.month);
+            return;
+        }
         endOfMonth = BurnedAreaComparison.compare(s.grid, engine.snapshot(), s.burned, CalibrationRun.PIXEL_THRESHOLD);
         System.out.printf(Locale.ROOT, "fim de %s (%s, %s): %s | area observada %.0f ha%n", s.month, month.area(),
                 month.mode(), CalibrationRun.metrics(endOfMonth), endOfMonth.observedHectares());
@@ -548,11 +604,16 @@ public final class FireViewer {
                     }
                 }
                 case GLFW_KEY_0, GLFW_KEY_HOME -> flyTo(home, homeDistance);
+                case GLFW_KEY_9 -> {
+                    if (regionalSize > 0) {
+                        flyTo(home, regionalSize * 0.7f);
+                    }
+                }
                 case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> faster();
                 case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> slower();
                 default -> {
                     int place = key - GLFW_KEY_1;
-                    if (hud != null && place >= 0 && place < 9 && place < hud.placeNames().size()) {
+                    if (hud != null && place >= 0 && place < 8 && place < hud.placeNames().size()) {
                         flyTo(hud.placeWorld(place), PLACE_DISTANCE);
                     }
                 }
