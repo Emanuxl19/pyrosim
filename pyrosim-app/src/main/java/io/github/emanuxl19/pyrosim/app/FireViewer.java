@@ -7,13 +7,15 @@ import static org.lwjgl.system.MemoryUtil.NULL;
 import io.github.emanuxl19.pyrosim.core.FireSimulation;
 import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.core.SpreadParameters;
-import io.github.emanuxl19.pyrosim.core.StepMetrics;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.geo.BurnedAreaComparison;
+import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.gpu.GpuFireEngine;
 import io.github.emanuxl19.pyrosim.gpu.GpuSupport;
+import io.github.emanuxl19.pyrosim.vulkan.FontAtlas;
 import io.github.emanuxl19.pyrosim.vulkan.OrbitCamera;
+import io.github.emanuxl19.pyrosim.vulkan.OverlayBatch;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainMesh;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainPicker;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainRenderer;
@@ -22,20 +24,25 @@ import io.github.emanuxl19.pyrosim.vulkan.VulkanContext;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
-import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFWErrorCallback;
 
 /**
- * Janela com o terreno em 3D e o incêndio em tempo real (Vulkan).
+ * Janela com o terreno em 3D e o incêndio em tempo real (Vulkan), com nomes, focos de calor e painéis por cima.
  * <p>
- * Controles: arrastar gira a câmera, a roda aproxima, um clique acende o fogo naquele ponto, Espaço pausa,
- * R recomeça, + e − mudam a velocidade, O mostra a área queimada observada (no modo de mês), Esc fecha.
+ * Controles: W A S D ou setas andam pelo mapa; arrastar gira a câmera e o botão direito arrasta o mapa; Q e E giram,
+ * Page Up e Page Down inclinam, a roda aproxima; 1 a 9 vão para os lugares com nome e 0 (ou Home) mostra o mapa
+ * inteiro; um clique mostra os dados do foco ou do ponto, e Ctrl + clique acende o fogo; Espaço pausa, R recomeça,
+ * + e − mudam a velocidade; L, F e O ligam e desligam os nomes, os focos e a área queimada observada; V muda o
+ * exagero do relevo (1, 2, 4, 8 ou 16 vezes); G vai para a seleção; Tab esconde os painéis, H mostra a ajuda e Esc fecha.
  * <p>
  * Uso: {@code ./gradlew :pyrosim-app:viewer --args="--engine=gpu --size=512"}. Com
  * {@code --capture=arquivo.png --frames=N}, roda N quadros, grava o último num PNG e fecha; {@code --click=x,y} simula
- * um clique nesse ponto da tela (de −1 a 1, y para baixo) no primeiro quadro, para testar a ignição pelo mouse.
+ * um clique nesse ponto da tela (de −1 a 1, y para baixo) no primeiro quadro; {@code --hud=off} desenha só o terreno;
+ * {@code --place=N} começa perto do lugar N (as teclas de 1 a 9) e {@code --select=strongest} seleciona o foco de maior
+ * FRP do mês, para capturas que mostram o cartão de um foco.
  * <p>
  * {@code --month=2026-09} mostra um mês real com a propagação calibrada ({@link SpreadMode}): os focos VIIRS de cada
  * dia acendem na virada do dia, e o vento e a umidade mudam dia a dia, como no replay dos relatórios. Opções:
@@ -58,8 +65,8 @@ public final class FireViewer {
     private static final int MESH_VERTICES_PER_SIDE = 512;
     private static final int MAX_STEPS_PER_FRAME = 64;
     private static final int MAX_FRAMES_PER_STEP = 16;
-    private static final int URBAN_CLASS = 50;
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    /** Distância da câmera ao ir para um lugar com nome. */
+    private static final float PLACE_DISTANCE = 9_000f;
 
     /** Um mês real com a propagação calibrada. */
     private record Month(MapArea area, MonthScenario scenario, SpreadMode mode, MonthPlayback playback) {
@@ -69,24 +76,38 @@ public final class FireViewer {
     private final FireSimulation engine;
     private final String engineName;
     private final int side;
-    private final float verticalExaggeration;
+    /** Exagero com que a malha foi montada; o atual muda com a tecla V. */
+    private final float meshExaggeration;
+    private float exaggeration;
     private final RealScenario scenario;
     private final Month month;
     private final OrbitCamera camera;
+    private final Vector3f home;
+    private final float homeDistance;
     private final long window;
     private TerrainRenderer renderer;
+    private ViewerHud hud;
+    private OverlayBatch batch;
 
     private boolean running = true;
     private int stepsPerFrame = 1;
     private int framesPerStep = 1;
     private boolean showObserved;
-    private boolean monthReported;
+    private boolean showLabels = true;
+    private boolean showFoci = true;
+    private boolean showPanels = true;
+    private boolean showHelp;
+    private ViewerHud.Selection selection;
+    private BurnedAreaComparison endOfMonth;
     private float[] simulatedClick;
     private boolean dragging;
+    private boolean panning;
     private double pressX;
     private double pressY;
     private double lastX;
     private double lastY;
+    private Vector3f flyTarget;
+    private float flyDistance;
 
     private FireViewer(long window, Landscape landscape, FireSimulation engine, String engineName, int side,
                        RealScenario scenario, Month month, float verticalExaggeration) {
@@ -97,15 +118,18 @@ public final class FireViewer {
         this.side = side;
         this.scenario = scenario;
         this.month = month;
-        this.verticalExaggeration = verticalExaggeration;
+        this.meshExaggeration = verticalExaggeration;
+        this.exaggeration = verticalExaggeration;
         float mapSize = side * landscape.cellSizeMeters();
         double meanElevation = 0;
         for (float e : landscape.elevation()) {
             meanElevation += e;
         }
         meanElevation /= landscape.cellCount();
-        this.camera = new OrbitCamera(new Vector3f(0, (float) meanElevation * verticalExaggeration, 0),
-                mapSize * 1.35f, 15f, 50f);
+        this.home = new Vector3f(0, (float) meanElevation * verticalExaggeration, 0);
+        this.homeDistance = mapSize * 1.35f;
+        this.camera = new OrbitCamera(home, homeDistance, 15f, 50f);
+        camera.setBounds(-mapSize / 2, mapSize / 2, -mapSize / 2, mapSize / 2);
     }
 
     public static void main(String[] args) throws Exception {
@@ -120,6 +144,9 @@ public final class FireViewer {
         MapArea area = MapArea.MANAUS;
         SpreadMode mode = SpreadMode.DAILY;
         boolean observed = false;
+        boolean withHud = true;
+        int startPlace = 0;
+        boolean selectStrongest = false;
         Float exaggeration = null;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
@@ -147,6 +174,12 @@ public final class FireViewer {
                 mode = SpreadMode.parse(arg.substring(11));
             } else if (arg.equals("--observed")) {
                 observed = true;
+            } else if (arg.equals("--hud=off")) {
+                withHud = false;
+            } else if (arg.startsWith("--place=")) {
+                startPlace = Integer.parseInt(arg.substring(8));
+            } else if (arg.equals("--select=strongest")) {
+                selectStrongest = true;
             } else if (arg.startsWith("--exaggeration=")) {
                 exaggeration = Float.parseFloat(arg.substring(15));
             } else {
@@ -159,6 +192,10 @@ public final class FireViewer {
         if (gpu && !GpuSupport.isAvailable()) {
             System.out.println("GPU indisponivel (" + GpuSupport.describe() + "); rodando na CPU");
             gpu = false;
+        }
+        FontAtlas font = withHud ? FontAtlas.system().orElse(null) : null;
+        if (withHud && font == null) {
+            System.out.println("nenhuma fonte do sistema encontrada; a janela abre sem textos nem paineis");
         }
 
         GLFWErrorCallback.createPrint(System.err).set();
@@ -178,6 +215,11 @@ public final class FireViewer {
         FireSimulation engine;
         byte[] surface;
         float defaultExaggeration;
+        GeoGrid grid = null;
+        byte[] landCover = null;
+        MapArea hudArea = null;
+        float[] factors = null;
+        boolean[] observedCells = null;
         if (monthToShow != null) {
             System.out.println("carregando " + area + " em " + monthToShow + " (relevo, cobertura, focos, tempo e area "
                     + "queimada reais)...");
@@ -185,12 +227,16 @@ public final class FireViewer {
             landscape = s.landscape;
             side = s.grid.width();
             SpreadParameters params = mode.params();
+            factors = mode.factors(s);
             engine = createEngine(gpu, landscape, s.dailyWind[0], params);
-            month = new Month(area, s, mode, new MonthPlayback(engine, side, s.dailyWind, mode.factors(s),
+            month = new Month(area, s, mode, new MonthPlayback(engine, side, s.dailyWind, factors,
                     SpreadMode.STEPS_PER_DAY, s::detectionCells));
-            surface = TerrainSurface.encode(landscape, urban(s.landCover), observedBurned(s));
-            // o quadro de Manaus tem 4 vezes o lado do de Careiro e o mesmo relevo baixo
-            defaultExaggeration = REAL_EXAGGERATION * (float) Math.sqrt(side / 512.0);
+            observedCells = observedBurned(s);
+            surface = TerrainSurface.encode(landscape, s.landCover, observedCells);
+            defaultExaggeration = REAL_EXAGGERATION;
+            grid = s.grid;
+            landCover = s.landCover;
+            hudArea = area;
             System.out.printf(Locale.ROOT, "%d focos VIIRS no mes; propagacao com %s%n", s.detections.size(),
                     mode.description);
         } else if (real) {
@@ -199,8 +245,11 @@ public final class FireViewer {
             landscape = scenario.landscape;
             side = scenario.grid.width();
             engine = createEngine(gpu, landscape, scenario.weather, FireDemo.PARAMS);
-            surface = TerrainSurface.encode(landscape, urban(scenario.landCover), null);
+            surface = TerrainSurface.encode(landscape, scenario.landCover, null);
             defaultExaggeration = REAL_EXAGGERATION;
+            grid = scenario.grid;
+            landCover = scenario.landCover;
+            hudArea = MapArea.CAREIRO;
         } else {
             landscape = FireDemo.proceduralLandscape(side);
             engine = FireDemo.createEngine(landscape, gpu ? FireDemo.Engine.GPU : FireDemo.Engine.CPU);
@@ -215,11 +264,34 @@ public final class FireViewer {
             viewer.stepsPerFrame = stepsPerFrame;
             viewer.simulatedClick = click;
             viewer.showObserved = observed;
+            if (font != null) {
+                viewer.hud = new ViewerHud(landscape, grid, landCover, viewer.meshExaggeration, hudArea,
+                        month == null ? null : month.scenario(), mode, factors, observedCells);
+                viewer.batch = new OverlayBatch(font);
+                List<String> names = viewer.hud.placeNames();
+                for (int i = 0; i < Math.min(9, names.size()); i++) {
+                    System.out.println("  tecla " + (i + 1) + ": " + ascii(names.get(i)));
+                }
+                if (startPlace >= 1 && startPlace <= names.size()) {
+                    Vector3f place = viewer.hud.placeWorld(startPlace - 1);
+                    viewer.camera.setTarget(place.x, place.y, place.z);
+                    viewer.camera.setDistance(PLACE_DISTANCE);
+                }
+                if (selectStrongest && viewer.hud.strongestMarker() >= 0) {
+                    viewer.selection = ViewerHud.Selection.marker(viewer.hud.strongestMarker());
+                    if (startPlace == 0) {
+                        Vector3f focus = viewer.hud.selectionWorld(viewer.selection);
+                        viewer.camera.setTarget(focus.x, focus.y, focus.z);
+                        viewer.camera.setDistance(PLACE_DISTANCE);
+                    }
+                }
+            }
             int stride = Math.max(1, side / MESH_VERTICES_PER_SIDE);
-            TerrainMesh mesh = TerrainMesh.build(landscape, viewer.verticalExaggeration, stride);
-            try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface)) {
+            TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride);
+            try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface, font)) {
                 viewer.renderer = renderer;
                 renderer.setShowObserved(observed);
+                renderer.setHaze(side * landscape.cellSizeMeters() * 2.2f);
                 viewer.installCallbacks();
                 // sem acentos: o console do Windows não usa UTF-8
                 System.out.println("Vulkan: " + ctx.deviceName() + " | simulacao: " + engineName + " | malha: "
@@ -247,15 +319,6 @@ public final class FireViewer {
                 : CpuFireEngine.parallel(landscape, weather, params, FireDemo.SEED);
     }
 
-    /** Células de área urbana no WorldCover: barreiras que a janela pinta de cidade, não de água. */
-    private static boolean[] urban(byte[] landCover) {
-        boolean[] urban = new boolean[landCover.length];
-        for (int i = 0; i < urban.length; i++) {
-            urban[i] = (landCover[i] & 0xFF) == URBAN_CLASS;
-        }
-        return urban;
-    }
-
     /** Células dentro de um pixel do AQ1km marcado como queimado no mês. */
     private static boolean[] observedBurned(MonthScenario s) {
         boolean[] observed = new boolean[s.grid.width() * s.grid.height()];
@@ -268,13 +331,24 @@ public final class FireViewer {
         return observed;
     }
 
+    /** Sem acentos, para o console do Windows. */
+    private static String ascii(String text) {
+        return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+    }
+
     private void loop(Path capture, int captureFrames) {
         long start = System.nanoTime();
         long lastTitle = start;
+        long lastFrame = start;
         int framesSinceTitle = 0;
         int frame = 0;
+        double fps = 0;
         while (!glfwWindowShouldClose(window)) {
             glfwPollEvents();
+            long now = System.nanoTime();
+            float dt = Math.min(0.1f, (now - lastFrame) / 1e9f);
+            lastFrame = now;
+            moveCamera(dt);
             if (simulatedClick != null && frame == 1) {
                 igniteAt(simulatedClick[0], simulatedClick[1]);
             }
@@ -286,25 +360,89 @@ public final class FireViewer {
             if (capture != null && frame == captureFrames) {
                 renderer.captureNextFrame(capture);
             }
-            float seconds = (System.nanoTime() - start) / 1e9f;
-            renderer.render(engine.snapshot(), camera.viewProjection(renderer.aspectRatio()), seconds);
+            float seconds = (now - start) / 1e9f;
+            byte[] state = engine.snapshot();
+            var viewProjection = camera.viewProjection(renderer.aspectRatio());
+            if (hud != null) {
+                int[] size = renderer.screenSize();
+                hud.draw(batch, camera, size[0], size[1], view(seconds, fps, state));
+                renderer.render(state, viewProjection, camera.eye(), seconds, batch);
+            } else {
+                renderer.render(state, viewProjection, camera.eye(), seconds, null);
+            }
             frame++;
             framesSinceTitle++;
             if (capture != null && frame > captureFrames) {
-                double fps = frame / ((System.nanoTime() - start) / 1e9);
+                double mean = frame / ((System.nanoTime() - start) / 1e9);
                 System.out.printf(Locale.ROOT, "quadro %d gravado em %s (media de %.1f quadros por segundo)%n",
-                        captureFrames, capture.toAbsolutePath(), fps);
+                        captureFrames, capture.toAbsolutePath(), mean);
                 break;
             }
-
-            long now = System.nanoTime();
             if (now - lastTitle > 500_000_000L) {
-                double fps = framesSinceTitle / ((now - lastTitle) / 1e9);
+                fps = framesSinceTitle / ((now - lastTitle) / 1e9);
                 glfwSetWindowTitle(window, title(fps));
                 lastTitle = now;
                 framesSinceTitle = 0;
             }
         }
+    }
+
+    private ViewerHud.View view(float seconds, double fps, byte[] state) {
+        boolean finished = month != null && month.playback().finished();
+        int day = month != null ? month.playback().day() : 0;
+        return new ViewerHud.View(seconds, fps, engineName, speedText(), running, finished, day, engine.stepCount(),
+                state, endOfMonth, showLabels, showFoci, showObserved, showPanels, showHelp, selection);
+    }
+
+    /** Teclas de andar e girar, seguradas: a velocidade acompanha a distância da câmera. */
+    private void moveCamera(float dt) {
+        float speed = camera.distance() * 0.8f * dt;
+        float right = 0;
+        float forward = 0;
+        if (pressed(GLFW_KEY_W) || pressed(GLFW_KEY_UP)) {
+            forward += speed;
+        }
+        if (pressed(GLFW_KEY_S) || pressed(GLFW_KEY_DOWN)) {
+            forward -= speed;
+        }
+        if (pressed(GLFW_KEY_D) || pressed(GLFW_KEY_RIGHT)) {
+            right += speed;
+        }
+        if (pressed(GLFW_KEY_A) || pressed(GLFW_KEY_LEFT)) {
+            right -= speed;
+        }
+        if (right != 0 || forward != 0) {
+            flyTarget = null;
+            camera.pan(right, forward);
+        }
+        if (pressed(GLFW_KEY_Q)) {
+            camera.rotate(-70 * dt, 0);
+        }
+        if (pressed(GLFW_KEY_E)) {
+            camera.rotate(70 * dt, 0);
+        }
+        if (pressed(GLFW_KEY_PAGE_UP)) {
+            camera.rotate(0, 40 * dt);
+        }
+        if (pressed(GLFW_KEY_PAGE_DOWN)) {
+            camera.rotate(0, -40 * dt);
+        }
+        Vector3f target = camera.target();
+        if (flyTarget != null) {
+            float t = Math.min(1, 6 * dt);
+            target.lerp(flyTarget, t);
+            camera.setDistance(camera.distance() + (flyDistance - camera.distance()) * t);
+            if (target.distance(flyTarget) < 5 && Math.abs(camera.distance() - flyDistance) < 5) {
+                flyTarget = null;
+            }
+        }
+        // o alvo acompanha o chão, para a câmera girar em volta do terreno e não de um ponto no ar
+        float ground = hud != null ? hud.groundHeight(target.x, target.z) : target.y;
+        camera.setTarget(target.x, target.y + (ground - target.y) * Math.min(1, 8 * dt), target.z);
+    }
+
+    private boolean pressed(int key) {
+        return glfwGetKey(window, key) == GLFW_PRESS;
     }
 
     /**
@@ -330,49 +468,27 @@ public final class FireViewer {
 
     /** No fim do mês, uma vez: a comparação com o AQ1km, como nos relatórios (inclui o fogo aceso com o mouse). */
     private void reportMonth() {
-        if (monthReported) {
+        if (endOfMonth != null) {
             return;
         }
-        monthReported = true;
         MonthScenario s = month.scenario();
-        BurnedAreaComparison c = BurnedAreaComparison.compare(s.grid, engine.snapshot(), s.burned,
-                CalibrationRun.PIXEL_THRESHOLD);
+        endOfMonth = BurnedAreaComparison.compare(s.grid, engine.snapshot(), s.burned, CalibrationRun.PIXEL_THRESHOLD);
         System.out.printf(Locale.ROOT, "fim de %s (%s, %s): %s | area observada %.0f ha%n", s.month, month.area(),
-                month.mode(), CalibrationRun.metrics(c), c.observedHectares());
+                month.mode(), CalibrationRun.metrics(endOfMonth), endOfMonth.observedHectares());
     }
 
     private LocalDate currentDay() {
         return scenario.firstDay.plusDays(engine.stepCount() / STEPS_PER_DAY);
     }
 
-    private String title(double fps) {
-        StepMetrics metrics = StepMetrics.of(engine.stepCount(), engine.snapshot());
-        String state = running ? "" : month != null && month.playback().finished() ? "  [FIM DO MÊS]" : "  [PAUSADO]";
-        String place = "";
-        if (month != null) {
-            MonthPlayback p = month.playback();
-            String day = p.finished() ? "fim do mês"
-                    : month.scenario().month.atDay(p.day() + 1).format(DATE) + " (dia " + (p.day() + 1) + " de "
-                            + p.days() + ")";
-            place = "  |  " + month.area().label + ", " + day + "  |  " + modeLabel(month.mode());
-        } else if (scenario != null) {
-            place = "  |  " + scenario.name + ", dia " + currentDay();
-        }
-        String speed = framesPerStep > 1 ? "1 passo a cada " + framesPerStep + " quadros"
-                : stepsPerFrame + " passo(s)/quadro";
-        String keys = "arrastar: girar · roda: zoom · clique: acender · Espaço: pausa · R: recomeçar · +/−: velocidade"
-                + (month != null ? " · O: queimado observado" : "");
-        return String.format(Locale.of("pt", "BR"), "PyroSim%s  |  %s  |  passo %d  |  %.1f ha  |  %.0f fps  |  %s%s  —  %s",
-                place, engineName, engine.stepCount(), metrics.burnedAreaHectares(landscape.cellSizeMeters()), fps,
-                speed, state, keys);
+    private String speedText() {
+        return framesPerStep > 1 ? "1 passo a cada " + framesPerStep + " quadros" : stepsPerFrame + " passo(s)/quadro";
     }
 
-    private static String modeLabel(SpreadMode mode) {
-        return switch (mode) {
-            case DAILY -> "tempo diário";
-            case CONSTANT -> "umidade constante";
-            case EFFECTIVE -> "chuva efetiva";
-        };
+    private String title(double fps) {
+        String place = month != null ? month.area().label + ", " + month.scenario().month
+                : scenario != null ? scenario.name : "terreno de demonstração";
+        return String.format(Locale.of("pt", "BR"), "PyroSim — %s — %.0f quadros/s — H: ajuda", place, fps);
     }
 
     private void faster() {
@@ -391,6 +507,20 @@ public final class FireViewer {
         }
     }
 
+    /** 1, 2, 4, 8, 16 e de novo 1: a malha não muda, o shader escala alturas e inclinações. */
+    private void cycleExaggeration() {
+        exaggeration = exaggeration >= 16 ? 1 : exaggeration * 2;
+        renderer.setExaggerationRatio(exaggeration / meshExaggeration);
+        if (hud != null) {
+            hud.setExaggeration(exaggeration);
+        }
+    }
+
+    private void flyTo(Vector3f target, float distance) {
+        flyTarget = new Vector3f(target);
+        flyDistance = distance;
+    }
+
     private void installCallbacks() {
         glfwSetFramebufferSizeCallback(window, (w, width, height) -> renderer.framebufferResized());
         glfwSetKeyCallback(window, (w, key, scancode, action, mods) -> {
@@ -400,31 +530,42 @@ public final class FireViewer {
             switch (key) {
                 case GLFW_KEY_ESCAPE -> glfwSetWindowShouldClose(window, true);
                 case GLFW_KEY_SPACE -> running = !running && (month == null || !month.playback().finished());
-                case GLFW_KEY_R -> {
-                    if (month != null) {
-                        month.playback().reset();
-                        monthReported = false;
-                        running = true;
-                    } else {
-                        engine.reset();
-                        if (scenario == null) {
-                            FireDemo.igniteDefault(engine, side);
-                        }
-                    }
-                }
+                case GLFW_KEY_R -> restart();
                 case GLFW_KEY_O -> {
                     if (month != null) {
                         showObserved = !showObserved;
                         renderer.setShowObserved(showObserved);
                     }
                 }
+                case GLFW_KEY_L -> showLabels = !showLabels;
+                case GLFW_KEY_F -> showFoci = !showFoci;
+                case GLFW_KEY_TAB -> showPanels = !showPanels;
+                case GLFW_KEY_H -> showHelp = !showHelp;
+                case GLFW_KEY_V -> cycleExaggeration();
+                case GLFW_KEY_G -> {
+                    if (hud != null && selection != null) {
+                        flyTo(hud.selectionWorld(selection), Math.min(camera.distance(), PLACE_DISTANCE));
+                    }
+                }
+                case GLFW_KEY_0, GLFW_KEY_HOME -> flyTo(home, homeDistance);
                 case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> faster();
                 case GLFW_KEY_MINUS, GLFW_KEY_KP_SUBTRACT -> slower();
                 default -> {
+                    int place = key - GLFW_KEY_1;
+                    if (hud != null && place >= 0 && place < 9 && place < hud.placeNames().size()) {
+                        flyTo(hud.placeWorld(place), PLACE_DISTANCE);
+                    }
                 }
             }
         });
         glfwSetMouseButtonCallback(window, (w, button, action, mods) -> {
+            if (button == GLFW_MOUSE_BUTTON_RIGHT) {
+                panning = action == GLFW_PRESS;
+                if (panning) {
+                    flyTarget = null;
+                }
+                return;
+            }
             if (button != GLFW_MOUSE_BUTTON_LEFT) {
                 return;
             }
@@ -435,7 +576,11 @@ public final class FireViewer {
             } else if (action == GLFW_RELEASE) {
                 dragging = false;
                 if (Math.abs(lastX - pressX) < CLICK_TOLERANCE_PIXELS && Math.abs(lastY - pressY) < CLICK_TOLERANCE_PIXELS) {
-                    igniteAtCursor();
+                    if ((mods & GLFW_MOD_CONTROL) != 0 || hud == null) {
+                        igniteAtCursor();
+                    } else {
+                        selectAtCursor();
+                    }
                 }
             }
         });
@@ -443,10 +588,52 @@ public final class FireViewer {
             if (dragging) {
                 camera.rotate((float) (x - lastX) * 0.3f, (float) (y - lastY) * 0.2f);
             }
+            if (panning) {
+                int[] height = new int[1];
+                glfwGetWindowSize(window, new int[1], height);
+                // metros por pixel no alvo: 2 × tan(22,5°) × distância / altura da janela
+                float metersPerPixel = 0.828f * camera.distance() / Math.max(1, height[0]);
+                camera.pan((float) -(x - lastX) * metersPerPixel, (float) (y - lastY) * metersPerPixel);
+            }
             lastX = x;
             lastY = y;
         });
-        glfwSetScrollCallback(window, (w, dx, dy) -> camera.zoom(dy > 0 ? 0.9f : 1.1f));
+        glfwSetScrollCallback(window, (w, dx, dy) -> {
+            flyTarget = null;
+            camera.zoom(dy > 0 ? 0.9f : 1.1f);
+        });
+    }
+
+    private void restart() {
+        if (month != null) {
+            month.playback().reset();
+            endOfMonth = null;
+            running = true;
+        } else {
+            engine.reset();
+            if (scenario == null) {
+                FireDemo.igniteDefault(engine, side);
+            }
+        }
+    }
+
+    /** O foco sob o cursor (a até 12 pixels) ou, se não houver, a célula do terreno; clique no céu limpa. */
+    private void selectAtCursor() {
+        int[] windowWidth = new int[1];
+        int[] windowHeight = new int[1];
+        glfwGetWindowSize(window, windowWidth, windowHeight);
+        int[] screen = renderer.screenSize();
+        float sx = (float) (lastX * screen[0] / Math.max(1, windowWidth[0]));
+        float sy = (float) (lastY * screen[1] / Math.max(1, windowHeight[0]));
+        int marker = hud.pickMarker(sx, sy);
+        if (marker >= 0) {
+            selection = ViewerHud.Selection.marker(marker);
+            return;
+        }
+        selection = TerrainPicker.pick(landscape, exaggeration, camera.viewProjection(renderer.aspectRatio()),
+                (float) (2 * lastX / windowWidth[0] - 1), (float) (2 * lastY / windowHeight[0] - 1))
+                .map(cell -> ViewerHud.Selection.cell(cell.x(), cell.y()))
+                .orElse(null);
     }
 
     private void igniteAtCursor() {
@@ -458,7 +645,7 @@ public final class FireViewer {
 
     /** Acende a célula sob o ponto da tela; x e y de −1 a 1, com y crescendo para baixo. */
     private void igniteAt(float ndcX, float ndcY) {
-        TerrainPicker.pick(landscape, verticalExaggeration, camera.viewProjection(renderer.aspectRatio()), ndcX, ndcY)
+        TerrainPicker.pick(landscape, exaggeration, camera.viewProjection(renderer.aspectRatio()), ndcX, ndcY)
                 .ifPresent(cell -> {
                     boolean lit = engine.ignite(cell.x(), cell.y());
                     System.out.println("clique na celula (" + cell.x() + ", " + cell.y() + ")" + (lit ? ": acesa" : ""));
