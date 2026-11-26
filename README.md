@@ -123,6 +123,19 @@ longa, e o nível E (essa constante) leva setembro de 2026 de IoU 0,202 para 0,1
 o E ainda tem menos área falsa que o B em 11 das 12 combinações de mês calmo e modo. Para uma previsão de verdade,
 falta uma previsão sazonal do tempo com data de emissão conhecida. [Método, resultados e limites](docs/fase-15.md).
 
+**Fase 16 — O 3D atualizado (concluída).** A janela 3D abre qualquer mês de 2023 a 2026 com a propagação calibrada,
+nos três modos de umidade, num quadro de 61 km que inclui Manaus, o Encontro das Águas e Careiro (2048 × 2048 células
+de 30 m, com mosaico de quatro blocos do WorldCover). A cidade aparece como cidade, a tecla O mostra a área queimada
+observada, e o fim do mês bate, ao hectare, com o relatório. Fora de Careiro, todo IoU cai pela metade, inclusive o da
+referência dos focos (0,33 para 0,15), mas o tempo diário e a chuva efetiva (0,175) continuam acima dela: a calibração
+vale fora de onde foi feita. [Janela, resultados e limites](docs/fase-16.md).
+
+```powershell
+.\gradlew.bat :pyrosim-app:viewer --args="--month=2026-09 --moisture=constant --engine=gpu"
+```
+
+![Manaus e Careiro em 3D](docs/img/manaus-3d-2026-09-constante.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -151,8 +164,8 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 | `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
 | `pyrosim-gpu` | Motor TornadoVM (kernel float, perfil de tempo por passo) | 2 |
 | `pyrosim-benchmark` | Benchmark JMH dos três motores e divisão do tempo da GPU | 2 |
-| `pyrosim-vulkan` | Terreno 3D, frente de fogo, efeitos | 3 |
-| `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover), focos (INPE), vento (ERA5) | 4 |
+| `pyrosim-vulkan` | Terreno 3D, frente de fogo, superfície (água, cidade, queimado observado), malha com passo | 3, 16 |
+| `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover, com mosaico), focos (INPE), vento (ERA5) | 4, 16 |
 
 ## Modelo de propagação (MVP)
 
@@ -234,4 +247,5 @@ e roda na CPU.
 13. Chuva efetiva: um meio-termo entre o tempo diário e a umidade constante.
 14. Quantas ignições: a série longa do AQUA em Careiro (2004–2026) e o nível D da previsão.
 15. Sem o tempo do mês: quanto do nível D sobra com o que se sabe no fim do mês anterior (nível E).
-16. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+16. O 3D atualizado: a propagação calibrada na janela, num quadro de 61 km com Manaus.
+17. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
