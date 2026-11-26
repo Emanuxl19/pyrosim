@@ -136,6 +136,16 @@ vale fora de onde foi feita. [Janela, resultados e limites](docs/fase-16.md).
 
 ![Manaus e Careiro em 3D](docs/img/manaus-3d-2026-09-constante.png)
 
+**Fase 17 — A interface do 3D (concluída).** A janela virou um mapa que se explora: W A S D, setas e o botão direito
+andam pelo mapa, e as teclas de 1 a 9 voam até Manaus, Iranduba, Careiro da Várzea, o Encontro das Águas, o aeroporto
+e os rios, que aparecem com nome. As cores vêm da cobertura do solo (floresta, pasto, agricultura, cidade, água), com
+névoa e exagero do relevo ajustável. Cada foco VIIRS é um marcador; o clique abre o cartão com hora, satélite,
+município, FRP, dias sem chuva, risco de fogo e o estado do ponto na simulação e no AQ1km. Painéis mostram o tempo do
+dia, o fogo com os focos por dia e os destaques do mês. O texto é desenhado no próprio Vulkan, com um atlas de fonte do
+stb_truetype. [Controles, painéis e limites](docs/fase-17.md).
+
+![Painéis, nomes e focos](docs/img/manaus-painel-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -164,7 +174,7 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 | `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
 | `pyrosim-gpu` | Motor TornadoVM (kernel float, perfil de tempo por passo) | 2 |
 | `pyrosim-benchmark` | Benchmark JMH dos três motores e divisão do tempo da GPU | 2 |
-| `pyrosim-vulkan` | Terreno 3D, frente de fogo, superfície (água, cidade, queimado observado), malha com passo | 3, 16 |
+| `pyrosim-vulkan` | Terreno 3D, frente de fogo, superfície por cobertura do solo, malha com passo, texto e painéis (atlas de fonte e camada 2D) | 3, 16, 17 |
 | `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover, com mosaico), focos (INPE), vento (ERA5) | 4, 16 |
 
 ## Modelo de propagação (MVP)
@@ -248,4 +258,5 @@ e roda na CPU.
 14. Quantas ignições: a série longa do AQUA em Careiro (2004–2026) e o nível D da previsão.
 15. Sem o tempo do mês: quanto do nível D sobra com o que se sabe no fim do mês anterior (nível E).
 16. O 3D atualizado: a propagação calibrada na janela, num quadro de 61 km com Manaus.
-17. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+17. A interface do 3D: andar pelo mapa, nomes, focos com os seus dados e painéis.
+18. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
