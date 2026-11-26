@@ -3,6 +3,7 @@ package io.github.emanuxl19.pyrosim.geo;
 import io.github.emanuxl19.pyrosim.core.CellState;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.IntPredicate;
 
 /**
  * Compara a área queimada simulada (células de 30 m) com a observada num raster mais grosso (o AQ1km, ~1,1 km).
@@ -25,17 +26,29 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
      */
     public static BurnedAreaComparison compare(GeoGrid grid, byte[] state, LandCoverRaster observed,
                                                double pixelThreshold) {
+        return compare(grid, state, observed, pixelThreshold, cell -> true);
+    }
+
+    /**
+     * A mesma comparação só nas células que passam no filtro (índice {@code y * width + x}): um pixel que o filtro
+     * corta conta só com as células de dentro.
+     */
+    public static BurnedAreaComparison compare(GeoGrid grid, byte[] state, LandCoverRaster observed,
+                                               double pixelThreshold, IntPredicate cells) {
         double cellHectares = grid.cellSizeMeters() * (double) grid.cellSizeMeters() / 10_000;
         int simulatedCells = 0;
         int observedCells = 0;
         for (int y = 0; y < grid.height(); y++) {
             double latitude = grid.latitudeOf(y);
             for (int x = 0; x < grid.width(); x++) {
+                if (!cells.test(y * grid.width() + x)) {
+                    continue;
+                }
                 simulatedCells += burned(state[y * grid.width() + x]) ? 1 : 0;
                 observedCells += observed.classAt(latitude, grid.longitudeOf(x)) == 1 ? 1 : 0;
             }
         }
-        Pixels p = pixels(grid, state, observed, pixelThreshold);
+        Pixels p = pixels(grid, state, observed, pixelThreshold, cells);
         int simulated = 0;
         int observedCount = 0;
         int both = 0;
@@ -50,13 +63,19 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
 
     /** A comparação pixel a pixel, com o mesmo limiar de {@link #compare}. */
     public static Pixels pixels(GeoGrid grid, byte[] state, LandCoverRaster observed, double pixelThreshold) {
+        return pixels(grid, state, observed, pixelThreshold, cell -> true);
+    }
+
+    /** A comparação pixel a pixel só com as células que passam no filtro. */
+    public static Pixels pixels(GeoGrid grid, byte[] state, LandCoverRaster observed, double pixelThreshold,
+                                IntPredicate cells) {
         Map<Integer, int[]> pixels = new TreeMap<>(); // pixel → {células, queimadas na simulação, observado}
         for (int y = 0; y < grid.height(); y++) {
             double latitude = grid.latitudeOf(y);
             for (int x = 0; x < grid.width(); x++) {
                 double longitude = grid.longitudeOf(x);
                 int pixel = observed.pixelAt(latitude, longitude);
-                if (pixel >= 0) {
+                if (pixel >= 0 && cells.test(y * grid.width() + x)) {
                     int[] p = pixels.computeIfAbsent(pixel, k -> new int[3]);
                     p[0]++;
                     p[1] += burned(state[y * grid.width() + x]) ? 1 : 0;

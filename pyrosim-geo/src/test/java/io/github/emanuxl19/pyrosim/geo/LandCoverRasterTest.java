@@ -92,6 +92,15 @@ class LandCoverRasterTest {
     }
 
     @Test
+    void areaColadaNaBordaDoArquivoEhLidaSemAFolga() throws IOException {
+        // o mosaico de blocos pede áreas que terminam exatamente na borda do bloco
+        var raster = LandCoverRaster.read(tiff, NORTE - LADO * PIXEL, NORTE, OESTE, OESTE + LADO * PIXEL);
+
+        assertThat(raster.classAt(latDoPixel(0), lonDoPixel(0))).isEqualTo(10);
+        assertThat(raster.classAt(latDoPixel(LADO - 1), lonDoPixel(LADO - 1))).isEqualTo(30);
+    }
+
+    @Test
     void areaForaDoArquivoEhRecusada() {
         assertThatThrownBy(() -> LandCoverRaster.read(tiff, -3.5, -3.4, -59.0, -58.9))
                 .isInstanceOf(IllegalArgumentException.class)

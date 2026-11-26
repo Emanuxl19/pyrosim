@@ -22,6 +22,8 @@ import javax.imageio.stream.ImageInputStream;
  */
 public final class LandCoverRaster implements LandCoverSource {
 
+    private static final double EDGE_TOLERANCE = 1e-6;
+
     private final byte[] classes;
     private final int width;
     private final int height;
@@ -41,7 +43,7 @@ public final class LandCoverRaster implements LandCoverSource {
         this.degreesPerPixelY = degreesPerPixelY;
     }
 
-    /** Lê do arquivo só o retângulo que cobre a área pedida, com um pixel de folga em cada lado. */
+    /** Lê do arquivo só o retângulo que cobre a área pedida, com um pixel de folga em cada lado que não for borda. */
     public static LandCoverRaster read(Path tiff, double south, double north, double west, double east)
             throws IOException {
         try (ImageInputStream in = ImageIO.createImageInputStream(tiff.toFile())) {
@@ -62,10 +64,11 @@ public final class LandCoverRaster implements LandCoverSource {
                 double fileWest = tiePoint[3] - tiePoint[0] * scale[0];
                 double fileNorth = tiePoint[4] + tiePoint[1] * scale[1];
 
-                int x0 = (int) Math.floor((west - fileWest) / scale[0]) - 1;
-                int x1 = (int) Math.ceil((east - fileWest) / scale[0]) + 1;
-                int y0 = (int) Math.floor((fileNorth - north) / scale[1]) - 1;
-                int y1 = (int) Math.ceil((fileNorth - south) / scale[1]) + 1;
+                // tolerância de um milionésimo de pixel: a borda de um bloco não vira um pixel a mais por arredondamento
+                int x0 = (int) Math.floor((west - fileWest) / scale[0] + EDGE_TOLERANCE);
+                int x1 = (int) Math.ceil((east - fileWest) / scale[0] - EDGE_TOLERANCE);
+                int y0 = (int) Math.floor((fileNorth - north) / scale[1] + EDGE_TOLERANCE);
+                int y1 = (int) Math.ceil((fileNorth - south) / scale[1] - EDGE_TOLERANCE);
                 int fileWidth = reader.getWidth(0);
                 int fileHeight = reader.getHeight(0);
                 if (x0 < 0 || y0 < 0 || x1 > fileWidth || y1 > fileHeight) {
@@ -73,6 +76,11 @@ public final class LandCoverRaster implements LandCoverSource {
                             "área fora do arquivo %s: pedida %.4f a %.4f de latitude, %.4f a %.4f de longitude",
                             tiff.getFileName(), south, north, west, east));
                 }
+                // a folga não passa da borda do arquivo: na borda de um bloco, o vizinho é outro arquivo
+                x0 = Math.max(x0 - 1, 0);
+                x1 = Math.min(x1 + 1, fileWidth);
+                y0 = Math.max(y0 - 1, 0);
+                y1 = Math.min(y1 + 1, fileHeight);
 
                 ImageReadParam param = reader.getDefaultReadParam();
                 param.setSourceRegion(new Rectangle(x0, y0, x1 - x0, y1 - y0));
