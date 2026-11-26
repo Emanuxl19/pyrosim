@@ -110,6 +110,13 @@ do tempo diário ou ficam abaixo dele, mas a previsão completa de setembro de 2
 quantidade observada, chuva efetiva e mapa concentrado chegam a IoU 0,326, o melhor resultado do projeto com ignições
 sorteadas. Nenhum modo é melhor em tudo. [Método, resultados e limites](docs/fase-13.md).
 
+**Fase 14 — Quantas ignições (concluída).** A quantidade de ignições da previsão era calibrada em 2023. Na série de
+23 anos do AQUA, 2023 é o segundo ano de mais focos em Careiro, e o tempo explica só 17% da variação entre anos (na
+região, 44%). Mesmo assim, contar as ignições pela série longa (nível D) baixa o erro da contagem de 1,87 para 1,22
+no log e corta os alarmes falsos dos meses calmos nos três modos, sem perder setembro de 2026. Com umidade constante,
+o nível D chega a IoU 0,202 em setembro de 2026, com alarmes falsos de ×7,2, ×2,9 e ×1,8 (antes, ×12,5, ×9,4 e
+×4,7). [Método, resultados e limites](docs/fase-14.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -219,4 +226,5 @@ e roda na CPU.
 11. Transferência entre anos: o tempo diário do ERA5 contra a umidade constante.
 12. Previsão sem os focos do mês, com a propagação de umidade constante.
 13. Chuva efetiva: um meio-termo entre o tempo diário e a umidade constante.
-14. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+14. Quantas ignições: a série longa do AQUA em Careiro (2004–2026) e o nível D da previsão.
+15. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
