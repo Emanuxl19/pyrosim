@@ -165,6 +165,15 @@ desenho: a propagação não usa as ruas. Os dados vêm do Overpass, lidos em fl
 
 ![Manaus com as ruas do OpenStreetMap](docs/img/cidade-manaus-2026-09.png)
 
+**Fase 20 — A geografia da cidade e os filtros (concluída).** O relevo da cidade, das ruas e dos rios sai liso no
+desenho (o SRTM mede o topo dos telhados e da copa; a simulação continua no relevo de verdade). Uma barra de filtros
+mostra os focos até o dia da simulação, só um dia ou o mês inteiro, e troca o mês e o ano sem fechar a janela, com o
+mês novo carregado em segundo plano. A leitura do CSV do INPE passou a pular as linhas fora da grade antes de separar
+as colunas: a troca de mês caiu de 4,6 GB para 913 MB de alocação e de 16 para 6 s. O roteiro ganhou a ordem das
+próximas fases (21 a 24). [Relevo, filtros e limites](docs/fase-20.md).
+
+![Filtro de um dia](docs/img/filtro-dia-2026-09-22.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -280,4 +289,8 @@ e roda na CPU.
 17. A interface do 3D: andar pelo mapa, nomes, focos com os seus dados e painéis.
 18. Agora: o mês em curso, o mapa regional de 300 km e a memória medida e reduzida.
 19. A cidade: as ruas, zonas e estradas do OpenStreetMap no 3D.
-20. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+20. A geografia da cidade (relevo sem ruído nas áreas urbanas e nos rios) e os filtros de dia, mês e ano (concluída).
+21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito.
+22. Mapa regional de uns 1.000 km, para alcançar os focos da fumaça de agora.
+23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5.
+24. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
