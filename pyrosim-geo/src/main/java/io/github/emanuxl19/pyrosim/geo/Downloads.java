@@ -24,6 +24,8 @@ public final class Downloads {
             .build();
 
     private static final int ATTEMPTS = 5;
+    /** Identificação genérica do cliente: o Overpass recusa (406) pedidos sem ela. */
+    private static final String USER_AGENT = "PyroSim/0.19 (simulador de incendios; dados abertos)";
 
     private Downloads() {
     }
@@ -60,7 +62,8 @@ public final class Downloads {
         try {
             HttpResponse<Path> response = null;
             for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
-                response = HTTP.send(HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(10)).build(),
+                response = HTTP.send(HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(10))
+                                .header("User-Agent", USER_AGENT).build(),
                         HttpResponse.BodyHandlers.ofFile(partial));
                 if (response.statusCode() != 429 || attempt == ATTEMPTS) {
                     break;

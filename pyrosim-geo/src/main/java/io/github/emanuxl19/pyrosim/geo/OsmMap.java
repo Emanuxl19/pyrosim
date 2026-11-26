@@ -1,0 +1,157 @@
+package io.github.emanuxl19.pyrosim.geo;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Ruas, vias principais, pistas de pouso, zonas industriais e comerciais e aeroportos do OpenStreetMap (© colaboradores
+ * do OpenStreetMap, licença ODbL), baixados uma vez pelo Overpass e desenhados na grade: um byte por célula, com o
+ * código da feição de maior prioridade ({@link #MAJOR_ROAD} &gt; {@link #ROAD} &gt; {@link #AIRPORT} &gt; {@link #ZONE}).
+ * Só para o desenho: a propagação do fogo não usa.
+ */
+public final class OsmMap {
+
+    public static final byte ZONE = 1;
+    public static final byte AIRPORT = 2;
+    public static final byte ROAD = 3;
+    public static final byte MAJOR_ROAD = 4;
+
+    /** O servidor principal do Overpass e um espelho público (o principal vive lotado: HTTP 502). */
+    private static final List<String> OVERPASS = List.of("https://overpass-api.de/api/interpreter",
+            "https://maps.mail.ru/osm/tools/overpass/api/interpreter");
+    private static final Set<String> MAJOR = Set.of("motorway", "trunk", "primary", "secondary", "motorway_link",
+            "trunk_link", "primary_link", "secondary_link");
+    private static final Set<String> MINOR = Set.of("tertiary", "tertiary_link", "residential", "unclassified",
+            "living_street");
+    private static final Set<String> ZONES = Set.of("industrial", "commercial", "retail");
+
+    /** Lugares com nome e as vias principais do mapa regional. */
+    public record Regional(byte[] roads, List<OsmXml.Place> places) {
+    }
+
+    private OsmMap() {
+    }
+
+    /** A cidade na grade: todas as ruas de carro, pistas, zonas e aeroportos. */
+    public static byte[] city(GeoGrid grid) throws IOException {
+        return rasterize(download(cityQuery(grid), "cidade", grid), grid, false);
+    }
+
+    /** O mapa regional: as vias principais desenhadas e as cidades, vilas e povoados com nome. */
+    public static Regional regional(GeoGrid grid) throws IOException {
+        Path xml = download(regionalQuery(grid), "regiao", grid);
+        List<OsmXml.Place> places = new ArrayList<>();
+        byte[] roads = new byte[grid.width() * grid.height()];
+        OsmXml.read(xml, new OsmXml.Handler() {
+            @Override
+            public void way(OsmXml.Way way) {
+                draw(roads, grid, way, true);
+            }
+
+            @Override
+            public void place(OsmXml.Place place) {
+                places.add(place);
+            }
+        });
+        return new Regional(roads, places);
+    }
+
+    /** Desenha as feições do arquivo na grade; com {@code majorOnly}, só as vias principais (mapa regional). */
+    static byte[] rasterize(Path xml, GeoGrid grid, boolean majorOnly) throws IOException {
+        byte[] map = new byte[grid.width() * grid.height()];
+        OsmXml.read(xml, new OsmXml.Handler() {
+            @Override
+            public void way(OsmXml.Way way) {
+                draw(map, grid, way, majorOnly);
+            }
+
+            @Override
+            public void place(OsmXml.Place place) {
+            }
+        });
+        return map;
+    }
+
+    private static void draw(byte[] map, GeoGrid grid, OsmXml.Way way, boolean majorOnly) {
+        String highway = way.tags().get("highway");
+        String aeroway = way.tags().get("aeroway");
+        // nas células de 30 m, a via principal e a pista ocupam duas células; nas grossas, uma
+        int wide = grid.cellSizeMeters() <= 60 ? 2 : 1;
+        if (highway != null && MAJOR.contains(highway) || "runway".equals(aeroway)) {
+            GridRaster.line(map, grid, way.latitudes(), way.longitudes(), MAJOR_ROAD, wide);
+        } else if (majorOnly) {
+            return;
+        } else if (highway != null && MINOR.contains(highway)) {
+            GridRaster.line(map, grid, way.latitudes(), way.longitudes(), ROAD, 1);
+        } else if ("aerodrome".equals(aeroway) && way.closed()) {
+            GridRaster.polygon(map, grid, way.latitudes(), way.longitudes(), AIRPORT);
+        } else if (ZONES.contains(way.tags().getOrDefault("landuse", "")) && way.closed()) {
+            GridRaster.polygon(map, grid, way.latitudes(), way.longitudes(), ZONE);
+        }
+    }
+
+    /** O Overpass responde 200 mesmo quando a consulta estoura o tempo, com um aviso no fim e os dados pela metade. */
+    static boolean endsWithRuntimeError(Path file) throws IOException {
+        long size = Files.size(file);
+        try (var channel = Files.newByteChannel(file)) {
+            channel.position(Math.max(0, size - 4096));
+            var tail = java.nio.ByteBuffer.allocate((int) Math.min(size, 4096));
+            channel.read(tail);
+            return new String(tail.array(), 0, tail.position(), StandardCharsets.UTF_8).contains("runtime error");
+        }
+    }
+
+    static String cityQuery(GeoGrid grid) {
+        String box = box(grid);
+        return "[out:xml][timeout:300];("
+                + "way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link"
+                + "|secondary_link|tertiary_link|residential|unclassified|living_street)$\"](" + box + ");"
+                + "way[\"aeroway\"~\"^(runway|aerodrome)$\"](" + box + ");"
+                + "way[\"landuse\"~\"^(industrial|commercial|retail)$\"](" + box + ");"
+                + ");out geom;";
+    }
+
+    static String regionalQuery(GeoGrid grid) {
+        String box = box(grid);
+        return "[out:xml][timeout:300];("
+                + "way[\"highway\"~\"^(motorway|trunk|primary|secondary)$\"](" + box + ");"
+                + "node[\"place\"~\"^(city|town|village)$\"](" + box + ");"
+                + ");out geom;";
+    }
+
+    private static String box(GeoGrid grid) {
+        return String.format(Locale.ROOT, "%.5f,%.5f,%.5f,%.5f", grid.south(), grid.west(), grid.north(), grid.east());
+    }
+
+    /** Baixa uma vez por caixa e por tipo de consulta; o arquivo fica no cache com a caixa no nome. */
+    private static Path download(String query, String kind, GeoGrid grid) throws IOException {
+        Path file = Downloads.cacheRoot().resolve("osm")
+                .resolve(kind + "_" + box(grid).replace(',', '_') + ".xml");
+        if (Files.exists(file)) {
+            return file;
+        }
+        IOException last = null;
+        for (String server : OVERPASS) {
+            try {
+                Downloads.fetchIfMissing(URI.create(server + "?data="
+                        + URLEncoder.encode(query, StandardCharsets.UTF_8)), file);
+                if (!endsWithRuntimeError(file)) {
+                    return file;
+                }
+                Files.delete(file);
+                last = new IOException("o Overpass em " + server + " parou a consulta no meio (runtime error)");
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        throw last;
+    }
+}
