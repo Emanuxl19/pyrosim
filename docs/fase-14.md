@@ -161,6 +161,6 @@ No PowerShell, na raiz do repositório:
 .\gradlew.bat :pyrosim-app:forecast --args="--moisture=constant"
 ```
 
-O `localcount` leva cerca de um minuto, e o relatório fica em `pyrosim-app/results/contagem-local/`. Na primeira
+O `localcount` leva menos de um minuto (17 s com o cache cheio), e o relatório fica em `pyrosim-app/results/contagem-local/`. Na primeira
 execução, ele baixa o tempo diário de Careiro de 2003 a 2026. O `forecast` leva de 11 a 17 minutos em cada modo
 (`daily`, `constant` ou `effective`) e escreve o nível D no mesmo relatório das fases 12 e 13.
