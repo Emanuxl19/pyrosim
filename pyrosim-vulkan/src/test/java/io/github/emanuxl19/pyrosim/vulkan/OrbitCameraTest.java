@@ -113,6 +113,24 @@ class OrbitCameraTest {
         assertThat(camera.toScreen(new Vector3f(0, 0, 5000), 1280, 800)).isNull();
     }
 
+    @Test
+    void projetorDoQuadroDaOMesmoPontoQueOToScreenSemAlocarPorPonto() {
+        var camera = new OrbitCamera(new Vector3f(10, 0, -20), 3000f, 35f, 40f);
+        var projetor = camera.projector(1280, 800);
+        float[] saida = new float[2];
+
+        for (Vector3f p : new Vector3f[] {new Vector3f(0, 0, 0), new Vector3f(500, 30, -900), new Vector3f(-800, 5, 400)}) {
+            float[] esperado = camera.toScreen(p, 1280, 800);
+            assertThat(projetor.project(p.x, p.y, p.z, saida)).isTrue();
+            assertThat(saida[0]).isCloseTo(esperado[0], within(1e-3f));
+            assertThat(saida[1]).isCloseTo(esperado[1], within(1e-3f));
+        }
+        // atrás da câmera: falso, como o null do toScreen
+        Vector3f atras = new Vector3f(camera.eye()).mul(2f);
+        assertThat(camera.toScreen(atras, 1280, 800)).isNull();
+        assertThat(projetor.project(atras.x, atras.y, atras.z, saida)).isFalse();
+    }
+
     private static Vector4f projetar(OrbitCamera camera, Vector3f ponto) {
         Vector4f clip = camera.viewProjection(16f / 9f).transform(new Vector4f(ponto, 1f));
         return clip.div(clip.w);

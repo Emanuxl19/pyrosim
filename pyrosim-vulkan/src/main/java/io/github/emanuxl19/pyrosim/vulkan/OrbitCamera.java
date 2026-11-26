@@ -2,7 +2,6 @@ package io.github.emanuxl19.pyrosim.vulkan;
 
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
-import org.joml.Vector4f;
 
 /**
  * Câmera que gira em volta de um alvo. Com yaw 0 ela fica ao sul do alvo olhando para o norte, então o norte
@@ -108,11 +107,13 @@ public final class OrbitCamera {
      * atrás da câmera.
      */
     public float[] toScreen(Vector3f world, int width, int height) {
-        Vector4f clip = viewProjection((float) width / height).transform(new Vector4f(world, 1f));
-        if (clip.w <= 1e-6f) {
-            return null;
-        }
-        return new float[] {(clip.x / clip.w + 1) / 2 * width, (clip.y / clip.w + 1) / 2 * height};
+        float[] out = new float[2];
+        return projector(width, height).project(world.x, world.y, world.z, out) ? out : null;
+    }
+
+    /** Projetor com a matriz deste instante, para projetar muitos pontos no mesmo quadro. */
+    public ScreenProjector projector(int width, int height) {
+        return new ScreenProjector(viewProjection((float) width / height), width, height);
     }
 
     public float distance() {

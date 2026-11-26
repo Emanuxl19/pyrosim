@@ -84,6 +84,18 @@ class TerrainMeshTest {
     }
 
     @Test
+    void filtroDeixaDeForaOsQuadradosDoBuracoEMantemOsVertices() {
+        // 5 x 5 células: 16 quadrados; o buraco tira os 4 do meio (centros entre 1,5 e 2,5)
+        var mesh = TerrainMesh.build(Landscape.flat(5, 5, 10f, 1f, 0f), 1f, 1,
+                (cx, cy) -> cx >= 1.5f && cx <= 2.5f && cy >= 1.5f && cy <= 2.5f);
+
+        assertThat(mesh.vertexCount()).isEqualTo(25);
+        assertThat(mesh.indexCount()).isEqualTo(12 * 6);
+        // o vértice do meio (2, 2) não aparece em nenhum triângulo
+        assertThat(mesh.indices()).doesNotContain(2 * 5 + 2);
+    }
+
+    @Test
     void terrenoPlanoTemNormalParaCima() {
         float[] v = TerrainMesh.build(Landscape.flat(4, 4, 10f, 1f, 0f), 1f).vertices();
 

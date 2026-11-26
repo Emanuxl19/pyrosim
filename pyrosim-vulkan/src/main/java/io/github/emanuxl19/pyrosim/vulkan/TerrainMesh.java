@@ -35,6 +35,17 @@ public final class TerrainMesh {
      * que também suaviza o ruído do relevo.
      */
     public static TerrainMesh build(Landscape landscape, float verticalExaggeration, int stride) {
+        return build(landscape, verticalExaggeration, stride, null);
+    }
+
+    /** Quadrados a deixar de fora da malha, pelo centro em coordenadas de célula: o buraco onde outra malha fica. */
+    @FunctionalInterface
+    public interface QuadFilter {
+        boolean skip(float centerX, float centerY);
+    }
+
+    /** A malha com passo, sem os quadrados que o filtro tira ({@code null} mantém todos). */
+    public static TerrainMesh build(Landscape landscape, float verticalExaggeration, int stride, QuadFilter skip) {
         if (stride < 1) {
             throw new IllegalArgumentException("o passo da malha precisa ser pelo menos 1: " + stride);
         }
@@ -85,6 +96,9 @@ public final class TerrainMesh {
         int k = 0;
         for (int j = 0; j < rows.length - 1; j++) {
             for (int i = 0; i < vertexColumns - 1; i++) {
+                if (skip != null && skip.skip((columns[i] + columns[i + 1]) / 2f, (rows[j] + rows[j + 1]) / 2f)) {
+                    continue;
+                }
                 int a = j * vertexColumns + i;
                 int b = a + 1;
                 int c = a + vertexColumns;
@@ -97,7 +111,7 @@ public final class TerrainMesh {
                 indices[k++] = c;
             }
         }
-        return new TerrainMesh(vertices, indices);
+        return new TerrainMesh(vertices, k == indices.length ? indices : Arrays.copyOf(indices, k));
     }
 
     /** 0, passo, 2 × passo... e a última posição, se ainda não entrou. */

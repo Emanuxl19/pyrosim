@@ -32,6 +32,17 @@ class TerrainSurfaceTest {
     }
 
     @Test
+    void queimadoObservadoPorFuncaoDaOMesmoQueAMascara() {
+        var terreno = Landscape.flat(3, 1, 30f, 1f, 0f);
+        byte[] classes = {10, 30, 80};
+
+        byte[] porMascara = TerrainSurface.encode(terreno, classes, new boolean[] {true, false, true});
+        byte[] porFuncao = TerrainSurface.encodeWithObserved(terreno, classes, i -> i != 1);
+
+        assertThat(porFuncao).containsExactly(porMascara);
+    }
+
+    @Test
     void queimadoObservadoLigaOBitAlto() {
         var terreno = Landscape.flat(2, 1, 30f, 1f, 0f);
 

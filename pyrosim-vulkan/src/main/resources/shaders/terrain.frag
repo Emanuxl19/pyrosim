@@ -7,6 +7,11 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 eye;
 } frame;
 
+// camada desenhada: x, y = largura e altura da grade; z = opções (bit 0: pode mostrar o observado; bit 1: sem fogo)
+layout(push_constant) uniform Layer {
+    vec4 grid;
+} layer;
+
 // estado da simulação: um byte por célula, quatro células por uint (little-endian)
 layout(std430, set = 0, binding = 1) readonly buffer State {
     uint words[];
@@ -51,7 +56,7 @@ const vec3 COVER[12] = vec3[12](
     vec3(0.55, 0.58, 0.45));  // musgo e líquen
 
 uint cellByte(ivec2 cell, bool fromSurface) {
-    uint index = uint(cell.y * int(frame.params.y) + cell.x);
+    uint index = uint(cell.y * int(layer.grid.x) + cell.x);
     uint word = fromSurface ? surface.words[index >> 2] : state.words[index >> 2];
     return (word >> ((index & 3u) * 8u)) & 0xFFu;
 }
@@ -72,11 +77,12 @@ vec3 withHaze(vec3 color) {
 }
 
 void main() {
-    ivec2 gridMax = ivec2(int(frame.params.y) - 1, int(frame.params.z) - 1);
+    ivec2 gridMax = ivec2(int(layer.grid.x) - 1, int(layer.grid.y) - 1);
+    uint options = uint(layer.grid.z);
     ivec2 cell = clamp(ivec2(floor(vCell + 0.5)), ivec2(0), gridMax);
     uint s = cellByte(cell, false);
     uint code = cellByte(cell, true);
-    bool showObserved = (uint(frame.params.w) & 1u) != 0u && (code & OBSERVED_BIT) != 0u;
+    bool showObserved = (uint(frame.params.w) & 1u) != 0u && (options & 1u) != 0u && (code & OBSERVED_BIT) != 0u;
     uint kind = code & 127u;
     float noise = cellNoise(cell);
 
@@ -120,7 +126,7 @@ void main() {
 
     // só visual: o calor da frente avermelha as células vizinhas, senão a frente (uma célula) some de longe
     bool nearFire = false;
-    for (int dy = -1; dy <= 1; dy++) {
+    for (int dy = (options & 2u) != 0u ? 2 : -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {
             if (cellByte(clamp(cell + ivec2(dx, dy), ivec2(0), gridMax), false) == 1u) {
                 nearFire = true;

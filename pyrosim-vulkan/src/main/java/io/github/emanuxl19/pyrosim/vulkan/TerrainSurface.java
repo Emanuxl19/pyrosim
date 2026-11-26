@@ -2,6 +2,7 @@ package io.github.emanuxl19.pyrosim.vulkan;
 
 import io.github.emanuxl19.pyrosim.core.CellState;
 import io.github.emanuxl19.pyrosim.core.Landscape;
+import java.util.function.IntPredicate;
 
 /**
  * O que não muda durante a simulação, um byte por célula, para o shader pintar o terreno. Nos 7 bits de baixo, o tipo
@@ -34,10 +35,21 @@ public final class TerrainSurface {
      * @param observedBurned onde a área queimada observada marcou queima; {@code null} se não houver
      */
     public static byte[] encode(Landscape landscape, byte[] landCover, boolean[] observedBurned) {
+        if (observedBurned != null && observedBurned.length != landscape.cellCount()) {
+            throw new IllegalArgumentException("a máscara precisa de uma posição por célula (" + landscape.cellCount()
+                    + ")");
+        }
+        return encodeWithObserved(landscape, landCover, observedBurned == null ? null : i -> observedBurned[i]);
+    }
+
+    /**
+     * O mesmo, com o queimado observado dado por célula ({@code y * largura + x}), sem montar a máscara inteira: no
+     * quadro de 2048², são 4 MB a menos.
+     */
+    public static byte[] encodeWithObserved(Landscape landscape, byte[] landCover, IntPredicate observedBurned) {
         int cells = landscape.cellCount();
-        if (landCover != null && landCover.length != cells
-                || observedBurned != null && observedBurned.length != cells) {
-            throw new IllegalArgumentException("as classes e a máscara precisam de uma posição por célula (" + cells + ")");
+        if (landCover != null && landCover.length != cells) {
+            throw new IllegalArgumentException("as classes precisam de uma posição por célula (" + cells + ")");
         }
         byte[] initial = landscape.initialState();
         float[] fuel = landscape.fuel();
@@ -48,7 +60,7 @@ public final class TerrainSurface {
                 kind = initial[i] == CellState.NON_BURNABLE ? WATER
                         : FUEL_BASE + Math.round(Math.max(0f, Math.min(1f, fuel[i])) * 100);
             }
-            if (observedBurned != null && observedBurned[i]) {
+            if (observedBurned != null && observedBurned.test(i)) {
                 kind |= OBSERVED;
             }
             surface[i] = (byte) kind;
