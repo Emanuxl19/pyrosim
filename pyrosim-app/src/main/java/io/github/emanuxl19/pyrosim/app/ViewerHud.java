@@ -7,6 +7,7 @@ import io.github.emanuxl19.pyrosim.geo.BurnedAreaComparison;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.FuelTable;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
+import io.github.emanuxl19.pyrosim.geo.OsmXml;
 import io.github.emanuxl19.pyrosim.vulkan.FontAtlas;
 import io.github.emanuxl19.pyrosim.vulkan.OrbitCamera;
 import io.github.emanuxl19.pyrosim.vulkan.OverlayBatch;
@@ -91,6 +92,8 @@ final class ViewerHud {
     private final boolean[] markerRegional;
     private final Vector3f[] boxOutline;
     private final RegionalMap regional;
+    /** Se a superfície tem as ruas e zonas do OpenStreetMap (legenda e crédito). */
+    private final boolean osm;
     private final List<MapPlaces.Placed> regionalPlaces;
     private final Vector3f[] regionalPlaceWorld;
     /** Projetor do quadro atual e um par reaproveitado para os marcadores (milhares por quadro). */
@@ -104,9 +107,12 @@ final class ViewerHud {
      * @param regional  mapa de 300 km em volta, com as cidades e os focos de fora do quadro; {@code null} se não houver
      */
     ViewerHud(Landscape landscape, GeoGrid grid, byte[] landCover, float exaggeration, MapArea area,
-              MonthScenario month, SpreadMode mode, float[] factors, byte[] surface, RegionalMap regional) {
+              MonthScenario month, SpreadMode mode, float[] factors, byte[] surface, RegionalMap regional,
+              List<OsmXml.Place> osmPlaces, boolean osm) {
         this.regional = regional;
+        this.osm = osm;
         this.regionalPlaces = regional == null ? List.of()
+                : osmPlaces != null ? fromOsm(osmPlaces, regional.grid)
                 : MapPlaces.inside(MapPlaces.REGIONAL, regional.grid, regional.landCover);
         this.regionalPlaceWorld = regionalPlaces.stream()
                 .map(p -> worldOfRegionalCell(p.cellX(), p.cellY(), 60)).toArray(Vector3f[]::new);
@@ -384,13 +390,47 @@ final class ViewerHud {
         }
     }
 
+    /**
+     * Cidades, vilas e povoados do OpenStreetMap no mapa regional, menos os que o quadro simulado já nomeia: cidade e
+     * vila viram {@link MapPlaces.Kind#CITY}; povoado, {@link MapPlaces.Kind#LANDMARK} (letra pequena, só de perto).
+     */
+    private static List<MapPlaces.Placed> fromOsm(List<OsmXml.Place> places, GeoGrid grid) {
+        java.util.Set<String> named = new java.util.HashSet<>();
+        for (MapPlaces.Place p : MapPlaces.ALL) {
+            named.add(p.name());
+        }
+        List<MapPlaces.Placed> placed = new ArrayList<>();
+        for (OsmXml.Place p : places) {
+            var cell = grid.cellOf(p.latitude(), p.longitude());
+            if (cell.isEmpty() || named.contains(p.name())) {
+                continue;
+            }
+            MapPlaces.Kind kind = p.kind().equals("village") ? MapPlaces.Kind.LANDMARK : MapPlaces.Kind.CITY;
+            placed.add(new MapPlaces.Placed(new MapPlaces.Place(p.name(), p.latitude(), p.longitude(), kind),
+                    cell.get().x(), cell.get().y()));
+        }
+        return placed;
+    }
+
     private void drawLabels(OverlayBatch b, OrbitCamera camera, int width, int height) {
+        // de longe, só as cidades; zonas, pontos conhecidos e povoados aparecem de perto
+        boolean near = camera.distance() < 45_000;
         for (int i = 0; i < regionalPlaces.size(); i++) {
+            boolean village = regionalPlaces.get(i).place().kind() == MapPlaces.Kind.LANDMARK;
+            if (village && !near) {
+                continue;
+            }
             float[] p = project(regionalPlaceWorld[i], new float[2]);
             if (onScreen(p, width, height)) {
-                b.circle(p[0], p[1], 4, 0xFF101418);
-                b.circle(p[0], p[1], 2.8f, 0xFFE0E0E0);
-                b.textWithShadow(p[0] + 7, p[1] - 10, regionalPlaces.get(i).place().name(), TextSize.BODY, 0xFFE0E0E0);
+                String name = regionalPlaces.get(i).place().name();
+                if (village) {
+                    b.circle(p[0], p[1], 2.5f, 0xFFD0D0D0);
+                    b.textWithShadow(p[0] + 5, p[1] - 8, name, TextSize.SMALL, 0xFFD0D0D0);
+                } else {
+                    b.circle(p[0], p[1], 4, 0xFF101418);
+                    b.circle(p[0], p[1], 2.8f, 0xFFE0E0E0);
+                    b.textWithShadow(p[0] + 7, p[1] - 10, name, TextSize.BODY, 0xFFE0E0E0);
+                }
             }
         }
         for (int i = 0; i < places.size(); i++) {
@@ -411,8 +451,17 @@ final class ViewerHud {
                     b.textWithShadow(p[0] - w / 2, p[1] - 9, name, TextSize.BODY, RIVER);
                 }
                 case LANDMARK -> {
-                    b.circle(p[0], p[1], 4, TITLE);
-                    b.textWithShadow(p[0] + 7, p[1] - 10, name, TextSize.SMALL, 0xFFFFE0B2);
+                    if (near) {
+                        b.circle(p[0], p[1], 4, TITLE);
+                        b.textWithShadow(p[0] + 7, p[1] - 10, name, TextSize.SMALL, 0xFFFFE0B2);
+                    }
+                }
+                case ZONE -> {
+                    if (near) {
+                        // nome de área: letra grande, translúcida, centrada, sem ponto
+                        float w = b.font().width(name.toUpperCase(PT_BR), TextSize.TITLE);
+                        b.textWithShadow(p[0] - w / 2, p[1] - 12, name.toUpperCase(PT_BR), TextSize.TITLE, 0xB0FFFFFF);
+                    }
                 }
             }
         }
@@ -642,6 +691,12 @@ final class ViewerHud {
                 new Object[] {0xFFB8B366, "Agricultura", 0f}, new Object[] {0xFF668C61, "Área alagável", 0f},
                 new Object[] {0xFFA8A199, "Cidade", 0f}, new Object[] {0xFF1A4257, "Água", 0f},
                 new Object[] {0xFF2B2624, "Queimado (simulação)", 0f}, new Object[] {0xFFFF6F00, "Fogo ativo", 0f}));
+        if (osm) {
+            items.add(new Object[] {0xFF4D4D52, "Rua (OSM)", 0f});
+            items.add(new Object[] {0xFF787369, "Via principal (OSM)", 0f});
+            items.add(new Object[] {0xFF8F96A3, "Zona industrial ou comercial", 0f});
+            items.add(new Object[] {0xFF99A680, "Aeroporto", 0f});
+        }
         if (month != null) {
             items.add(new Object[] {FOCUS_TODAY, "Foco VIIRS de hoje", 6f});
             items.add(new Object[] {FOCUS_PAST, "Foco de outro dia", 3f});
@@ -652,7 +707,9 @@ final class ViewerHud {
         FontAtlas font = b.font();
         float rowHeight = font.lineHeight(TextSize.SMALL) + 2;
         int rows = (items.size() + 1) / 2;
-        float h = PAD + font.lineHeight(TextSize.LABEL) + 4 + rows * rowHeight + PAD;
+        // a licença ODbL do OpenStreetMap pede o crédito junto do mapa
+        float credit = osm ? rowHeight : 0;
+        float h = PAD + font.lineHeight(TextSize.LABEL) + 4 + rows * rowHeight + credit + PAD;
         b.rect(x, y, w, h, PANEL);
         b.frame(x, y, w, h, 1, BORDER);
         b.rect(x, y, 3, h, TITLE);
@@ -670,6 +727,10 @@ final class ViewerHud {
                 b.rect(ix, iy + 3, 14, rowHeight - 7, color);
             }
             b.text(ix + 20, iy, (String) items.get(i)[1], TextSize.SMALL, TEXT);
+        }
+        if (osm) {
+            b.text(x + PAD + 2, top + rows * rowHeight, "Ruas e zonas: © colaboradores do OpenStreetMap", TextSize.SMALL,
+                    MUTED);
         }
     }
 

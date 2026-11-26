@@ -21,7 +21,9 @@ final class MapPlaces {
         /** Vai para a água mais próxima. */
         RIVER,
         /** Fica onde está. */
-        LANDMARK
+        LANDMARK,
+        /** Nome de uma área (as zonas de Manaus): fica onde está, em letra grande e sem ponto. */
+        ZONE
     }
 
     record Place(String name, double latitude, double longitude, Kind kind) {
@@ -41,7 +43,22 @@ final class MapPlaces {
             new Place("Aeroporto Eduardo Gomes", -3.039, -60.050, Kind.LANDMARK),
             new Place("Rio Negro", -3.080, -60.150, Kind.RIVER),
             new Place("Rio Solimões", -3.220, -60.050, Kind.RIVER),
-            new Place("Rio Amazonas", -3.130, -59.720, Kind.RIVER));
+            new Place("Rio Amazonas", -3.130, -59.720, Kind.RIVER),
+            // pontos conhecidos e as seis zonas administrativas de Manaus, em posições aproximadas
+            new Place("Teatro Amazonas", -3.1303, -60.0235, Kind.LANDMARK),
+            new Place("Arena da Amazônia", -3.0832, -60.0281, Kind.LANDMARK),
+            new Place("Porto de Manaus", -3.1386, -60.0253, Kind.LANDMARK),
+            new Place("Ponte Rio Negro", -3.128, -60.093, Kind.LANDMARK),
+            new Place("UFAM", -3.097, -59.968, Kind.LANDMARK),
+            new Place("Ponta Negra", -3.063, -60.105, Kind.LANDMARK),
+            new Place("Reserva Ducke", -2.955, -59.935, Kind.LANDMARK),
+            new Place("Distrito Industrial", -3.120, -59.970, Kind.ZONE),
+            new Place("Zona Norte", -3.020, -60.005, Kind.ZONE),
+            new Place("Zona Leste", -3.060, -59.940, Kind.ZONE),
+            new Place("Zona Sul", -3.118, -60.005, Kind.ZONE),
+            new Place("Zona Centro-Sul", -3.095, -60.015, Kind.ZONE),
+            new Place("Zona Oeste", -3.090, -60.075, Kind.ZONE),
+            new Place("Zona Centro-Oeste", -3.068, -60.045, Kind.ZONE));
 
     /** Cidades do mapa regional de 300 km, fora do quadro simulado. */
     static final List<Place> REGIONAL = List.of(
@@ -80,7 +97,7 @@ final class MapPlaces {
         int wanted = switch (p.kind()) {
             case CITY -> URBAN;
             case RIVER -> WATER;
-            case LANDMARK -> -1;
+            case LANDMARK, ZONE -> -1;
         };
         if (wanted < 0 || (landCover[cell.y() * grid.width() + cell.x()] & 0xFF) == wanted) {
             return new Placed(p, cell.x(), cell.y());

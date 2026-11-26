@@ -58,6 +58,29 @@ class MapPlacesTest {
     }
 
     @Test
+    void zonasDeManausEPontosConhecidosFicamNoQuadroSemProcurarCelula() {
+        var manaus = MapArea.MANAUS.grid;
+        byte[] classes = new byte[manaus.width() * manaus.height()];
+        // uma célula urbana 5 células a leste do ponto da Zona Norte: a zona não pode ir para ela
+        var pontoNorte = manaus.cellOf(-3.020, -60.005).orElseThrow();
+        classes[pontoNorte.y() * manaus.width() + pontoNorte.x() + 5] = 50;
+        var lugares = MapPlaces.inside(manaus, classes);
+
+        assertThat(lugares).extracting(p -> p.place().name())
+                .contains("Zona Norte", "Zona Sul", "Zona Leste", "Zona Oeste", "Zona Centro-Sul", "Zona Centro-Oeste",
+                        "Teatro Amazonas", "Ponte Rio Negro", "Distrito Industrial");
+        // as teclas de 1 a 8 continuam nos mesmos lugares
+        assertThat(lugares.subList(0, 8)).extracting(p -> p.place().name()).containsExactly("Manaus", "Iranduba",
+                "Careiro da Várzea", "Encontro das Águas", "Aeroporto Eduardo Gomes", "Rio Negro", "Rio Solimões",
+                "Rio Amazonas");
+        // zona não procura célula de cidade: fica no ponto dado
+        var norte = lugares.stream().filter(p -> p.place().name().equals("Zona Norte")).findFirst().orElseThrow();
+        assertThat(norte.place().kind()).isEqualTo(MapPlaces.Kind.ZONE);
+        assertThat(manaus.cellOf(norte.place().latitude(), norte.place().longitude()).orElseThrow().x())
+                .isEqualTo(norte.cellX());
+    }
+
+    @Test
     void distanciaEmQuilometrosPeloWgs84() {
         // um grau de latitude no equador tem ~110,6 km
         assertThat(MapPlaces.distanceKm(0, -60, 1, -60)).isCloseTo(110.6, within(0.3));

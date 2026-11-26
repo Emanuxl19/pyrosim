@@ -11,6 +11,8 @@ import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.geo.BurnedAreaComparison;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
+import io.github.emanuxl19.pyrosim.geo.OsmMap;
+import io.github.emanuxl19.pyrosim.geo.OsmXml;
 import io.github.emanuxl19.pyrosim.gpu.GpuFireEngine;
 import io.github.emanuxl19.pyrosim.gpu.GpuSupport;
 import io.github.emanuxl19.pyrosim.vulkan.FontAtlas;
@@ -21,6 +23,7 @@ import io.github.emanuxl19.pyrosim.vulkan.TerrainPicker;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainRenderer;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainSurface;
 import io.github.emanuxl19.pyrosim.vulkan.VulkanContext;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -155,6 +158,7 @@ public final class FireViewer {
         boolean selectStrongest = false;
         boolean memory = false;
         boolean withRegion = true;
+        boolean withOsm = true;
         Float exaggeration = null;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
@@ -192,6 +196,8 @@ public final class FireViewer {
                 memory = true;
             } else if (arg.equals("--region=off")) {
                 withRegion = false;
+            } else if (arg.equals("--osm=off")) {
+                withOsm = false;
             } else if (arg.startsWith("--exaggeration=")) {
                 exaggeration = Float.parseFloat(arg.substring(15));
             } else {
@@ -275,6 +281,31 @@ public final class FireViewer {
             surface = TerrainSurface.encode(landscape, null, null);
             defaultExaggeration = DEMO_EXAGGERATION;
         }
+        // ruas, zonas e nomes do OpenStreetMap: só para o desenho; sem o Overpass, a janela abre sem eles
+        boolean osmLoaded = false;
+        List<OsmXml.Place> osmPlaces = null;
+        if (withOsm && grid != null) {
+            try {
+                System.out.println("carregando ruas e zonas do OpenStreetMap...");
+                TerrainSurface.overlayOsm(surface, OsmMap.city(grid));
+                osmLoaded = true;
+            } catch (IOException e) {
+                System.out.println("sem as ruas do OpenStreetMap: " + e.getMessage());
+            }
+        }
+        byte[] regionalSurface = null;
+        if (regional != null) {
+            regionalSurface = TerrainSurface.encode(regional.landscape, regional.landCover, null);
+            if (withOsm) {
+                try {
+                    OsmMap.Regional roads = OsmMap.regional(regional.grid);
+                    TerrainSurface.overlayOsm(regionalSurface, roads.roads());
+                    osmPlaces = roads.places();
+                } catch (IOException e) {
+                    System.out.println("sem as estradas do mapa regional: " + e.getMessage());
+                }
+            }
+        }
         MemoryProbe.Sample loaded = memory ? MemoryProbe.sample("cenario carregado", true) : null;
         if (loaded != null) {
             System.out.println(MemoryProbe.describe(loaded, null));
@@ -288,7 +319,8 @@ public final class FireViewer {
             viewer.showObserved = observed;
             if (font != null) {
                 viewer.hud = new ViewerHud(landscape, grid, landCover, viewer.meshExaggeration, hudArea,
-                        month == null ? null : month.scenario(), mode, factors, month == null ? null : surface, regional);
+                        month == null ? null : month.scenario(), mode, factors, month == null ? null : surface, regional,
+                        osmPlaces, osmLoaded);
                 viewer.batch = new OverlayBatch(font);
                 List<String> names = viewer.hud.placeNames();
                 for (int i = 0; i < Math.min(8, names.size()); i++) {
@@ -319,12 +351,13 @@ public final class FireViewer {
                 mesh = null;
                 viewer.renderer = renderer;
                 renderer.setShowObserved(observed);
+                renderer.setOsmCity(osmLoaded);
                 float detailSize = side * landscape.cellSizeMeters();
                 if (regional != null) {
                     // o mapa regional em volta, com um buraco onde o quadro simulado fica
                     GeoGrid g = regional.grid;
                     renderer.addContextLayer(regional.mesh(grid, viewer.meshExaggeration), g.width(), g.height(),
-                            TerrainSurface.encode(regional.landscape, regional.landCover, null),
+                            regionalSurface,
                             regional.landscape.initialState());
                     float regionalHalf = g.width() * g.cellSizeMeters() / 2;
                     viewer.camera.setBounds(-regionalHalf, regionalHalf, -regionalHalf, regionalHalf);
