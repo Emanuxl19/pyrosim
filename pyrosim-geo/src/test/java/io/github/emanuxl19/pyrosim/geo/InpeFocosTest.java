@@ -96,6 +96,18 @@ class InpeFocosTest {
     }
 
     @Test
+    void leituraComAGradeDaOMesmoResultadoQueOFiltroDeDentro() throws IOException {
+        var grade = new GeoGrid(-3.387, -59.848, 512, 512, 30f);
+
+        List<FireDetection> comGrade = InpeFocos.read(gravar(), grade, InpeFocos.viirs());
+
+        assertThat(comGrade).isEqualTo(InpeFocos.read(gravar(), InpeFocos.inside(grade).and(InpeFocos.viirs())));
+        assertThat(comGrade).hasSize(2);
+        // grade longe de todos os focos: nada
+        assertThat(InpeFocos.read(gravar(), new GeoGrid(-20.0, -45.0, 10, 10, 30f), f -> true)).isEmpty();
+    }
+
+    @Test
     void viirsSemONoaa21ContaIgualEmTodosOsAnos() throws IOException {
         Path arquivo = pasta.resolve("constelacao.csv");
         Files.writeString(arquivo, """

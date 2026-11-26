@@ -117,6 +117,16 @@ public final class InpeFocos {
      * Um {@code .zip} é lido direto do primeiro CSV de dentro, sem extrair para o disco.
      */
     public static List<FireDetection> read(Path file, Predicate<FireDetection> filter) throws IOException {
+        return read(file, null, filter);
+    }
+
+    /**
+     * Só os focos dentro da grade que passam no filtro. Antes de separar as colunas, lê a latitude e a longitude da
+     * linha e pula as que caem fora da caixa da grade: num arquivo do Brasil inteiro, quase todas. Separar cada linha
+     * em 16 colunas alocava uns 2 GB por leitura de um mês (fase 20).
+     */
+    public static List<FireDetection> read(Path file, GeoGrid grid, Predicate<FireDetection> filter)
+            throws IOException {
         try (InputStream raw = open(file);
              BufferedReader reader = new BufferedReader(new InputStreamReader(raw, StandardCharsets.UTF_8))) {
             String header = reader.readLine();
@@ -133,9 +143,13 @@ public final class InpeFocos {
             int daysWithoutRain = columns.indexOf("numero_dias_sem_chuva");
             int fireRisk = columns.indexOf("risco_fogo");
 
+            Predicate<FireDetection> accept = grid == null ? filter : inside(grid).and(filter);
             List<FireDetection> detections = new ArrayList<>();
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                 if (line.isBlank()) {
+                    continue;
+                }
+                if (grid != null && !inBox(line, lat, lon, grid)) {
                     continue;
                 }
                 String[] f = line.split(",", -1);
@@ -148,12 +162,32 @@ public final class InpeFocos {
                         frp >= 0 && !f[frp].isBlank() ? Float.valueOf(f[frp].trim()) : null,
                         optional(f, daysWithoutRain),
                         optional(f, fireRisk));
-                if (filter.test(detection)) {
+                if (accept.test(detection)) {
                     detections.add(detection);
                 }
             }
             return detections;
         }
+    }
+
+    /** Se a latitude e a longitude da linha caem na caixa da grade (com folga de um milionésimo de grau). */
+    private static boolean inBox(String line, int latColumn, int lonColumn, GeoGrid grid) {
+        double latitude = Double.parseDouble(field(line, latColumn).trim());
+        if (latitude < grid.south() - 1e-6 || latitude > grid.north() + 1e-6) {
+            return false;
+        }
+        double longitude = Double.parseDouble(field(line, lonColumn).trim());
+        return longitude >= grid.west() - 1e-6 && longitude <= grid.east() + 1e-6;
+    }
+
+    /** A coluna {@code index} da linha, sem separar as outras. */
+    private static String field(String line, int index) {
+        int start = 0;
+        for (int i = 0; i < index; i++) {
+            start = line.indexOf(',', start) + 1;
+        }
+        int end = line.indexOf(',', start);
+        return line.substring(start, end < 0 ? line.length() : end);
     }
 
     /** Valor da coluna, ou {@code null} se a coluna não existe, está vazia ou tem o -999 que o INPE usa para ausente. */
