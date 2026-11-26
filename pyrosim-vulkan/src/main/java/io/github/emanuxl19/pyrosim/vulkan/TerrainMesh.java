@@ -2,6 +2,7 @@ package io.github.emanuxl19.pyrosim.vulkan;
 
 import io.github.emanuxl19.pyrosim.core.Landscape;
 import java.util.Arrays;
+import java.util.function.IntPredicate;
 
 /**
  * Malha do terreno: um vértice a cada {@code stride} células e dois triângulos por quadrado entre quatro vértices
@@ -46,6 +47,17 @@ public final class TerrainMesh {
 
     /** A malha com passo, sem os quadrados que o filtro tira ({@code null} mantém todos). */
     public static TerrainMesh build(Landscape landscape, float verticalExaggeration, int stride, QuadFilter skip) {
+        return build(landscape, verticalExaggeration, stride, skip, null, 0);
+    }
+
+    /**
+     * A malha com o relevo aplainado onde {@code flatten} diz (cidade, ruas, água): o SRTM mede o topo dos telhados e da
+     * copa, e o exagero vertical transforma isso em morro. Em cada vértice, a fração dessas células no bloco dele mistura
+     * a média do bloco com a média larga, de raio {@code flattenRadius} células. Só o desenho: a simulação usa o relevo
+     * do terreno como ele é.
+     */
+    public static TerrainMesh build(Landscape landscape, float verticalExaggeration, int stride, QuadFilter skip,
+                                    IntPredicate flatten, int flattenRadius) {
         if (stride < 1) {
             throw new IllegalArgumentException("o passo da malha precisa ser pelo menos 1: " + stride);
         }
@@ -55,6 +67,14 @@ public final class TerrainMesh {
         int[] columns = positions(width, stride);
         int[] rows = positions(height, stride);
         float[] elevation = blockMeans(landscape, columns, rows, stride / 2);
+        if (flatten != null) {
+            float[] wide = blockMeans(landscape, columns, rows, flattenRadius);
+            // a fração é medida numa janela de metade do raio largo: as manchas de mata no meio da cidade também alisam
+            float[] fraction = flatFraction(landscape, columns, rows, Math.max(stride / 2, flattenRadius / 2), flatten);
+            for (int k = 0; k < elevation.length; k++) {
+                elevation[k] += (wide[k] - elevation[k]) * fraction[k];
+            }
+        }
         float halfWidth = (width - 1) / 2f;
         float halfHeight = (height - 1) / 2f;
 
@@ -126,6 +146,28 @@ public final class TerrainMesh {
             positions[count] = size - 1;
         }
         return positions;
+    }
+
+    /** Fração das células do bloco de raio {@code radius} em volta de cada vértice que o filtro aplaina. */
+    private static float[] flatFraction(Landscape landscape, int[] columns, int[] rows, int radius,
+                                        IntPredicate flatten) {
+        int width = landscape.width();
+        int height = landscape.height();
+        float[] fraction = new float[columns.length * rows.length];
+        for (int j = 0; j < rows.length; j++) {
+            for (int i = 0; i < columns.length; i++) {
+                int flat = 0;
+                int cells = 0;
+                for (int y = Math.max(rows[j] - radius, 0); y <= Math.min(rows[j] + radius, height - 1); y++) {
+                    for (int x = Math.max(columns[i] - radius, 0); x <= Math.min(columns[i] + radius, width - 1); x++) {
+                        flat += flatten.test(y * width + x) ? 1 : 0;
+                        cells++;
+                    }
+                }
+                fraction[j * columns.length + i] = flat / (float) cells;
+            }
+        }
+        return fraction;
     }
 
     /** Média da elevação no bloco de raio {@code radius} em volta de cada vértice, com somas acumuladas em linha. */

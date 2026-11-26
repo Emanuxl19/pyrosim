@@ -96,6 +96,27 @@ class TerrainMeshTest {
     }
 
     @Test
+    void celulasAplainadasUsamAMediaLargaEORestoFicaComoEstava() {
+        // 21 x 1: relevo em zigue-zague (0 e 40 m) só nas colunas 8 a 12, que são cidade
+        var terreno = Landscape.flat(21, 1, 30f, 1f, 0f);
+        for (int x = 8; x <= 12; x++) {
+            terreno.setElevation(x, 0, x % 2 == 0 ? 40f : 0f);
+        }
+        java.util.function.IntPredicate cidade = i -> i >= 8 && i <= 12;
+
+        float[] liso = TerrainMesh.build(terreno, 1f, 1, null, cidade, 10).vertices();
+        float[] cru = TerrainMesh.build(terreno, 1f).vertices();
+
+        // na coluna 10 (cidade): 5 das 11 células da janela de raio 5 são cidade, e a mistura vai dos 40 m crus
+        // para a média de 21 colunas (3 x 40 m / 21) em 5/11
+        assertThat(liso[10 * F + 1]).isCloseTo(40f + (120f / 21 - 40f) * 5 / 11, within(1e-4f));
+        assertThat(cru[10 * F + 1]).isEqualTo(40f);
+        // longe da cidade, o relevo não muda
+        assertThat(liso[1]).isEqualTo(cru[1]);
+        assertThat(liso[20 * F + 1]).isEqualTo(cru[20 * F + 1]);
+    }
+
+    @Test
     void terrenoPlanoTemNormalParaCima() {
         float[] v = TerrainMesh.build(Landscape.flat(4, 4, 10f, 1f, 0f), 1f).vertices();
 

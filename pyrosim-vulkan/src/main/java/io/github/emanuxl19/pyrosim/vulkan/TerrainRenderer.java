@@ -180,6 +180,28 @@ public final class TerrainRenderer implements AutoCloseable {
         exaggerationRatio = ratio;
     }
 
+    /**
+     * Troca a superfície da camada principal (outro mês: o queimado observado muda), do mesmo tamanho. Espera a GPU
+     * terminar os quadros em andamento antes de copiar.
+     */
+    public void updateSurface(byte[] surface) {
+        if (surface.length != cellCount) {
+            throw new IllegalArgumentException("a superfície precisa de um byte por célula: " + surface.length);
+        }
+        ctx.waitIdle();
+        ByteBuffer bytes = paddedBytes(surface);
+        DeviceBuffer staging = ctx.createBuffer(bytes.remaining(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        MemoryUtil.memCopy(MemoryUtil.memAddress(bytes), staging.mapped(), bytes.remaining());
+        ctx.submitNow(cmd -> {
+            try (MemoryStack stack = stackPush()) {
+                VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack).size(bytes.remaining());
+                vkCmdCopyBuffer(cmd, staging.handle(), surfaceBuffer.handle(), region);
+            }
+        });
+        staging.destroy(ctx.device);
+    }
+
     /** Avise quando a superfície tiver as ruas do OpenStreetMap ({@link TerrainSurface#overlayOsm}). */
     public void setOsmCity(boolean osm) {
         osmOption = osm ? LAYER_OSM : 0;
@@ -201,6 +223,11 @@ public final class TerrainRenderer implements AutoCloseable {
             throw new IllegalStateException("a swapchain desta GPU não permite copiar a imagem da tela");
         }
         pendingCapture = file;
+    }
+
+    /** Se ainda há uma captura pedida que não foi gravada (com a janela minimizada, nenhum quadro é desenhado). */
+    public boolean capturePending() {
+        return pendingCapture != null;
     }
 
     public float aspectRatio() {
