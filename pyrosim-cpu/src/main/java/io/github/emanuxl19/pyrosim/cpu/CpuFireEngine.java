@@ -118,6 +118,15 @@ public final class CpuFireEngine implements FireSimulation {
     }
 
     @Override
+    public void snapshotInto(byte[] target) {
+        if (target.length != current.length) {
+            throw new IllegalArgumentException("array com " + target.length + " posições para " + current.length
+                    + " células");
+        }
+        System.arraycopy(current, 0, target, 0, current.length);
+    }
+
+    @Override
     public void restore(byte[] state, long stepCount) {
         if (state.length != current.length) {
             throw new IllegalArgumentException(

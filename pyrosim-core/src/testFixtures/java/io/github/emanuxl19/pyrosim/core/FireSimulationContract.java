@@ -211,6 +211,35 @@ public abstract class FireSimulationContract {
     }
 
     @Test
+    void snapshotIntoCopiaOMesmoEstadoNoArrayDadoSemGuardarReferencia() {
+        var terreno = Landscape.flat(48, 48, 10f, 0.9f, 0.1f);
+        terreno.setBarrier(0, 0);
+        var motor = motor(terreno, new Weather(3f, 1f), REALISTA, 5L);
+        motor.ignite(24, 24);
+        for (int passo = 0; passo < 8; passo++) {
+            motor.step();
+        }
+        byte[] reaproveitado = new byte[48 * 48];
+
+        motor.snapshotInto(reaproveitado);
+        assertThat(reaproveitado).containsExactly(motor.snapshot());
+
+        // o array é do chamador: mexer nele não muda o motor, e o próximo passo não muda o array
+        reaproveitado[24 * 48 + 24] = UNBURNED;
+        assertThat(motor.stateAt(24, 24)).isNotEqualTo(UNBURNED);
+        byte[] antes = reaproveitado.clone();
+        motor.step();
+        assertThat(reaproveitado).containsExactly(antes);
+    }
+
+    @Test
+    void snapshotIntoRecusaArrayDeTamanhoErrado() {
+        var motor = motor(Landscape.flat(3, 3, 10f, 1f, 0f));
+
+        assertThatThrownBy(() -> motor.snapshotInto(new byte[8])).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void restaurarNoMeioDoIncendioContinuaExatamenteIgual() {
         var terreno = Landscape.flat(48, 48, 10f, 0.9f, 0.1f);
         var original = motor(terreno, new Weather(3f, 1f), REALISTA, 11L);

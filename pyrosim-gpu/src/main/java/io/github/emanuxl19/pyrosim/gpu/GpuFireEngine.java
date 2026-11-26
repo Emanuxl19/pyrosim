@@ -128,6 +128,15 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
         return current.toHeapArray();
     }
 
+    /** Copia do segmento nativo direto para o array, sem o array intermediário do {@code toHeapArray}. */
+    @Override
+    public void snapshotInto(byte[] target) {
+        if (target.length != cellCount) {
+            throw new IllegalArgumentException("array com " + target.length + " posições para " + cellCount + " células");
+        }
+        MemorySegment.copy(current.getSegment(), 0, MemorySegment.ofArray(target), 0, cellCount);
+    }
+
     @Override
     public void restore(byte[] state, long stepCount) {
         if (state.length != cellCount) {
