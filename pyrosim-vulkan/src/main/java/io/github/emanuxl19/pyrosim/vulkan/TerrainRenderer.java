@@ -36,9 +36,10 @@ import org.lwjgl.vulkan.*;
 public final class TerrainRenderer implements AutoCloseable {
 
     private static final int FRAMES_IN_FLIGHT = 2;
-    /** mat4 + vec4 + vec4, no layout std140 do shader. */
-    private static final int UNIFORM_BYTES = 96;
-    private static final float[] SKY = {0.55f, 0.70f, 0.85f};
+    /** mat4 + vec4 + vec4 + vec4, no layout std140 do shader. */
+    private static final int UNIFORM_BYTES = 112;
+    /** A mesma cor do céu da névoa no shader. */
+    private static final float[] SKY = {0.62f, 0.74f, 0.86f};
     private static final Vector3f TOWARD_LIGHT = new Vector3f(-1f, 1.2f, -1f).normalize();
 
     private final VulkanContext ctx;
@@ -49,6 +50,7 @@ public final class TerrainRenderer implements AutoCloseable {
     private final DeviceBuffer vertexBuffer;
     private final DeviceBuffer indexBuffer;
     private final DeviceBuffer surfaceBuffer;
+    private final OverlayRenderer overlay;
     private final long descriptorSetLayout;
     private final long pipelineLayout;
     private final long descriptorPool;
@@ -62,13 +64,24 @@ public final class TerrainRenderer implements AutoCloseable {
     private Path pendingCapture;
     private DeviceBuffer captureBuffer;
     private boolean showObserved;
+    private float hazeMeters;
+    private float exaggerationRatio = 1f;
 
     private record Frame(VkCommandBuffer commands, long imageAvailable, long fence, DeviceBuffer uniforms,
                          DeviceBuffer state, long descriptorSet) {
     }
 
-    /** @param surface superfície fixa de cada célula ({@link TerrainSurface}), indexada por {@code y * largura + x} */
+    /** Terreno sem texto por cima. */
     public TerrainRenderer(VulkanContext ctx, TerrainMesh mesh, int gridWidth, int gridHeight, byte[] surface) {
+        this(ctx, mesh, gridWidth, gridHeight, surface, null);
+    }
+
+    /**
+     * @param surface superfície fixa de cada célula ({@link TerrainSurface}), indexada por {@code y * largura + x}
+     * @param font    atlas do texto por cima do terreno ({@link OverlayBatch}); {@code null} desenha só o terreno
+     */
+    public TerrainRenderer(VulkanContext ctx, TerrainMesh mesh, int gridWidth, int gridHeight, byte[] surface,
+                           FontAtlas font) {
         this.ctx = ctx;
         this.gridWidth = gridWidth;
         this.gridHeight = gridHeight;
@@ -101,11 +114,27 @@ public final class TerrainRenderer implements AutoCloseable {
         for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
             frames[i] = createFrame();
         }
+        this.overlay = font == null ? null : new OverlayRenderer(ctx, font, swapchain.format, FRAMES_IN_FLIGHT);
     }
 
     /** Mostra ou esconde, por cima do terreno, as células marcadas como queimado observado na superfície. */
     public void setShowObserved(boolean show) {
         showObserved = show;
+    }
+
+    /** Névoa de distância: a cor vai para a do céu, com metade da mistura a {@code meters} × 0,83; 0 desliga. */
+    public void setHaze(float meters) {
+        hazeMeters = meters;
+    }
+
+    /** Exagero vertical em relação ao da malha (2 dobra as alturas e as inclinações), sem refazer a malha. */
+    public void setExaggerationRatio(float ratio) {
+        exaggerationRatio = ratio;
+    }
+
+    /** Largura e altura da tela, em pixels, para montar o lote 2D. */
+    public int[] screenSize() {
+        return new int[] {swapchain.width, swapchain.height};
     }
 
     /** Avise quando a janela mudar de tamanho: a swapchain é recriada no próximo quadro. */
@@ -133,6 +162,16 @@ public final class TerrainRenderer implements AutoCloseable {
      * @param timeSeconds    relógio para a chama tremular
      */
     public void render(byte[] state, Matrix4f viewProjection, float timeSeconds) {
+        render(state, viewProjection, null, timeSeconds, null);
+    }
+
+    /**
+     * Desenha um quadro com a névoa e o lote 2D por cima.
+     *
+     * @param eye     posição da câmera, para a névoa e o brilho da água; {@code null} desliga os dois
+     * @param batch   texto, painéis e marcadores por cima do terreno; {@code null} se não houver
+     */
+    public void render(byte[] state, Matrix4f viewProjection, Vector3f eye, float timeSeconds, OverlayBatch batch) {
         int[] size = framebufferSize();
         if (size[0] == 0 || size[1] == 0) {
             return; // janela minimizada
@@ -154,7 +193,10 @@ public final class TerrainRenderer implements AutoCloseable {
             int imageIndex = pImageIndex.get(0);
             check(vkResetFences(ctx.device, stack.longs(frame.fence)), "vkResetFences");
 
-            writeUniforms(frame, viewProjection, timeSeconds);
+            writeUniforms(frame, viewProjection, eye, timeSeconds);
+            if (overlay != null) {
+                overlay.upload(currentFrame, batch);
+            }
             MemoryUtil.memByteBuffer(frame.state.mapped(), cellCount).put(0, state, 0, cellCount);
 
             Path capture = pendingCapture;
@@ -174,11 +216,16 @@ public final class TerrainRenderer implements AutoCloseable {
         currentFrame = (currentFrame + 1) % FRAMES_IN_FLIGHT;
     }
 
-    private void writeUniforms(Frame frame, Matrix4f viewProjection, float timeSeconds) {
+    private void writeUniforms(Frame frame, Matrix4f viewProjection, Vector3f eye, float timeSeconds) {
         FloatBuffer uniforms = MemoryUtil.memFloatBuffer(frame.uniforms.mapped(), UNIFORM_BYTES / Float.BYTES);
         viewProjection.get(0, uniforms);
-        uniforms.put(16, TOWARD_LIGHT.x).put(17, TOWARD_LIGHT.y).put(18, TOWARD_LIGHT.z).put(19, 0f);
+        uniforms.put(16, TOWARD_LIGHT.x).put(17, TOWARD_LIGHT.y).put(18, TOWARD_LIGHT.z).put(19, exaggerationRatio);
         uniforms.put(20, timeSeconds).put(21, gridWidth).put(22, gridHeight).put(23, showObserved ? 1f : 0f);
+        if (eye != null) {
+            uniforms.put(24, eye.x).put(25, eye.y).put(26, eye.z).put(27, hazeMeters);
+        } else {
+            uniforms.put(24, 0f).put(25, 0f).put(26, 0f).put(27, 0f);
+        }
     }
 
     private void record(MemoryStack stack, Frame frame, int imageIndex, boolean capture) {
@@ -239,6 +286,9 @@ public final class TerrainRenderer implements AutoCloseable {
         vkCmdBindVertexBuffers(cmd, 0, stack.longs(vertexBuffer.handle()), stack.longs(0));
         vkCmdBindIndexBuffer(cmd, indexBuffer.handle(), 0, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
+        if (overlay != null) {
+            overlay.record(stack, cmd, currentFrame, swapchain.width, swapchain.height);
+        }
         vkCmdEndRendering(cmd);
 
         if (capture) {
@@ -605,6 +655,9 @@ public final class TerrainRenderer implements AutoCloseable {
     @Override
     public void close() {
         ctx.waitIdle();
+        if (overlay != null) {
+            overlay.close();
+        }
         for (Frame frame : frames) {
             vkDestroySemaphore(ctx.device, frame.imageAvailable, null);
             vkDestroyFence(ctx.device, frame.fence, null);
