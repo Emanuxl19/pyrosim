@@ -36,6 +36,8 @@ import javax.imageio.ImageIO;
  *   <li><b>D, previsão pelo tempo da série longa:</b> os focos do AQUA em Careiro previstos dia a dia pelo fator de
  *   umidade regional ({@link LocalCounts}, treinado em 2004 a 2025 sem o ano do mês), vezes a conversão do AQUA
  *   para o VIIRS medida em 2023.</li>
+ *   <li><b>E, previsão sem o tempo do mês:</b> como o D, mas só com o que se sabe no último dia do mês anterior
+ *   ({@link LocalCounts#forecastAqua}), igual em todos os dias.</li>
  * </ul>
  * O kappa (ignições por foco) é escolhido para cada mapa em ago-nov/2023, para que a área simulada bata com a
  * observada. No mapa de persistência, essa escolha é dentro da amostra, porque o mapa vem dos focos de 2023. A
@@ -249,6 +251,12 @@ public final class ForecastRun {
                     Arrays.stream(scenario(m).detectionsPerDay(InpeFocos.viirsNppNoaa20())).sum()));
         }
         report.add(localLine.toString());
+        StringBuilder forecastLine = new StringBuilder(String.format(Locale.ROOT, "nivel E, focos VIIRS previstos sem o"
+                + " tempo do mes (%s), x %.1f:", LocalCounts.FORECAST, viirsPerAqua));
+        for (YearMonth m : concat(TEST, QUIET)) {
+            forecastLine.append(String.format(Locale.ROOT, " %s %.0f |", m, viirsPerAqua * local.forecastAqua(m)));
+        }
+        report.add(forecastLine.toString());
 
         report.add("");
         report.add(String.format(Locale.ROOT, "teste (%d rodadas por variante; IoU medio +- desvio, area simulada,"
@@ -268,10 +276,12 @@ public final class ForecastRun {
                 Ensemble c = ensemble(s, map.getValue(), fromCountModel(s, k, season.get(m.getYear()),
                         regional.monthShare(RegionalCounts.TRAIN, m.getMonthValue())), MEMBERS);
                 Ensemble dLevel = ensemble(s, map.getValue(), fromLocalCounts(m, k, local, viirsPerAqua), MEMBERS);
+                Ensemble e = ensemble(s, map.getValue(), withoutMonthWeather(s, k, local, viirsPerAqua), MEMBERS);
                 report.add("    A " + row(map.getKey(), a, s));
                 report.add("    B " + row(map.getKey(), b, s));
                 report.add("    C " + row(map.getKey(), c, s));
                 report.add("    D " + row(map.getKey(), dLevel, s));
+                report.add("    E " + row(map.getKey(), e, s));
                 if (map.getKey().startsWith("persistencia") && m.equals(TEST.get(0))) {
                     String slug = map.getKey().contains("gamma") ? "concentrada" : "persistencia";
                     ImageIO.write(frequencyMap(s, a.cellFrequency()), "png",
@@ -282,6 +292,8 @@ public final class ForecastRun {
                             output.resolve("previsao-C-" + m + "-" + slug + ".png").toFile());
                     ImageIO.write(frequencyMap(s, dLevel.cellFrequency()), "png",
                             output.resolve("previsao-D-" + m + "-" + slug + ".png").toFile());
+                    ImageIO.write(frequencyMap(s, e.cellFrequency()), "png",
+                            output.resolve("previsao-E-" + m + "-" + slug + ".png").toFile());
                 }
             }
         }
@@ -302,6 +314,8 @@ public final class ForecastRun {
                             m.getMonthValue())), MEMBERS), s));
             report.add("    D " + row("persistencia de 2023", ensemble(s, persistence,
                     fromLocalCounts(m, k, local, viirsPerAqua), MEMBERS), s));
+            report.add("    E " + row("persistencia de 2023", ensemble(s, persistence,
+                    withoutMonthWeather(s, k, local, viirsPerAqua), MEMBERS), s));
         }
         report.add(String.format(Locale.ROOT, "tempo total: %.0f s", (System.nanoTime() - t0) / 1e9));
         report.forEach(System.out::println);
@@ -364,6 +378,13 @@ public final class ForecastRun {
         for (int d = 0; d < aqua.length; d++) {
             expected[d] = kappa * viirsPerAqua * aqua[d];
         }
+        return expected;
+    }
+
+    /** Nível E: kappa vezes os focos do AQUA previstos sem o tempo do mês, convertidos e iguais em todos os dias. */
+    private static double[] withoutMonthWeather(MonthScenario s, double kappa, LocalCounts local, double viirsPerAqua) {
+        double[] expected = new double[s.days()];
+        Arrays.fill(expected, kappa * viirsPerAqua * local.forecastAqua(s.month) / s.days());
         return expected;
     }
 
