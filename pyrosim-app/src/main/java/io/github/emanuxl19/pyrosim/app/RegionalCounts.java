@@ -68,9 +68,19 @@ final class RegionalCounts {
     /** De 1º de agosto a 31 de outubro: a estação das fases 9 e 10, completa em todos os anos. */
     static final int SEASON_DAYS = 92;
 
+    /** A grade de Careiro como caixa: o bloco de Careiro. */
+    static Box careiro() {
+        GeoGrid careiro = new GeoGrid(RealScenario.CAREIRO_LATITUDE, RealScenario.CAREIRO_LONGITUDE, 512, 512, 30f);
+        return new Box(careiro.south(), careiro.north(), careiro.west(), careiro.east());
+    }
+
     /** Focos do satélite de referência (AQUA_M-T) na região em cada dia de agosto a outubro do ano. */
     static int[] aquaDaily(int year) throws IOException {
-        Box box = region();
+        return aquaDaily(year, region());
+    }
+
+    /** Focos do satélite de referência (AQUA_M-T) na caixa em cada dia de agosto a outubro do ano. */
+    static int[] aquaDaily(int year, Box box) throws IOException {
         Predicate<FireDetection> inSeason = f -> box.contains(f.latitude(), f.longitude())
                 && f.timeUtc().getMonthValue() >= 8 && f.timeUtc().getMonthValue() <= 10;
         List<FireDetection> detections = new ArrayList<>();

@@ -119,3 +119,12 @@ tasks.register<JavaExec>("transfer") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
 }
+
+tasks.register<JavaExec>("localcount") {
+    group = "application"
+    description = "Testa quais variáveis de tempo preveem os focos de Careiro na série do AQUA (2004-2026)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.LocalCountRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
