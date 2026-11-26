@@ -146,6 +146,16 @@ stb_truetype. [Controles, painéis e limites](docs/fase-17.md).
 
 ![Painéis, nomes e focos](docs/img/manaus-painel-2026-09.png)
 
+**Fase 18 — Agora: novembro de 2026, mapa regional e memória (concluída).** A janela abre o mês em curso (novembro de
+2026: tempo do ERA5 até o último dia publicado, focos do INPE até hoje, sem AQ1km) e um mapa regional de 300 km em volta
+do quadro simulado, com relevo, cobertura, as cidades em volta e os focos de fora (tecla 9). A memória foi medida
+(`--memory`) e cortada sem mudar nenhum resultado: a janela passou de 169 para 18,6 MB/s de alocação e de 960 para
+545 MB de processo, e a comparação regional, de 1.709 para 490 MB. Os focos de 23 a 25/11, os três dias com
+mais focos do mês numa caixa de uns 1.000 km, estão quase todos fora dos 300 km. [Memória, mapa regional e
+novembro](docs/fase-18.md).
+
+![Mapa regional em novembro de 2026](docs/img/regional-2026-11.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -259,4 +269,5 @@ e roda na CPU.
 15. Sem o tempo do mês: quanto do nível D sobra com o que se sabe no fim do mês anterior (nível E).
 16. O 3D atualizado: a propagação calibrada na janela, num quadro de 61 km com Manaus.
 17. A interface do 3D: andar pelo mapa, nomes, focos com os seus dados e painéis.
-18. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+18. Agora: o mês em curso, o mapa regional de 300 km e a memória medida e reduzida.
+19. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
