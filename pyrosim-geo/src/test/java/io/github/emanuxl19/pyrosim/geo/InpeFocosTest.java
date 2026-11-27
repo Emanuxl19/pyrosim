@@ -206,6 +206,22 @@ class InpeFocosTest {
     }
 
     @Test
+    void recorteGuardaSoAsLinhasDaCaixaComOCabecalho() throws IOException {
+        Path arquivo = gravar();
+        GeoGrid caixa = new GeoGrid(-3.385, -59.845, 10, 10, 300f);
+        Path recorte = pasta.resolve("recorte").resolve("focos-caixa.csv");
+
+        InpeFocos.subset(arquivo, caixa, recorte);
+
+        List<String> linhas = Files.readAllLines(recorte, StandardCharsets.UTF_8);
+        assertThat(linhas).hasSize(4);
+        assertThat(linhas.get(0)).startsWith("id,lat,lon");
+        assertThat(InpeFocos.read(recorte, caixa, f -> true)).isEqualTo(InpeFocos.read(arquivo, caixa, f -> true));
+        assertThat(InpeFocos.read(recorte, f -> true)).extracting(FireDetection::municipality)
+                .doesNotContain("MANSIDÃO");
+    }
+
+    @Test
     void leOPaisDoFoco() throws IOException {
         // o arquivo da América do Sul tem as mesmas colunas; o país distingue os focos de fora do Brasil
         Path arquivo = pasta.resolve("america-do-sul.csv");

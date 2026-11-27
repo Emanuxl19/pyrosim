@@ -45,8 +45,17 @@ public final class Downloads {
 
     /** Baixa para {@code target} se ainda não estiver lá; o arquivo só aparece completo (cópia temporária + move). */
     public static Path fetchIfMissing(URI source, Path target) throws IOException {
+        return fetchIfMissing(source, target, java.util.Map.of());
+    }
+
+    /**
+     * O mesmo, com cabeçalhos a mais no pedido (a chave do PurpleAir vai no {@code X-API-Key}). Os cabeçalhos não
+     * entram nas mensagens de erro.
+     */
+    public static Path fetchIfMissing(URI source, Path target, java.util.Map<String, String> headers)
+            throws IOException {
         if (Files.notExists(target)) {
-            fetch(source, target);
+            fetch(source, target, headers);
         }
         return target;
     }
@@ -99,15 +108,20 @@ public final class Downloads {
      * (ou um minuto, no máximo cinco) e tenta de novo, até {@value #ATTEMPTS} vezes.
      */
     public static void fetch(URI source, Path target) throws IOException {
+        fetch(source, target, java.util.Map.of());
+    }
+
+    private static void fetch(URI source, Path target, java.util.Map<String, String> headers) throws IOException {
         Path parent = target.toAbsolutePath().getParent();
         Files.createDirectories(parent);
         Path partial = Files.createTempFile(parent, target.getFileName().toString(), ".part");
         try {
             HttpResponse<Path> response = null;
             for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
-                response = HTTP.send(HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(10))
-                                .header("User-Agent", USER_AGENT).build(),
-                        HttpResponse.BodyHandlers.ofFile(partial));
+                HttpRequest.Builder request = HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(10))
+                        .header("User-Agent", USER_AGENT);
+                headers.forEach(request::header);
+                response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofFile(partial));
                 if (response.statusCode() != 429 || attempt == ATTEMPTS) {
                     break;
                 }

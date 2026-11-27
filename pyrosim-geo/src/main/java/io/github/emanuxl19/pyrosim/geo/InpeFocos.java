@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -89,6 +90,61 @@ public final class InpeFocos {
     public static Path monthlySouthAmerica(YearMonth month) throws IOException {
         return monthly("focos_mensal_sa_" + month.format(MONTH), southAmericaUrl(month), southAmericaCsvUrl(month),
                 month);
+    }
+
+    /**
+     * Só as linhas do mês da América do Sul dentro da caixa, num CSV pequeno do cache (o quadrado de 2.000 km da fase
+     * 22 fica com uns 15 MB de 110 a 180 MB). O arquivo inteiro de um mês passado sai do cache depois do recorte; o do
+     * mês corrente fica, porque é baixado de novo a cada 6 horas, e o recorte acompanha.
+     */
+    public static Path monthlySouthAmerica(YearMonth month, GeoGrid box) throws IOException {
+        Path directory = Downloads.cacheRoot().resolve("inpe");
+        Path target = directory.resolve(String.format(Locale.ROOT, "focos_mensal_sa_%s_caixa_%.2f_%.2f_%.2f_%.2f.csv",
+                month.format(MONTH), box.south(), box.north(), box.west(), box.east()));
+        boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
+        if (Files.exists(target) && !(current && isOlderThan(target, CURRENT_MONTH_MAX_AGE))) {
+            return target;
+        }
+        Path whole = monthlySouthAmerica(month);
+        subset(whole, box, target);
+        if (!current) {
+            Files.deleteIfExists(whole);
+        }
+        return target;
+    }
+
+    /** Grava em {@code target} o cabeçalho e as linhas de {@code source} (CSV ou ZIP) dentro da caixa. */
+    static void subset(Path source, GeoGrid box, Path target) throws IOException {
+        Path parent = target.toAbsolutePath().getParent();
+        if (parent == null) {
+            throw new IOException("o recorte precisa de uma pasta: " + target);
+        }
+        Files.createDirectories(parent);
+        Path partial = Files.createTempFile(parent, "recorte", ".part");
+        try {
+            try (InputStream raw = open(source);
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(raw, StandardCharsets.UTF_8));
+                 var writer = Files.newBufferedWriter(partial, StandardCharsets.UTF_8)) {
+                String header = reader.readLine();
+                if (header == null) {
+                    throw new IOException("CSV de focos vazio: " + source);
+                }
+                List<String> columns = Arrays.asList(header.trim().split(","));
+                int lat = require(columns, "lat", "latitude");
+                int lon = require(columns, "lon", "longitude");
+                writer.write(header);
+                writer.newLine();
+                for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                    if (!line.isBlank() && inBox(line, lat, lon, box)) {
+                        writer.write(line);
+                        writer.newLine();
+                    }
+                }
+            }
+            Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(partial);
+        }
     }
 
     private static Path monthly(String name, String zipUrl, String csvUrl, YearMonth month) throws IOException {
