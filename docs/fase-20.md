@@ -96,8 +96,8 @@ está fora do heap da JVM e muda de uma rodada para a outra. Não achei a causa 
   afrouxam o pré-filtro são equivalentes: o filtro completo, depois dele, ainda tira os focos de fora.
 - **Mesmos focos:** a leitura com a grade deu os mesmos números de antes: 1.216 focos no quadro e 18.959 no mapa
   regional em setembro de 2026, e 814 no quadro em outubro. Um teste compara as duas leituras. A comparação regional
-  completa, que confirmaria o relatório inteiro, foi interrompida por falta de memória no sistema e fica para
-  rodar de novo.
+  completa (`:pyrosim-app:region`, 10 meses, 3 modos, Careiro e Manaus) deu o relatório idêntico ao de antes da
+  leitura nova, linha por linha, fora o tempo: 807 s, pico de 507 MB de heap.
 
 ## Limites
 
