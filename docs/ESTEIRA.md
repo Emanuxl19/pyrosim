@@ -86,6 +86,15 @@ Na fase 25, o gate rodou três vezes:
 
 Depois, a catraca subiu: core 98% e 95%.
 
+Na fase 26, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de branches do app em 22% (limite 23%): o `main` da `AfternoonWindRun` sem teste | as contas do relatório (escolha de `B`, soma dos saltos, meses em que a brasa passa a via, média das sementes, colunas de `B` e busca na grade) saíram do `main` para funções testadas; a rodada repetida deu o relatório idêntico |
+| 2 | `PASSED` | — |
+
+Depois, a catraca subiu: geo 82% e 76%.
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
