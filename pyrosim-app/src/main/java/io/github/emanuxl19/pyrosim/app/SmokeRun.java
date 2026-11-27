@@ -2,6 +2,7 @@ package io.github.emanuxl19.pyrosim.app;
 
 import io.github.emanuxl19.pyrosim.core.smoke.LatticeWind;
 import io.github.emanuxl19.pyrosim.core.smoke.PuffModel;
+import io.github.emanuxl19.pyrosim.core.smoke.WindField;
 import io.github.emanuxl19.pyrosim.geo.CamsPm25;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
@@ -51,8 +52,14 @@ public final class SmokeRun {
     /** Caixa dos sensores PurpleAir de Manaus: uns 28 km para cada lado do centro. */
     private static final double SENSOR_BOX_DEGREES = 0.25;
 
-    /** Uma configuração dos puffs. */
-    record Variant(String label, PuffModel.Parameters parameters) {
+    /**
+     * Uma configuração dos puffs. Com {@code windless}, o vento é zero: as mesmas fontes, a mesma difusão e o mesmo
+     * decaimento, para isolar o que o vento acrescenta (a ablação pedida na revisão da fase 23).
+     */
+    record Variant(String label, PuffModel.Parameters parameters, boolean windless) {
+        Variant(String label, PuffModel.Parameters parameters) {
+            this(label, parameters, false);
+        }
     }
 
     static final List<Variant> VARIANTS = List.of(
@@ -60,7 +67,8 @@ public final class SmokeRun {
             new Variant("K 2e4", new PuffModel.Parameters(2000, 2e4, 4 * 86_400, 1500, 10 * 86_400)),
             new Variant("K 1e5", new PuffModel.Parameters(2000, 1e5, 4 * 86_400, 1500, 10 * 86_400)),
             new Variant("tau 2 d", new PuffModel.Parameters(2000, 5e4, 2 * 86_400, 1500, 10 * 86_400)),
-            new Variant("tau 8 d", new PuffModel.Parameters(2000, 5e4, 8 * 86_400, 1500, 10 * 86_400)));
+            new Variant("tau 8 d", new PuffModel.Parameters(2000, 5e4, 8 * 86_400, 1500, 10 * 86_400)),
+            new Variant("base sem vento (ablacao)", PuffModel.Parameters.DEFAULT, true));
 
     /** Os dias do mapa em novembro de 2026, ao meio-dia UTC (8 h em Manaus). */
     static final int[] MAP_DAYS = {23, 24, 25, 26};
@@ -79,11 +87,11 @@ public final class SmokeRun {
     }
 
     /** O que a simulação de um mês devolve: a média do dia em Manaus e a parte de cada etiqueta, em µg/m³. */
-    record Simulated(double[] daily, double[][] byTag) {
+    record Simulated(double[] hourly, double[] daily, double[][] byTag) {
     }
 
     /** Os dados de um mês, lidos uma vez para todas as configurações. */
-    record MonthData(YearMonth month, int days, List<SmokeSources.Release> releases, LatticeWind wind,
+    record MonthData(YearMonth month, int days, List<SmokeSources.Release> releases, WindField wind,
                      double[] cams, int[] near, List<FireDetection> detections) {
     }
 
@@ -157,7 +165,8 @@ public final class SmokeRun {
             for (int v = 0; v < VARIANTS.size(); v++) {
                 boolean base = v == 0;
                 boolean mapped = base && month.equals(YearMonth.of(2026, 11));
-                Simulated s = simulate(data, VARIANTS.get(v).parameters(), mapped ? maps : null);
+                Variant variant = VARIANTS.get(v);
+                Simulated s = simulate(data, variant.parameters(), variant.windless(), mapped ? maps : null);
                 simLists.set(v, concat(simLists.get(v), s.daily()));
                 if (mapped) {
                     episode = s.byTag();
@@ -194,17 +203,29 @@ public final class SmokeRun {
         }
 
         for (String target : List.of("CAMS", "PurpleAir")) {
-            double[] obs = target.equals("CAMS") ? camsArr : purpleArr;
-            long valid = Arrays.stream(obs).filter(x -> !Double.isNaN(x)).count();
+            double[] measured = target.equals("CAMS") ? camsArr : purpleArr;
+            // a mesma amostra em todas as linhas: sem o 1o dia de cada mês, que não tem o dia anterior
+            double[] obs = measured.clone();
+            for (int i = 0; i < obs.length; i++) {
+                if (Double.isNaN(nearPrevArr[i])) {
+                    obs[i] = Double.NaN;
+                }
+            }
+            long trainDays = IntStream.range(0, obs.length).filter(i -> train[i] && !Double.isNaN(obs[i])).count();
+            long testDays = IntStream.range(0, obs.length).filter(i -> !train[i] && !Double.isNaN(obs[i])).count();
             out.println("");
-            out.println("== Contra o PM2.5 do " + target + " (media do dia, " + valid + " dias com dado; ajuste em"
-                    + " 2023-2025, teste em 2026)");
-            if (valid == 0) {
+            out.println("== Contra o PM2.5 do " + target + " (media do dia; " + trainDays + " dias de treino em"
+                    + " 2023-2025, " + testDays + " de teste em 2026, os mesmos em todas as linhas)");
+            if (trainDays == 0 || testDays == 0) {
                 out.println("sem dados");
                 continue;
             }
             out.println("| Preditor | r treino | r teste | erro teste (ug/m3) | fundo | escala |");
             out.println("|---|---:|---:|---:|---:|---:|");
+            double[] trainObs = select(obs, train);
+            double mean = Arrays.stream(trainObs).filter(x -> !Double.isNaN(x)).average().orElse(Double.NaN);
+            out.println(String.format(Locale.ROOT, "| so o fundo (media do treino) | - | - | %.1f | %.1f | - |",
+                    rmse(select(obs, not(train)), select(obs, not(train)), new double[] {mean, 0}), mean));
             for (int v = 0; v < VARIANTS.size(); v++) {
                 row(out, "puffs, " + VARIANTS.get(v).label(), simDaily[v], obs, train);
             }
@@ -214,8 +235,9 @@ public final class SmokeRun {
             if (target.equals("PurpleAir")) {
                 row(out, "CAMS", camsArr, obs, train);
             }
-            double[] fit = fit(select(simDaily[0], train), select(obs, train));
-            out.println(String.format(Locale.ROOT, "escala da base = %.2f horas de queima por deteccao", fit[1]));
+            double[] fit = fit(select(simDaily[0], train), trainObs);
+            out.println(String.format(Locale.ROOT, "escala da base = %.2f (fator de ajuste efetivo, em horas de"
+                    + " queima por deteccao)", fit[1]));
         }
 
         if (episode != null) {
@@ -254,13 +276,13 @@ public final class SmokeRun {
 
     /** Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês. */
     static MonthData load(YearMonth month, LocalDate today) throws IOException {
-        LocalDate last = month.atEndOfMonth().isBefore(today) ? month.atEndOfMonth() : today.minusDays(1);
         LocalDate spin = month.atDay(1).minusDays(SPIN_UP_DAYS);
         GeoGrid box = RegionalMap.Ring.FAR.grid;
         List<FireDetection> detections = new ArrayList<>();
         for (YearMonth m : List.of(month.minusMonths(1), month)) {
             detections.addAll(InpeFocos.read(InpeFocos.monthlySouthAmerica(m, box), box, InpeFocos.viirs()));
         }
+        LocalDate last = lastDay(month, today, detections);
         LocalDateTime from = spin.atStartOfDay();
         LocalDateTime to = last.plusDays(1).atStartOfDay();
         detections.removeIf(f -> f.timeUtc().isBefore(from) || !f.timeUtc().isBefore(to));
@@ -279,12 +301,32 @@ public final class SmokeRun {
     }
 
     /**
-     * Os puffs do mês: soltos no começo do passo em que caem, andando de meia em meia hora, e a concentração em Manaus
-     * no começo de cada hora do mês. Com {@code maps}, guarda a fumaça na grade do mapa ao meio-dia de cada dia de
-     * {@link #MAP_DAYS}.
+     * O último dia do mês na série: o fim do mês fechado; no mês aberto, ontem, ou antes, o último dia que já tem focos
+     * no arquivo do INPE. Um dia sem os focos ainda publicados entraria como dia sem fogo (revisão da fase 23).
      */
-    static Simulated simulate(MonthData data, PuffModel.Parameters parameters, List<double[]> maps) {
-        PuffModel model = new PuffModel(data.wind(), parameters);
+    static LocalDate lastDay(YearMonth month, LocalDate today, List<FireDetection> detections) {
+        if (month.atEndOfMonth().isBefore(today)) {
+            return month.atEndOfMonth();
+        }
+        LocalDate last = today.minusDays(1);
+        LocalDate latest = detections.stream().map(f -> f.timeUtc().toLocalDate())
+                .filter(d -> YearMonth.from(d).equals(month)).max(LocalDate::compareTo)
+                .orElse(month.atDay(1).minusDays(1));
+        return latest.isBefore(last) ? latest : last;
+    }
+
+    /**
+     * Os puffs do mês: soltos no começo do passo em que caem, andando de meia em meia hora, e a concentração em Manaus
+     * no começo de cada hora do mês. Com {@code windless}, o vento é zero. Com {@code maps}, guarda a fumaça na grade
+     * do mapa ao meio-dia de cada dia de {@link #MAP_DAYS}.
+     */
+    static Simulated simulate(MonthData data, PuffModel.Parameters parameters, boolean windless,
+                              List<double[]> maps) {
+        WindField wind = windless ? (lat, lon, t, out) -> {
+            out[0] = 0;
+            out[1] = 0;
+        } : data.wind();
+        PuffModel model = new PuffModel(wind, parameters);
         double spin = SPIN_UP_DAYS * 86_400.0;
         int hours = data.days() * 24;
         double end = spin + hours * 3600.0;
@@ -321,7 +363,7 @@ public final class SmokeRun {
                 tagDaily[h / 24][k] += tagHourly[h][k] / 24;
             }
         }
-        return new Simulated(daily, tagDaily);
+        return new Simulated(hourly, daily, tagDaily);
     }
 
     /** A grade do mapa: 125 × 125 células de 16 km no quadrado de 2.000 km. */
@@ -368,9 +410,20 @@ public final class SmokeRun {
     private static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
                                                        int days) throws IOException {
         Map<LocalDate, List<Double>> values = new TreeMap<>();
+        // um sensor que falha não derruba o mês; só falha o mês se todos falharem
+        IOException failure = null;
+        int ok = 0;
         for (PurpleAir.Sensor s : sensors) {
-            Map<LocalDate, Double> daily = PurpleAir.daily(key, s.index(), month.atDay(1), month.atDay(days));
-            daily.forEach((day, v) -> values.computeIfAbsent(day, k -> new ArrayList<>()).add(v));
+            try {
+                Map<LocalDate, Double> daily = PurpleAir.daily(key, s.index(), month.atDay(1), month.atDay(days));
+                daily.forEach((day, v) -> values.computeIfAbsent(day, k -> new ArrayList<>()).add(v));
+                ok++;
+            } catch (IOException e) {
+                failure = e;
+            }
+        }
+        if (ok == 0 && failure != null) {
+            throw failure;
         }
         Map<LocalDate, Double> median = new TreeMap<>();
         values.forEach((day, list) -> {
@@ -427,6 +480,8 @@ public final class SmokeRun {
                 n++;
             }
         }
+        // sem dois pontos ou com x constante não há reta: numerador e denominador dão zero, e o 0/0 sai como NaN no
+        // relatório em vez de um número inventado
         double slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
         return new double[] {(sy - slope * sx) / n, slope};
     }

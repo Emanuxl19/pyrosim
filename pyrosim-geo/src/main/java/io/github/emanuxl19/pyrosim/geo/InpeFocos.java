@@ -102,7 +102,7 @@ public final class InpeFocos {
         Path target = directory.resolve(String.format(Locale.ROOT, "focos_mensal_sa_%s_caixa_%.2f_%.2f_%.2f_%.2f.csv",
                 month.format(MONTH), box.south(), box.north(), box.west(), box.east()));
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
-        if (Files.exists(target) && !(current && isOlderThan(target, CURRENT_MONTH_MAX_AGE))) {
+        if (Files.exists(target) && !stale(target, month, Instant.now())) {
             return target;
         }
         Path whole = monthlySouthAmerica(month);
@@ -152,7 +152,7 @@ public final class InpeFocos {
         Path csv = directory.resolve(name + ".csv");
         // o arquivo do mês corrente cresce a cada dia: vale por algumas horas
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
-        if (Files.exists(csv) && !(current && isOlderThan(csv, CURRENT_MONTH_MAX_AGE))) {
+        if (Files.exists(csv) && !stale(csv, month, Instant.now())) {
             return csv;
         }
         if (current) {
@@ -168,6 +168,18 @@ public final class InpeFocos {
             Downloads.fetch(URI.create(csvUrl), csv);
             return csv;
         }
+    }
+
+    /**
+     * Se o arquivo do mês precisa ser baixado (ou recortado) de novo: o do mês corrente, depois de 6 horas; o de um mês
+     * passado, se foi gravado antes de o mês acabar (quando ainda estava pela metade). Revisão da fase 23.
+     */
+    static boolean stale(Path file, YearMonth month, Instant now) throws IOException {
+        Instant modified = Files.getLastModifiedTime(file).toInstant();
+        if (month.equals(YearMonth.from(now.atZone(ZoneOffset.UTC)))) {
+            return modified.isBefore(now.minus(CURRENT_MONTH_MAX_AGE));
+        }
+        return modified.isBefore(month.plusMonths(1).atDay(1).atStartOfDay(ZoneOffset.UTC).toInstant());
     }
 
     static boolean isOlderThan(Path file, Duration age) throws IOException {

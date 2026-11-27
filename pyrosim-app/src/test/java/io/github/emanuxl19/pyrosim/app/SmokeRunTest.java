@@ -30,6 +30,65 @@ class SmokeRunTest {
     }
 
     @Test
+    void ajusteSemRetaPossivelDevolveNaN() {
+        assertThat(SmokeRun.fit(new double[] {2, 2, 2}, new double[] {1, 2, 3})).containsOnly(Double.NaN);
+        assertThat(SmokeRun.fit(new double[] {1, Double.NaN}, new double[] {1, 2})).containsOnly(Double.NaN);
+    }
+
+    @Test
+    void serieDoMesAbertoParaNoUltimoDiaQueJaTemFocos() {
+        YearMonth novembro = YearMonth.of(2026, 11);
+        double lat = MapPlaces.MANAUS.latitude();
+        var focos = List.of(new FireDetection(lat, -55, LocalDateTime.of(2026, 11, 25, 17, 0), "NOAA-20", "", 1f),
+                new FireDetection(lat, -55, LocalDateTime.of(2026, 10, 31, 17, 0), "NOAA-20", "", 1f));
+
+        // em 27/11, o INPE só tem até o dia 25: o 26 ficaria como dia sem fogo
+        assertThat(SmokeRun.lastDay(novembro, java.time.LocalDate.of(2026, 11, 27), focos))
+                .isEqualTo(java.time.LocalDate.of(2026, 11, 25));
+        // com o dia 26 publicado, a série vai até ontem
+        var comO26 = List.of(new FireDetection(lat, -55, LocalDateTime.of(2026, 11, 26, 5, 0), "NOAA-20", "", 1f));
+        assertThat(SmokeRun.lastDay(novembro, java.time.LocalDate.of(2026, 11, 27), comO26))
+                .isEqualTo(java.time.LocalDate.of(2026, 11, 26));
+        // mês fechado: até o fim
+        assertThat(SmokeRun.lastDay(YearMonth.of(2026, 10), java.time.LocalDate.of(2026, 11, 27), List.of()))
+                .isEqualTo(java.time.LocalDate.of(2026, 10, 31));
+    }
+
+    @Test
+    void puffDoFocoChegaAManausNaHoraDoVentoESemVentoQuaseNaoChega() {
+        double lat = MapPlaces.MANAUS.latitude();
+        double lon = MapPlaces.MANAUS.longitude();
+        double spin = SmokeRun.SPIN_UP_DAYS * 86_400.0;
+        // 100 km a oeste, solto à 1 h do primeiro dia do mês, com vento de 5 m/s para leste: chega em 20.000 s
+        double west = lon - 100_000 / (PuffModel.METERS_PER_DEGREE * Math.cos(Math.toRadians(lat)));
+        int tag = SmokeSources.tag(lat, west);
+        var puff = new SmokeSources.Release(spin + 3600, lat, west, 1e9, tag);
+        io.github.emanuxl19.pyrosim.core.smoke.WindField leste = (la, lo, t, out) -> {
+            out[0] = 5;
+            out[1] = 0;
+        };
+        var mes = new SmokeRun.MonthData(YearMonth.of(2026, 11), 1, List.of(puff), leste, new double[] {Double.NaN},
+                new int[1], List.of());
+
+        var comVento = SmokeRun.simulate(mes, PuffModel.Parameters.DEFAULT, false, null);
+        var semVento = SmokeRun.simulate(mes, PuffModel.Parameters.DEFAULT, true, null);
+
+        int pico = 0;
+        for (int h = 1; h < 24; h++) {
+            if (comVento.hourly()[h] > comVento.hourly()[pico]) {
+                pico = h;
+            }
+        }
+        assertThat(pico).as("1 h + 5,6 h de viagem").isBetween(6, 7);
+        assertThat(comVento.hourly()[0]).as("antes de soltar").isZero();
+        assertThat(comVento.daily()[0]).isCloseTo(SmokeRun.dailyMeans(comVento.hourly())[0], within(1e-12));
+        assertThat(comVento.byTag()[0][tag]).as("toda a fumaça é da etiqueta do foco")
+                .isCloseTo(comVento.daily()[0], within(comVento.daily()[0] * 1e-9));
+        double maxSemVento = java.util.Arrays.stream(semVento.hourly()).max().orElseThrow();
+        assertThat(comVento.hourly()[pico]).isGreaterThan(5 * maxSemVento);
+    }
+
+    @Test
     void mediaDeCadaDiaSaiDas24Horas() {
         double[] hourly = new double[48];
         for (int h = 0; h < 48; h++) {

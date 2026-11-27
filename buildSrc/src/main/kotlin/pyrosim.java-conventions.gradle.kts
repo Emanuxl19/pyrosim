@@ -102,9 +102,14 @@ val spotbugsRatchet = tasks.register("spotbugsRatchet") {
     dependsOn("spotbugsMain")
     val report = layout.buildDirectory.file("reports/spotbugs/main.xml")
     val max = limit("spotbugs.max.findings")
+    val hasMainCode = !sourceSets["main"].allJava.isEmpty
     doLast {
         val file = report.get().asFile
         if (!file.exists()) {
+            // só o módulo sem código de produção (o de benchmark) pode passar sem relatório
+            if (hasMainCode) {
+                throw GradleException("SpotBugs: ${project.name} tem código, mas não há relatório em $file")
+            }
             return@doLast
         }
         val found = Regex("<BugInstance ").findAll(file.readText()).count()

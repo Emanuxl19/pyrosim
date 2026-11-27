@@ -206,6 +206,29 @@ class InpeFocosTest {
     }
 
     @Test
+    void arquivoDeMesPassadoBaixadoComOMesAbertoVence() throws IOException {
+        Path arquivo = gravar();
+        java.time.YearMonth novembro = java.time.YearMonth.of(2026, 11);
+        java.time.Instant dezembro = java.time.Instant.parse("2026-12-03T10:00:00Z");
+        java.time.Instant agora = java.time.Instant.parse("2026-11-27T10:00:00Z");
+
+        // baixado em 27/11: em dezembro, novembro está fechado e o arquivo ficou pela metade
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(agora));
+        assertThat(InpeFocos.stale(arquivo, novembro, dezembro)).isTrue();
+        // baixado em 2/12, depois do fim do mês: vale
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                java.time.Instant.parse("2026-12-02T00:00:00Z")));
+        assertThat(InpeFocos.stale(arquivo, novembro, dezembro)).isFalse();
+        // o mês corrente vale por 6 horas
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                agora.minus(java.time.Duration.ofHours(7))));
+        assertThat(InpeFocos.stale(arquivo, novembro, agora)).isTrue();
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                agora.minus(java.time.Duration.ofHours(1))));
+        assertThat(InpeFocos.stale(arquivo, novembro, agora)).isFalse();
+    }
+
+    @Test
     void recorteGuardaSoAsLinhasDaCaixaComOCabecalho() throws IOException {
         Path arquivo = gravar();
         GeoGrid caixa = new GeoGrid(-3.385, -59.845, 10, 10, 300f);
