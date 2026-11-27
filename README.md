@@ -235,6 +235,25 @@ dois anos. [A física, a escolha de `B` e as sensibilidades](docs/fase-24.md).
 
 ![As brasas em set/2026, com as ruas sem combustível](docs/img/brasas-2026-09.png)
 
+**Fase 26 — Vento da tarde (concluída).** O Rothermel e as brasas usavam a média vetorial do vento das 24 horas do
+dia, mas a umidade do morto é a da tarde. A rodada `:pyrosim-app:afternoon` troca o vento pela média das 12–18 h
+locais e escolhe de novo, em 2023, as horas de queima por dia (`B`) e as brasas por célula (`n`):
+- **O vento:** a média do dia perde força porque a direção muda ao longo do dia, e o vento da tarde é 0,4 a 0,8 m/s
+  mais forte. No dia seco médio, o capim anda de 27% a 64% mais rápido, e as brasas do capim vão a 37–87 m (antes,
+  27–62 m): passam uma via de uma célula em 9 dos 10 meses, contra 4.
+- **A área:** com o mesmo `B` de 2 h, o vento da tarde sobe o teste de 2026 de 0,354 para 0,378, mas recupera só 5% da
+  área que faltava. A rajada e o vento hora a hora não foram testados.
+- **A escolha de `B` fica frágil:** sem aceiro, um fogo pequeno (0,5 h) e um grande (2 h) dão quase o mesmo IoU em 2023
+  (0,271 e 0,252). A escolha cai na ponta da grade, e o teste de 2026 despenca para 0,079. Com as ruas sem combustível,
+  vence 2 h, e 2026 fica em 0,371 (vento do dia: 0,358).
+- **As brasas:** 2023 escolhe `n` = 0 de novo; com as ruas e o mesmo `B`, os saltos de via em 2023 vão de 18–65 para
+  40–210.
+- **Decisão:** as rodadas `rothermel` e `embers` continuam com o vento do dia, e o vento da tarde fica disponível.
+
+[O vento da tarde, a escolha frágil de `B` e os saltos](docs/fase-26.md).
+
+![Set/2026 com o vento da tarde e meia hora de queima por dia](docs/img/vento-tarde-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -356,3 +375,6 @@ e roda na CPU.
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
 24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
 25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).
+26. Vento da tarde: o Rothermel e as brasas com o vento das 12–18 h no lugar da média do dia (concluída).
+27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa.
+28. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).

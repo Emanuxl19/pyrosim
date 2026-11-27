@@ -168,6 +168,15 @@ tasks.register<JavaExec>("embers") {
     jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("afternoon") {
+    group = "application"
+    description = "Troca o vento médio do dia pelo vento da tarde no Rothermel e nas brasas de Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.AfternoonWindRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("firebreak") {
     group = "application"
     description = "Mede o efeito das estradas do OpenStreetMap como aceiro na área queimada de Careiro."

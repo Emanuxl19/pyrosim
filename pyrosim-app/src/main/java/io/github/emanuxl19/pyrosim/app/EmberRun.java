@@ -131,16 +131,19 @@ public final class EmberRun {
         return days;
     }
 
-    /** A temporada do mês com {@code embersPerCell} brasas por célula (nenhuma com 0). */
+    /** A temporada do mês com {@code burnHours} horas de queima por dia e {@code embersPerCell} brasas por célula. */
     static ArrivalTime.Season season(RothermelRun.Terrain t, Cover c, DeadMoisture[] moisture, double[] maxTemperature,
-                                     Weather[] wind, IntFunction<int[]> ignitions, int embersPerCell, long seed) {
-        return season(t, c, days(t, moisture, wind), moisture, maxTemperature, ignitions, embersPerCell, seed);
+                                     Weather[] wind, IntFunction<int[]> ignitions, double burnHours, int embersPerCell,
+                                     long seed) {
+        return season(t, c, days(t, moisture, wind), moisture, maxTemperature, ignitions, burnHours, embersPerCell,
+                seed);
     }
 
-    private static ArrivalTime.Season season(RothermelRun.Terrain t, Cover c, RothermelRun.DayRates[] days,
-                                             DeadMoisture[] moisture, double[] maxTemperature,
-                                             IntFunction<int[]> ignitions, int embersPerCell, long seed) {
-        return new ArrivalTime.Season(t.width, t.height, t.cellMeters, t.blocked, BURN_HOURS * 3600, days,
+    /** A mesma temporada com as velocidades de cada dia já montadas (o cache delas vale para todas as sementes). */
+    static ArrivalTime.Season season(RothermelRun.Terrain t, Cover c, RothermelRun.DayRates[] days,
+                                     DeadMoisture[] moisture, double[] maxTemperature, IntFunction<int[]> ignitions,
+                                     double burnHours, int embersPerCell, long seed) {
+        return new ArrivalTime.Season(t.width, t.height, t.cellMeters, t.blocked, burnHours * 3600, days,
                 ignitions, new MonthEmbers(t, c, days, moisture, maxTemperature), embersPerCell, seed);
     }
 
@@ -162,7 +165,7 @@ public final class EmberRun {
     }
 
     /** O que as brasas que acenderam fizeram num mês: quantas, a distância somada e quantas pularam via e rio. */
-    private record Jumps(int spots, double meters, int roads, int rivers) {
+    record Jumps(int spots, double meters, int roads, int rivers) {
 
         static Jumps of(ArrivalTime.Season s, int width, double cellMeters, boolean[] road, boolean[] water) {
             int[] from = s.spotSources();
@@ -180,11 +183,7 @@ public final class EmberRun {
     }
 
     private static DeadMoisture[] moisture(MonthScenario s) {
-        DeadMoisture[] m = new DeadMoisture[s.days()];
-        for (int d = 0; d < m.length; d++) {
-            m[d] = DeadMoisture.afternoon(s.maxTemperature[d], s.minHumidity[d], s.rain[d]);
-        }
-        return m;
+        return RothermelRun.moisture(s);
     }
 
     public static void main(String[] args) throws IOException {
@@ -288,7 +287,7 @@ public final class EmberRun {
                     jumps[t][e][m] = new Jumps[seeds];
                     for (int k = 0; k < seeds; k++) {
                         ArrivalTime.Season season = season(terrains[t], cover, days, moisture, s.maxTemperature,
-                                s::detectionCells, EMBERS[e], FireDemo.SEED + k);
+                                s::detectionCells, BURN_HOURS, EMBERS[e], FireDemo.SEED + k);
                         comparison[t][e][m][k] = BurnedAreaComparison.compare(grid,
                                 RothermelRun.state(season.burned()), s.burned, CalibrationRun.PIXEL_THRESHOLD);
                         jumps[t][e][m][k] = Jumps.of(season, grid.width(), grid.cellSizeMeters(), roadMask,
@@ -411,7 +410,7 @@ public final class EmberRun {
         return iou;
     }
 
-    private static double meanHectares(BurnedAreaComparison[][] byMonth, int[] span) {
+    static double meanHectares(BurnedAreaComparison[][] byMonth, int[] span) {
         double sum = 0;
         for (int m = span[0]; m < span[1]; m++) {
             for (BurnedAreaComparison c : byMonth[m]) {
@@ -421,7 +420,7 @@ public final class EmberRun {
         return sum;
     }
 
-    private static double observedHectares(BurnedAreaComparison[][] byMonth, int[] span) {
+    static double observedHectares(BurnedAreaComparison[][] byMonth, int[] span) {
         double sum = 0;
         for (int m = span[0]; m < span[1]; m++) {
             sum += byMonth[m][0].observedHectares();
