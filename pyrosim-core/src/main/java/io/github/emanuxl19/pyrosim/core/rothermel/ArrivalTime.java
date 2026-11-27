@@ -68,6 +68,10 @@ public final class ArrivalTime {
             if (blocked.length != width * height) {
                 throw new IllegalArgumentException("a máscara precisa de uma célula por célula da grade");
             }
+            // num dia só, o orçamento é livre; com mais dias, acima de 24 h os dias se sobreporiam
+            if (!(burnSeconds >= 0) || days.length > 1 && burnSeconds > 86_400) {
+                throw new IllegalArgumentException("horas de queima por dia fora de 0 a 24 h: " + burnSeconds + " s");
+            }
             time = new double[width * height];
             arrivalDay = new int[width * height];
             Arrays.fill(time, Double.POSITIVE_INFINITY);

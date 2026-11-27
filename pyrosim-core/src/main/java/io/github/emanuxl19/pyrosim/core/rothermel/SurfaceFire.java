@@ -10,6 +10,11 @@ package io.github.emanuxl19.pyrosim.core.rothermel;
  * depende só do combustível e da umidade; os fatores de vento e de encosta se somam como vetores, a velocidade da
  * cabeça sai da soma, e a elipse de Anderson (1983) dá as outras direções a partir do vento efetivo. O limite de vento
  * da behave fica desligado, como no padrão dela.
+ * <p>
+ * Duas diferenças da behave, sem efeito nos modelos e nas encostas usados: a behave corta o fator de encosta em
+ * 0,9 vez a intensidade de reação mesmo com o limite de vento desligado (só pesa com tangente ao quadrado na casa das
+ * centenas), e zera a razão de finos morto/vivo quando o vivo fino é nulo, caso que não ocorre nos modelos de
+ * Anderson usados (todos com superfície viva de 1.500 ft²/ft³).
  */
 public final class SurfaceFire {
 

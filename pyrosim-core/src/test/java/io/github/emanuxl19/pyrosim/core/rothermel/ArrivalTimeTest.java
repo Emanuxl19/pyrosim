@@ -133,6 +133,15 @@ class ArrivalTimeTest {
         assertThat(temporada.burnedCells()).isEqualTo(1);
         assertThatThrownBy(() -> new ArrivalTime.Season(N, N, CELL, new boolean[3], 100, uniform(1), d -> new int[0]))
                 .isInstanceOf(IllegalArgumentException.class);
+        // horas de queima negativas, ou acima de 24 h com mais de um dia, sobreporiam os dias
+        for (double invalido : new double[] {-1, 86_401, Double.NaN}) {
+            assertThatThrownBy(() -> new ArrivalTime.Season(N, N, CELL, new boolean[N * N], invalido, uniform(1, 1),
+                    d -> new int[0])).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(new ArrivalTime.Season(3, 1, CELL, new boolean[3], 86_400, uniform(1, 1), d -> new int[] {0})
+                .burnedCells()).as("24 h por dia ainda vale").isEqualTo(3);
+        assertThat(ArrivalTime.spread(3, 1, CELL, new int[] {0}, (c, az) -> 1, 1e6, new boolean[3])[2])
+                .as("num dia só, o orçamento é livre").isCloseTo(60, within(1e-9));
     }
 
     @Test
