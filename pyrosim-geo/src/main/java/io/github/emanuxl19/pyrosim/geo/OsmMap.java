@@ -15,7 +15,7 @@ import java.util.Set;
  * Ruas, vias principais, pistas de pouso, zonas industriais e comerciais e aeroportos do OpenStreetMap (© colaboradores
  * do OpenStreetMap, licença ODbL), baixados uma vez pelo Overpass e desenhados na grade: um byte por célula, com o
  * código da feição de maior prioridade ({@link #MAJOR_ROAD} &gt; {@link #ROAD} &gt; {@link #AIRPORT} &gt; {@link #ZONE}).
- * Só para o desenho: a propagação do fogo não usa.
+ * As vias também servem de aceiro na simulação ({@link Firebreaks}).
  */
 public final class OsmMap {
 
@@ -43,6 +43,23 @@ public final class OsmMap {
     /** A cidade na grade: todas as ruas de carro, pistas, zonas e aeroportos. */
     public static byte[] city(GeoGrid grid) throws IOException {
         return rasterize(download(cityQuery(grid), "cidade", grid), grid, false);
+    }
+
+    /**
+     * A cidade numa grade dentro da caixa de outra, lendo o arquivo da caixa maior (o quadro de Careiro dentro do de
+     * Manaus): não baixa de novo o que já está no cache.
+     */
+    public static byte[] city(GeoGrid grid, GeoGrid source) throws IOException {
+        if (!contains(source, grid)) {
+            throw new IllegalArgumentException("a grade não cabe na caixa de onde as ruas seriam lidas");
+        }
+        return rasterize(download(cityQuery(source), "cidade", source), grid, false);
+    }
+
+    /** Se a caixa de {@code inner} cabe inteira na de {@code outer}. */
+    static boolean contains(GeoGrid outer, GeoGrid inner) {
+        return inner.south() >= outer.south() && inner.north() <= outer.north() && inner.west() >= outer.west()
+                && inner.east() <= outer.east();
     }
 
     /** O mapa regional: as vias principais desenhadas e as cidades, vilas e povoados com nome. */

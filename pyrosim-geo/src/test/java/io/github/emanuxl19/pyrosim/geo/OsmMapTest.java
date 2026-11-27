@@ -113,4 +113,19 @@ class OsmMapTest {
                 .contains(String.format(Locale.ROOT, "%.5f,%.5f,%.5f,%.5f", grade.south(), grade.west(),
                         grade.north(), grade.east()));
     }
+
+    @Test
+    void gradeDentroDaCaixaDeOutraPodeUsarOArquivoDela() throws IOException {
+        // quadro menor, de 10 x 7 células, no meio da grade de 40 x 20
+        GeoGrid dentro = new GeoGrid(grade.latitudeOf(5), grade.longitudeOf(10), 10, 7, 30f);
+        GeoGrid metadeFora = new GeoGrid(grade.latitudeOf(5), grade.longitudeOf(39), 10, 7, 30f);
+
+        assertThat(OsmMap.contains(grade, dentro)).isTrue();
+        assertThat(OsmMap.contains(grade, metadeFora)).isFalse();
+        assertThat(OsmMap.contains(dentro, grade)).isFalse();
+
+        // a via principal da linha 5 da grade grande passa no meio do quadro menor
+        byte[] mapa = OsmMap.rasterize(xml(), dentro, false);
+        assertThat(mapa[3 * 10 + 3]).isEqualTo(OsmMap.MAJOR_ROAD);
+    }
 }
