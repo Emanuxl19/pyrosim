@@ -217,6 +217,24 @@ dois anos. [A física, a escolha de `B` e as sensibilidades](docs/fase-24.md).
 
 ![O Rothermel em set/2026 contra o AQ1km](docs/img/rothermel-2026-09.png)
 
+**Fase 25 — Brasas (concluída).** O Rothermel ganha as brasas do fogo de superfície, como na behave:
+- **A física:** a intensidade da linha de fogo, o comprimento de chama, a distância máxima de Albini (1979) e a
+  probabilidade de ignição de Schroeder (1969), cada uma conferida contra um teste da própria behave (598,339039
+  Btu/ft/s, 0,22005 milha, 0,54831705).
+- **A simulação:** cada célula alcançada pela frente lança `n` brasas, que caem a favor do vento até a distância
+  máxima e acendem com a probabilidade do lugar onde caem.
+- **A física em Careiro:** no dia seco médio, as brasas do capim vão a 27–62 m e as do folhiço sob a copa, a 5–8 m.
+  Atravessar uma via de uma célula pede 45 m, o que o dia médio só alcança em 4 dos 10 meses.
+- **A rodada `:pyrosim-app:embers`:** com as ruas sem combustível, de 18 a 65 brasas pulam uma via em ago–nov/2023, e
+  de 11 a 46 cruzam uma célula de água.
+- **A escolha em 2023:** `n` = 0. As brasas só aumentam a área num ano em que o modelo já queima demais. O teste de
+  2026 fica igual ao da fase 24 (0,354). Com brasas, ele subiria para até 0,367 (o melhor dos `n` testados), ainda
+  longe do autômato (0,444), e escolher assim seria olhar o teste.
+
+[A física das brasas, os saltos e a validação que falta](docs/fase-25.md).
+
+![As brasas em set/2026, com as ruas sem combustível](docs/img/brasas-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -239,7 +257,7 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 
 | Módulo | Responsabilidade | Fase |
 |---|---|---|
-| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation`; fumaça (`smoke`); Rothermel e tempo mínimo de chegada (`rothermel`) | 1, 23, 24 |
+| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation`; fumaça (`smoke`); Rothermel, brasas e tempo mínimo de chegada (`rothermel`) | 1, 23, 24, 25 |
 | `pyrosim-cpu` | Motor em Java puro (1 thread e paralelo) — referência e baseline | 1 |
 | `pyrosim-export` | PNG do estado (norte para cima, relevo sombreado) e CSV de métricas por passo | 1 |
 | `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
@@ -337,4 +355,4 @@ e roda na CPU.
 22. O mapa até 1.000 km de Manaus (2.000 km de lado), com os focos da América do Sul: alcança os focos da fumaça de agora (concluída).
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
 24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
-25. Brasas: focos novos à frente do fogo, que pulam estradas e rios.
+25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).
