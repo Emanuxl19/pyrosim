@@ -8,7 +8,7 @@ layout(set = 0, binding = 0) uniform Frame {
 } frame;
 
 // camada desenhada: x, y = largura e altura da grade; z = opções (bit 0: pode mostrar o observado; bit 1: sem fogo;
-// bit 2: superfície com as ruas do OpenStreetMap)
+// bit 2: superfície com as ruas do OpenStreetMap; bit 3: estado com os focos como calor, 128 + 64 hoje + contagem)
 layout(push_constant) uniform Layer {
     vec4 grid;
 } layer;
@@ -163,6 +163,19 @@ void main() {
     vec3 color = clamp(base * shade, 0.0, 1.0);
     if (showObserved) {
         color = mix(color, OBSERVED, 0.45);
+    }
+
+    if ((options & 8u) != 0u && s >= 128u) {
+        // focos do filtro numa célula do anel de 2.000 km (FociHeat): do vermelho escuro (1 foco) ao amarelo (63 ou
+        // mais), por cima do terreno; os de hoje puxam para a cor do fogo e tremulam
+        float t = log(1.0 + float(s & 63u)) / log(64.0);
+        vec3 heat = mix(vec3(0.55, 0.08, 0.04), vec3(1.0, 0.86, 0.25), t);
+        if ((s & 64u) != 0u) {
+            float flicker = 0.85 + 0.15 * sin(frame.params.x * 7.0 + float(cell.x) * 1.3 + float(cell.y) * 2.1);
+            heat = mix(heat, FIRE, 0.4) * flicker * 1.15;
+        }
+        outColor = vec4(withHaze(mix(color, clamp(heat, 0.0, 1.0), 0.6 + 0.35 * t)), 1.0);
+        return;
     }
 
     // só visual: o calor da frente avermelha as células vizinhas, senão a frente (uma célula) some de longe

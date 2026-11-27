@@ -12,7 +12,8 @@ public final class OrbitCamera {
     public static final float MIN_PITCH = 5f;
     public static final float MAX_PITCH = 89f;
     public static final float MIN_DISTANCE = 50f;
-    public static final float MAX_DISTANCE = 200_000f;
+    /** Longe o bastante para ver o anel de 2.000 km inteiro (fase 22), a 1.400 km. */
+    public static final float MAX_DISTANCE = 2_500_000f;
 
     private static final float FIELD_OF_VIEW = (float) Math.toRadians(45);
 
