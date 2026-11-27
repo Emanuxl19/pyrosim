@@ -68,6 +68,14 @@ O gate barrou três vezes no código da fase 23, e nenhum limite foi baixado:
 
 Depois do código da fase, a catraca subiu: core 97% e 93%, geo 81% e 75%, app 21% e 22%.
 
+Na fase 24, o gate barrou uma vez, nas duas frentes, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de branches do core em 90% (limite 93%); SpotBugs no app: 8 achados (limite 7), uma igualdade de `double` no relatório do `RothermelRun` | testes dos modelos de Anderson, da copa baixa, do leito sem profundidade, do fogo para oeste e do leito só de lenha viva; saíram dois branches mortos do `SurfaceFire`, uma proteção equivalente do fator de vento e um método sem uso; o dia encharcado passou a ser contado pela chuva |
+
+Depois, a catraca subiu: core 98% e 94%, app 22% e 23%.
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
