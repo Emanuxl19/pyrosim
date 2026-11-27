@@ -24,9 +24,10 @@ ligados ao `build` (pela tarefa `check`).
 | Cobertura de branches | JaCoCo 0.8.16 | mínimo por módulo (`coverage.branch.minimum`) | PASSED |
 | Bugs | SpotBugs 4.10.5 (plugin Gradle 6.5.13) | esforço máximo, confiança média; no máximo `spotbugs.max.findings` achados por módulo | PASSED, 47 achados |
 
-Os limites ficam no `gradle.properties` de cada módulo. São uma catraca: ficaram logo abaixo do valor medido e só podem
-subir. Para provar que o gate barra, o mínimo de linhas do core foi posto em 0,99: o build falhou com "lines covered
-ratio is 0.96, but expected minimum is 0.99".
+Os limites ficam no `gradle.properties` de cada módulo. São uma catraca: ficaram logo abaixo do valor medido; a
+cobertura só pode subir, e o número de achados do SpotBugs só pode descer. Para provar que o gate barra, o mínimo de
+linhas do core foi posto em 0,99: o build falhou com "lines covered ratio is 0.96, but expected minimum is 0.99". Um
+módulo com código de produção sem relatório do SpotBugs também falha; só o de benchmark, sem código, passa sem ele.
 
 ### Linha de base (27/11/2026, antes do código da fase 23)
 
@@ -55,6 +56,18 @@ ratio is 0.96, but expected minimum is 0.99".
 
   Ficam como linha de base; o gate impede achado novo.
 
+### O gate na fase 23
+
+O gate barrou três vezes no código da fase 23, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura do core em 95% de linhas e 88% de branches (limites 96% e 90%) | testes da validação dos parâmetros do puff, do crescimento dos arrays e dos tamanhos errados da grade de vento |
+| 2 | SpotBugs no app: 8 achados (limite 7), um ternário que misturava `Float` e `double` em `SmokeSources` | desconversão explícita |
+| 3 | SpotBugs no geo: 27 achados (limite 25), dois `getParent()` sem checagem de nulo em `InpeFocos.subset` | checagem do nulo |
+
+Depois do código da fase, a catraca subiu: core 97% e 93%, geo 81% e 75%, app 21% e 22%.
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
@@ -74,7 +87,8 @@ invalida o gate e a revisão (no máximo três ciclos).
 Origem: [decebals/claude-code-java](https://github.com/decebals/claude-code-java), licença MIT (cópia em
 `.claude/skills/LICENSE-claude-code-java`), a mesma cópia auditada no NEXUS em 26/11/2026 (commit
 `049043449da59b04dc8fa9967466b171be5e49a7`). Só o `SKILL.md`, sem alteração; os hashes conferem com o catálogo do
-NEXUS.
+NEXUS. São os hashes dos arquivos no disco, com fim de linha CRLF; o Git guarda os arquivos com LF, então quem clonar o
+repositório e calcular o hash direto do arquivo vai ver outro número.
 
 | Skill | SHA-256 do `SKILL.md` | Por que aqui |
 |---|---|---|

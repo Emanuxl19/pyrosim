@@ -193,6 +193,17 @@ em 24 e 25/11, o vento em Manaus veio de leste, e 87% a 88% dos focos daqueles d
 
 ![O anel de 2.000 km em novembro de 2026](docs/img/mapa-2000km-janela-2026-11.png)
 
+**Fase 23 — Fumaça até Manaus (concluída).** Cada foco VIIRS do quadrado de 2.000 km solta um puff de PM2.5 com a
+massa pelo FRP, levado pelo vento de 925 e 850 hPa do GFS, e a rodada `:pyrosim-app:smoke` mede a fumaça em Manaus
+hora a hora de agosto a novembro de 2023 a 2026. Ajustado em 2023 a 2025 e testado em 2026 contra os 16 sensores
+PurpleAir de Manaus (com a correção da EPA), o modelo correlaciona 0,63 com o PM2.5 do dia e erra 20,4 µg/m³; sem o
+vento, as mesmas fontes caem para 0,45, e as contagens de focos perto da cidade ficam em 0,34 a 0,40. Na fumaça de 23 a
+26/11, 94% da fumaça simulada veio do leste e 80% de 500 a 1.000 km, do Pará; o modelo acompanha a subida, mas fica
+muito abaixo do pico medido. A fase também trouxe a esteira de qualidade (`docs/ESTEIRA.md`): gate com cobertura e
+SpotBugs, revisor independente e o `CLAUDE.md`. [Transporte, sensores e limites](docs/fase-23.md).
+
+![A fumaça simulada em 25/11/2026](docs/img/fumaca-2026-11-25.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -311,5 +322,5 @@ e roda na CPU.
 20. A geografia da cidade (relevo sem ruído nas áreas urbanas e nos rios) e os filtros de dia, mês e ano (concluída).
 21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito (concluída).
 22. O mapa até 1.000 km de Manaus (2.000 km de lado), com os focos da América do Sul: alcança os focos da fumaça de agora (concluída).
-23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5.
+23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
 24. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
