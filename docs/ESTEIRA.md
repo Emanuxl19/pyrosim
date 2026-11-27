@@ -76,6 +76,16 @@ Na fase 24, o gate barrou uma vez, nas duas frentes, e nenhum limite foi baixado
 
 Depois, a catraca subiu: core 98% e 94%, app 22% e 23%.
 
+Na fase 25, o gate rodou três vezes:
+
+| Vez | O que aconteceu | O que mudou |
+|---|---|---|
+| 1 | o Claude Code parou o gate por falta de memória no sistema (não é veredito do gate) | nada no código; os daemons ociosos do Gradle foram desligados, e o gate só voltou com o pedido do usuário |
+| 2 | cobertura de branches do core em 93% (limite 94%) | testes da cura dinâmica (tudo curado abaixo de 30%, nada acima de 120%) e da brasa que cai fora da grade nos quatro lados |
+| 3 | `PASSED` | — |
+
+Depois, a catraca subiu: core 98% e 95%.
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
