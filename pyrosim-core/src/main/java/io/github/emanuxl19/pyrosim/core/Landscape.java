@@ -71,6 +71,30 @@ public final class Landscape {
         barrier[index(x, y)] = true;
     }
 
+    /** Se a célula ({@code y * largura + x}) é barreira: água, cidade ou aceiro. */
+    public boolean isBarrier(int cell) {
+        return barrier[cell];
+    }
+
+    /**
+     * Cópia deste terreno com mais barreiras: as daqui e as marcadas em {@code extra} (uma posição por célula). Os
+     * arrays são copiados, então mexer num terreno não mexe no outro.
+     */
+    public Landscape withBarriers(boolean[] extra) {
+        if (extra.length != barrier.length) {
+            throw new IllegalArgumentException("as barreiras precisam de uma posição por célula (" + barrier.length
+                    + "): " + extra.length);
+        }
+        Landscape copy = new Landscape(width, height, cellSizeMeters);
+        System.arraycopy(elevation, 0, copy.elevation, 0, elevation.length);
+        System.arraycopy(fuel, 0, copy.fuel, 0, fuel.length);
+        System.arraycopy(moisture, 0, copy.moisture, 0, moisture.length);
+        for (int i = 0; i < barrier.length; i++) {
+            copy.barrier[i] = barrier[i] || extra[i];
+        }
+        return copy;
+    }
+
     /** Novo array de estado: barreiras em {@link CellState#NON_BURNABLE}, o resto em {@link CellState#UNBURNED}. */
     public byte[] initialState() {
         byte[] state = new byte[barrier.length];

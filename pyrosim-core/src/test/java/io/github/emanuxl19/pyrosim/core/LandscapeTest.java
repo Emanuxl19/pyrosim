@@ -84,4 +84,29 @@ class LandscapeTest {
 
         assertThat(terreno.initialState()[0]).isEqualTo(UNBURNED);
     }
+
+    @Test
+    void comBarreirasDaUmaCopiaComAsBarreirasNovasEDeixaOOriginalComoEstava() {
+        terreno.setBarrier(0, 0);
+        terreno.setElevation(1, 1, 42f);
+        boolean[] aceiro = new boolean[12];
+        aceiro[terreno.index(2, 1)] = true;
+
+        Landscape comAceiro = terreno.withBarriers(aceiro);
+
+        assertThat(comAceiro.isBarrier(terreno.index(0, 0))).isTrue();
+        assertThat(comAceiro.isBarrier(terreno.index(2, 1))).isTrue();
+        assertThat(comAceiro.isBarrier(terreno.index(3, 1))).isFalse();
+        assertThat(terreno.isBarrier(terreno.index(2, 1))).isFalse();
+        assertThat(comAceiro.elevation()[terreno.index(1, 1)]).isEqualTo(42f);
+        assertThat(comAceiro.fuel()).containsOnly(0.8f);
+        // a cópia não divide os arrays: mexer nela não mexe no original
+        comAceiro.setFuel(3, 2, 0.1f);
+        assertThat(terreno.fuel()[terreno.index(3, 2)]).isEqualTo(0.8f);
+    }
+
+    @Test
+    void barreirasComTamanhoErradoSaoRecusadas() {
+        assertThatThrownBy(() -> terreno.withBarriers(new boolean[11])).isInstanceOf(IllegalArgumentException.class);
+    }
 }
