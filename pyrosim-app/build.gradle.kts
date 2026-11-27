@@ -132,6 +132,15 @@ tasks.register<JavaExec>("region") {
     jvmArgs(tornadoJvmArgs + "-Xmx1g" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("firebreak") {
+    group = "application"
+    description = "Mede o efeito das estradas do OpenStreetMap como aceiro na área queimada de Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.FirebreakRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1g" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("localcount") {
     group = "application"
     description = "Testa quais variáveis de tempo preveem os focos de Careiro na série do AQUA (2004-2026)."

@@ -643,6 +643,9 @@ final class ViewerHud {
                             + (Math.min(v.day(), month.days() - 1) + 1) + " de " + month.days() + ")";
             p.row("Data", date);
             p.row("Propagação", modeLabel(mode));
+            p.row("Aceiro", month.firebreaks == null || month.firebreaks.cells() == 0 ? "sem aceiro"
+                    : month.firebreaks.roads().label + " do OSM (" + MonthInsights.number(month.firebreaks.cells())
+                            + " células)");
         }
         p.row("Simulação", v.engine() + String.format(PT_BR, " · %.0f quadros/s", v.fps()));
         p.row("Relevo", String.format(PT_BR, "exagerado %.0f× (tecla V)", exaggeration));
@@ -776,7 +779,8 @@ final class ViewerHud {
         if (landCover != null) {
             p.row("Cobertura", FUELS.of(landCover[index]).name());
         }
-        p.row("Na simulação, agora", stateName(v.state()[index]));
+        p.row("Na simulação, agora", stateName(v.state()[index],
+                month != null && month.firebreaks != null && month.firebreaks.isFirebreak(index)));
         if (surface != null && month.partial()) {
             p.row("AQ1km no mês", "ainda não publicado");
         } else if (surface != null) {
@@ -874,11 +878,11 @@ final class ViewerHud {
         };
     }
 
-    private static String stateName(byte state) {
+    private static String stateName(byte state, boolean firebreak) {
         return switch (state) {
             case CellState.BURNING -> "queimando";
             case CellState.BURNED -> "queimado";
-            case CellState.NON_BURNABLE -> "não queima (água ou cidade)";
+            case CellState.NON_BURNABLE -> firebreak ? "não queima (aceiro: via do OSM)" : "não queima (água ou cidade)";
             default -> "intacto";
         };
     }

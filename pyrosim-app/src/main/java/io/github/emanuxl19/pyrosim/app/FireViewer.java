@@ -10,6 +10,7 @@ import io.github.emanuxl19.pyrosim.core.SpreadParameters;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.geo.BurnedAreaComparison;
+import io.github.emanuxl19.pyrosim.geo.Firebreaks;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.geo.OsmMap;
 import io.github.emanuxl19.pyrosim.geo.OsmXml;
@@ -77,6 +78,8 @@ public final class FireViewer {
     private static final float PLACE_DISTANCE = 9_000f;
     /** Raio da média larga do relevo aplainado: 8 células de 30 m, uma janela de uns 500 m. */
     private static final int FLATTEN_RADIUS_CELLS = 8;
+    /** Quais vias do OpenStreetMap viram aceiro na simulação de um mês real ({@code --firebreaks=}; fase 21). */
+    static final Firebreaks.Roads DEFAULT_FIREBREAKS = Firebreaks.Roads.ALL;
 
     /** Um mês real com a propagação calibrada. */
     private record Month(MapArea area, MonthScenario scenario, SpreadMode mode, MonthPlayback playback) {
@@ -191,6 +194,7 @@ public final class FireViewer {
         String filterOption = null;
         YearMonth loadMonth = null;
         Float exaggeration = null;
+        Firebreaks.Roads firebreakRoads = DEFAULT_FIREBREAKS;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -235,6 +239,8 @@ public final class FireViewer {
                 loadMonth = YearMonth.parse(arg.substring(13));
             } else if (arg.startsWith("--exaggeration=")) {
                 exaggeration = Float.parseFloat(arg.substring(15));
+            } else if (arg.startsWith("--firebreaks=")) {
+                firebreakRoads = Firebreaks.Roads.valueOf(arg.substring(13).toUpperCase(Locale.ROOT));
             } else {
                 throw new IllegalArgumentException("opção desconhecida: " + arg);
             }
@@ -273,10 +279,25 @@ public final class FireViewer {
         MapArea hudArea = null;
         RegionalMap regional = null;
         float[] factors = null;
+        // ruas, zonas e nomes do OpenStreetMap: no desenho e, num mês real, como aceiro; sem o Overpass, a janela abre
+        // sem eles
+        boolean osmLoaded = false;
+        byte[] osmCity = null;
+        Firebreaks firebreaks = null;
         if (monthToShow != null) {
             System.out.println("carregando " + area + " em " + monthToShow + " (relevo, cobertura, focos, tempo e area "
                     + "queimada reais)...");
             MonthScenario s = MonthScenario.load(area, monthToShow);
+            if (withOsm) {
+                osmCity = loadOsm(s.grid);
+                osmLoaded = osmCity != null;
+            }
+            if (osmCity != null && firebreakRoads != Firebreaks.Roads.NONE) {
+                firebreaks = Firebreaks.of(s.grid, s.landscape, osmCity, firebreakRoads);
+                s = s.withFirebreaks(firebreaks);
+                System.out.printf(Locale.ROOT, "aceiro: %s do OpenStreetMap, %d celulas de via%n", firebreakRoads.label,
+                        firebreaks.cells());
+            }
             landscape = s.landscape;
             side = s.grid.width();
             SpreadParameters params = mode.params();
@@ -316,19 +337,13 @@ public final class FireViewer {
             surface = TerrainSurface.encode(landscape, null, null);
             defaultExaggeration = DEMO_EXAGGERATION;
         }
-        // ruas, zonas e nomes do OpenStreetMap: só para o desenho; sem o Overpass, a janela abre sem eles
-        boolean osmLoaded = false;
-        byte[] osmCity = null;
         List<OsmXml.Place> osmPlaces = null;
-        if (withOsm && grid != null) {
-            try {
-                System.out.println("carregando ruas e zonas do OpenStreetMap...");
-                osmCity = OsmMap.city(grid);
-                TerrainSurface.overlayOsm(surface, osmCity);
-                osmLoaded = true;
-            } catch (IOException e) {
-                System.out.println("sem as ruas do OpenStreetMap: " + e.getMessage());
-            }
+        if (withOsm && grid != null && monthToShow == null) {
+            osmCity = loadOsm(grid);
+            osmLoaded = osmCity != null;
+        }
+        if (osmCity != null) {
+            TerrainSurface.overlayOsm(surface, osmCity);
         }
         byte[] regionalSurface = null;
         if (regional != null) {
@@ -366,7 +381,7 @@ public final class FireViewer {
                 viewer.regional = regional;
                 if (month != null) {
                     viewer.filter = new ViewFilter(month.scenario().month.lengthOfMonth());
-                    viewer.loader = new MonthLoader(area, landscape, landCover, osmCity, regional, mode);
+                    viewer.loader = new MonthLoader(area, landscape, landCover, osmCity, firebreaks, regional, mode);
                     viewer.loadMonthTarget = loadMonth;
                     if (filterOption != null && filterOption.startsWith("day:")) {
                         viewer.filter.setMode(ViewFilter.Mode.ONE_DAY, Integer.parseInt(filterOption.substring(4)) - 1);
@@ -461,6 +476,17 @@ public final class FireViewer {
             return kind == TerrainSurface.URBAN || kind == TerrainSurface.WATER || kind == TerrainSurface.ROAD
                     || kind == TerrainSurface.MAJOR_ROAD || kind == TerrainSurface.ZONE || kind == TerrainSurface.AIRPORT;
         };
+    }
+
+    /** Ruas e zonas do OpenStreetMap na grade; {@code null} se o Overpass falhar. */
+    private static byte[] loadOsm(GeoGrid grid) {
+        try {
+            System.out.println("carregando ruas e zonas do OpenStreetMap...");
+            return OsmMap.city(grid);
+        } catch (IOException e) {
+            System.out.println("sem as ruas do OpenStreetMap (e sem aceiro): " + e.getMessage());
+            return null;
+        }
     }
 
     private static FireSimulation createEngine(boolean gpu, Landscape landscape, Weather weather,

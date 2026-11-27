@@ -10,6 +10,7 @@ import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
+import io.github.emanuxl19.pyrosim.geo.Firebreaks;
 import io.github.emanuxl19.pyrosim.geo.FuelTable;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.geo.InpeBurnedArea;
@@ -53,10 +54,13 @@ final class MonthScenario {
     final double[] waterDeficit;
     /** Temperatura máxima, umidade mínima e chuva dos 9 pontos do ERA5 em volta de Careiro: [variável][ponto][dia]. */
     final double[][][] areaWeather;
+    /** As vias que viraram aceiro no {@link #landscape}; {@code null} sem aceiro. */
+    final Firebreaks firebreaks;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
                           byte[] landCover, LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
-                          double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather) {
+                          double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather,
+                          Firebreaks firebreaks) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
@@ -69,6 +73,16 @@ final class MonthScenario {
         this.rain = rain;
         this.waterDeficit = waterDeficit;
         this.areaWeather = areaWeather;
+        this.firebreaks = firebreaks;
+    }
+
+    /**
+     * O mesmo mês no terreno com as vias de aceiro ({@link Firebreaks#landscape()}): os focos que caem na via acendem
+     * o mato do lado. O resto (focos, tempo, área observada) é o mesmo.
+     */
+    MonthScenario withFirebreaks(Firebreaks firebreaks) {
+        return new MonthScenario(month, grid, firebreaks.landscape(), detections, landCover, burned, dailyWind,
+                maxTemperature, minHumidity, rain, waterDeficit, areaWeather, firebreaks);
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
@@ -151,7 +165,7 @@ final class MonthScenario {
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),
-                Arrays.copyOfRange(deficit, deficit.length - days, deficit.length), area);
+                Arrays.copyOfRange(deficit, deficit.length - days, deficit.length), area, null);
     }
 
     int days() {
@@ -187,11 +201,19 @@ final class MonthScenario {
 
     /** Células ({@code y * largura + x}) dos focos VIIRS do dia (0 = primeiro do mês), pela data UTC. */
     int[] detectionCells(int day) {
-        LocalDate date = month.atDay(day + 1);
+        return detectionCells(detections, month.atDay(day + 1), grid, firebreaks);
+    }
+
+    /**
+     * Células dos focos da data (UTC) que caem na grade. Com aceiro, o foco que cai numa célula de via acende a
+     * célula livre mais perto ({@link Firebreaks#ignitionCell}); sem aceiro ({@code null}), a célula do foco.
+     */
+    static int[] detectionCells(List<FireDetection> detections, LocalDate date, GeoGrid grid, Firebreaks firebreaks) {
         return detections.stream()
                 .filter(f -> f.timeUtc().toLocalDate().equals(date))
-                .flatMap(f -> grid.cellOf(f.latitude(), f.longitude()).stream())
-                .mapToInt(c -> c.y() * grid.width() + c.x())
+                .mapToInt(f -> firebreaks != null ? firebreaks.ignitionCell(f.latitude(), f.longitude())
+                        : grid.cellOf(f.latitude(), f.longitude()).map(c -> c.y() * grid.width() + c.x()).orElse(-1))
+                .filter(cell -> cell >= 0)
                 .toArray();
     }
 
