@@ -95,6 +95,17 @@ Na fase 26, o gate barrou uma vez, e nenhum limite foi baixado:
 
 Depois, a catraca subiu: geo 82% e 76%.
 
+Na fase 27, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | SpotBugs no app: 8 achados (limite 7), um `getParent()` sem checagem de nulo em `SmokeMonth.write` | checagem do nulo, e o arquivo temporário sem `getFileName()` |
+| 2 | `PASSED` | — |
+
+O módulo vulkan entrou na fase com 29,05% de linhas para um limite de 29%: o `TerrainRenderer` não tem teste com GPU,
+então a lógica nova do véu foi para o `LayerConstants`, testado, e o renderizador ficou só com a ligação. Depois, a
+catraca subiu: app 24% e 24%, branches do vulkan 42%.
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
