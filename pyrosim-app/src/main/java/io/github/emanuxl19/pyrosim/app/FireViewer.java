@@ -42,23 +42,26 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * Janela com o terreno em 3D e o incêndio em tempo real (Vulkan), com nomes, focos de calor e painéis por cima.
  * <p>
  * Controles: W A S D ou setas andam pelo mapa; arrastar gira a câmera e o botão direito arrasta o mapa; Q e E giram,
- * Page Up e Page Down inclinam, a roda aproxima; 1 a 8 vão para os lugares com nome, 9 mostra o mapa regional e 0
+ * Page Up e Page Down inclinam, a roda aproxima; 1 a 8 vão para os lugares com nome, 9 mostra o mapa regional de
+ * 300 km (de novo, o de 2.000 km, com os focos a até 1.000 km de Manaus como calor no terreno) e 0
  * (ou Home) volta ao quadro simulado; um clique mostra os dados do foco ou do ponto, e Ctrl + clique acende o fogo; Espaço pausa, R recomeça,
  * + e − mudam a velocidade; L, F e O ligam e desligam os nomes, os focos e a área queimada observada; V muda o
  * exagero do relevo (1, 2, 4, 8 ou 16 vezes); G vai para a seleção; Tab esconde os painéis, H mostra a ajuda e Esc fecha.
  * <p>
  * Uso: {@code ./gradlew :pyrosim-app:viewer --args="--engine=gpu --size=512"}. Com
  * {@code --capture=arquivo.png --frames=N}, roda N quadros, grava o último num PNG e fecha; {@code --click=x,y} simula
- * um clique nesse ponto da tela (de −1 a 1, y para baixo) no primeiro quadro; {@code --hud=off} desenha só o terreno;
- * {@code --place=N} começa perto do lugar N (as teclas de 1 a 9) e {@code --select=strongest} seleciona o foco de maior
- * FRP do mês, para capturas que mostram o cartão de um foco.
+ * um clique nesse ponto da tela (de −1 a 1, y para baixo) no primeiro quadro; {@code --hud=off} desenha só o terreno
+ * e {@code --panels=off} esconde os painéis (a tecla Tab); {@code --place=N} começa perto do lugar N (as teclas de 1 a
+ * 9) e {@code --select=strongest} seleciona o foco de maior FRP do mês, para capturas que mostram o cartão de um foco;
+ * {@code --select-at=x,y} seleciona o que estiver nesse ponto da tela, como um clique.
  * <p>
  * {@code --month=2026-09} mostra um mês real com a propagação calibrada ({@link SpreadMode}): os focos VIIRS de cada
  * dia acendem na virada do dia, e o vento e a umidade mudam dia a dia, como no replay dos relatórios. Opções:
  * {@code --area=manaus} (padrão: 61 km com Manaus e Careiro) ou {@code careiro} (o quadro de 15 km das fases 4 a 15),
  * {@code --moisture=daily} (padrão), {@code constant} ou {@code effective}, {@code --observed} para começar com a área
  * queimada do AQ1km por cima e {@code --exaggeration=F} para o exagero vertical. No fim do mês, a simulação para e o
- * console mostra a comparação com o AQ1km.
+ * console mostra a comparação com o AQ1km. Em Manaus, os anéis de 300 e 2.000 km ficam em volta: {@code --far=off}
+ * tira o de 2.000 km e {@code --region=off}, os dois; {@code --place=10} começa vendo o de 2.000 km inteiro.
  * <p>
  * {@code --scenario=careiro} é o cenário da fase 4: Careiro, outubro de 2023, com a umidade fixa (70% da tabela),
  * {@value #STEPS_PER_DAY} passos por dia e o vento médio de 3 a 13/10.
@@ -131,13 +134,18 @@ public final class FireViewer {
     private byte[] hudLandCover;
     private MapArea hudArea;
     private List<OsmXml.Place> hudOsmPlaces;
+    private List<OsmXml.Place> hudFarOsmPlaces;
     private boolean hudOsm;
-    private RegionalMap regional;
+    private Surroundings rings;
+    /** A camada do anel de 2.000 km no renderizador, para trocar o estado (os focos do filtro); −1 sem ela. */
+    private int farLayer = -1;
     /** Para capturas: o mês a pedir no 2º quadro e o quadro em que a captura foi pedida. */
     private YearMonth loadMonthTarget;
     private long captureFrame = -1;
     private BurnedAreaComparison endOfMonth;
     private float[] simulatedClick;
+    /** {@code --select-at=x,y}: seleciona o que estiver nesse ponto da tela no primeiro quadro. */
+    private float[] simulatedSelection;
     private boolean dragging;
     private boolean panning;
     private double pressX;
@@ -148,6 +156,12 @@ public final class FireViewer {
     private float flyDistance;
     /** Lado do mapa regional em metros; 0 sem ele. */
     private float regionalSize;
+    /** Lado do anel de 2.000 km em metros; 0 sem ele. */
+    private float farSize;
+    /** Lado do quadro simulado em metros, para a névoa. */
+    private float detailSize;
+    /** Se a última ida da tecla 9 foi para o anel de 300 km: a próxima vai para o de 2.000 km. */
+    private boolean atRegional;
 
     private FireViewer(long window, Landscape landscape, FireSimulation engine, String engineName, int side,
                        RealScenario scenario, Month month, float verticalExaggeration) {
@@ -180,6 +194,7 @@ public final class FireViewer {
         int captureFrames = 120;
         int stepsPerFrame = 1;
         float[] click = null;
+        float[] selectAt = null;
         boolean real = false;
         YearMonth monthToShow = null;
         MapArea area = MapArea.MANAUS;
@@ -190,6 +205,8 @@ public final class FireViewer {
         boolean selectStrongest = false;
         boolean memory = false;
         boolean withRegion = true;
+        boolean withFar = true;
+        boolean withPanels = true;
         boolean withOsm = true;
         String filterOption = null;
         YearMonth loadMonth = null;
@@ -209,6 +226,9 @@ public final class FireViewer {
             } else if (arg.startsWith("--click=")) {
                 String[] xy = arg.substring(8).split(",");
                 click = new float[] {Float.parseFloat(xy[0]), Float.parseFloat(xy[1])};
+            } else if (arg.startsWith("--select-at=")) {
+                String[] xy = arg.substring(12).split(",");
+                selectAt = new float[] {Float.parseFloat(xy[0]), Float.parseFloat(xy[1])};
             } else if (arg.startsWith("--speed=")) {
                 stepsPerFrame = Integer.parseInt(arg.substring(8));
             } else if (arg.equals("--scenario=careiro")) {
@@ -231,6 +251,10 @@ public final class FireViewer {
                 memory = true;
             } else if (arg.equals("--region=off")) {
                 withRegion = false;
+            } else if (arg.equals("--far=off")) {
+                withFar = false;
+            } else if (arg.equals("--panels=off")) {
+                withPanels = false;
             } else if (arg.equals("--osm=off")) {
                 withOsm = false;
             } else if (arg.startsWith("--filter=")) {
@@ -277,7 +301,7 @@ public final class FireViewer {
         GeoGrid grid = null;
         byte[] landCover = null;
         MapArea hudArea = null;
-        RegionalMap regional = null;
+        Surroundings rings = null;
         float[] factors = null;
         // ruas, zonas e nomes do OpenStreetMap: no desenho e, num mês real, como aceiro; sem o Overpass, a janela abre
         // sem eles
@@ -314,10 +338,16 @@ public final class FireViewer {
             System.out.printf(Locale.ROOT, "%d focos VIIRS no mes; propagacao com %s%n", s.detections.size(),
                     mode.description);
             if (withRegion && area == MapArea.MANAUS) {
-                System.out.println("carregando o mapa regional de 300 km (relevo, cobertura e focos em volta)...");
-                regional = RegionalMap.load(s.grid, monthToShow);
+                System.out.println("carregando o mapa regional de 300 km" + (withFar ? " e o de 2.000 km" : "")
+                        + " (relevo, cobertura e focos em volta)...");
+                rings = Surroundings.load(s.grid, monthToShow, withFar);
                 System.out.printf(Locale.ROOT, "%d focos VIIRS no mapa regional, fora do quadro%n",
-                        regional.detections.size());
+                        rings.near().detections.size());
+                if (rings.far() != null) {
+                    System.out.printf(Locale.ROOT, "%d focos VIIRS no mapa de 2.000 km, fora dos 300 km (%s)%n",
+                            rings.far().detections.size(), rings.southAmerica() ? "America do Sul"
+                                    : "so o Brasil: o INPE publica a America do Sul desde 2023");
+                }
             }
         } else if (real) {
             System.out.println("carregando o cenario de Careiro (relevo, cobertura, focos e vento reais)...");
@@ -346,7 +376,10 @@ public final class FireViewer {
             TerrainSurface.overlayOsm(surface, osmCity);
         }
         byte[] regionalSurface = null;
-        if (regional != null) {
+        byte[] farSurface = null;
+        List<OsmXml.Place> farOsmPlaces = null;
+        if (rings != null) {
+            RegionalMap regional = rings.near();
             regionalSurface = TerrainSurface.encode(regional.landscape, regional.landCover, null);
             if (withOsm) {
                 try {
@@ -355,6 +388,19 @@ public final class FireViewer {
                     osmPlaces = roads.places();
                 } catch (IOException e) {
                     System.out.println("sem as estradas do mapa regional: " + e.getMessage());
+                }
+            }
+            RegionalMap far = rings.far();
+            if (far != null) {
+                farSurface = TerrainSurface.encode(far.landscape, far.landCover, null);
+                if (withOsm) {
+                    try {
+                        OsmMap.Regional roads = OsmMap.regional(far.grid);
+                        TerrainSurface.overlayOsm(farSurface, roads.roads());
+                        farOsmPlaces = roads.places();
+                    } catch (IOException e) {
+                        System.out.println("sem as estradas do mapa de 2.000 km: " + e.getMessage());
+                    }
                 }
             }
         }
@@ -368,20 +414,22 @@ public final class FireViewer {
                     exaggeration != null ? exaggeration : defaultExaggeration);
             viewer.stepsPerFrame = stepsPerFrame;
             viewer.simulatedClick = click;
+            viewer.simulatedSelection = selectAt;
             viewer.showObserved = observed;
             if (font != null) {
                 viewer.hud = new ViewerHud(landscape, grid, landCover, viewer.meshExaggeration, hudArea,
-                        month == null ? null : month.scenario(), mode, factors, month == null ? null : surface, regional,
-                        osmPlaces, osmLoaded);
+                        month == null ? null : month.scenario(), mode, factors, month == null ? null : surface, rings,
+                        osmPlaces, farOsmPlaces, osmLoaded);
                 viewer.hudGrid = grid;
                 viewer.hudLandCover = landCover;
                 viewer.hudArea = hudArea;
                 viewer.hudOsmPlaces = osmPlaces;
+                viewer.hudFarOsmPlaces = farOsmPlaces;
                 viewer.hudOsm = osmLoaded;
-                viewer.regional = regional;
+                viewer.rings = rings;
                 if (month != null) {
                     viewer.filter = new ViewFilter(month.scenario().month.lengthOfMonth());
-                    viewer.loader = new MonthLoader(area, landscape, landCover, osmCity, firebreaks, regional, mode);
+                    viewer.loader = new MonthLoader(area, landscape, landCover, osmCity, firebreaks, rings, mode);
                     viewer.loadMonthTarget = loadMonth;
                     if (filterOption != null && filterOption.startsWith("day:")) {
                         viewer.filter.setMode(ViewFilter.Mode.ONE_DAY, Integer.parseInt(filterOption.substring(4)) - 1);
@@ -394,8 +442,9 @@ public final class FireViewer {
                 for (int i = 0; i < Math.min(8, names.size()); i++) {
                     System.out.println("  tecla " + (i + 1) + ": " + ascii(names.get(i)));
                 }
-                if (regional != null) {
-                    System.out.println("  tecla 9: mapa regional inteiro");
+                if (rings != null) {
+                    System.out.println("  tecla 9: mapa regional inteiro" + (rings.far() != null
+                            ? " (de novo: o de 2.000 km)" : ""));
                 }
                 if (startPlace >= 1 && startPlace <= names.size()) {
                     Vector3f place = viewer.hud.placeWorld(startPlace - 1);
@@ -423,20 +472,36 @@ public final class FireViewer {
                 renderer.setShowObserved(observed);
                 renderer.setOsmCity(osmLoaded);
                 float detailSize = side * landscape.cellSizeMeters();
-                if (regional != null) {
-                    // o mapa regional em volta, com um buraco onde o quadro simulado fica
+                viewer.detailSize = detailSize;
+                if (rings != null) {
+                    // os anéis em volta, cada um com um buraco onde o de dentro fica
+                    RegionalMap regional = rings.near();
                     GeoGrid g = regional.grid;
                     renderer.addContextLayer(regional.mesh(grid, viewer.meshExaggeration), g.width(), g.height(),
                             regionalSurface,
                             regional.landscape.initialState());
-                    float regionalHalf = g.width() * g.cellSizeMeters() / 2;
-                    viewer.camera.setBounds(-regionalHalf, regionalHalf, -regionalHalf, regionalHalf);
-                    viewer.regionalSize = 2 * regionalHalf;
+                    float half = g.width() * g.cellSizeMeters() / 2;
+                    viewer.regionalSize = 2 * half;
+                    RegionalMap far = rings.far();
+                    if (far != null) {
+                        GeoGrid fg = far.grid;
+                        // os focos do anel de 2.000 km vão no estado, como calor: o HUD troca o estado a cada dia
+                        viewer.farLayer = renderer.addContextLayer(far.mesh(g, viewer.meshExaggeration), fg.width(),
+                                fg.height(), farSurface, far.landscape.initialState(), true);
+                        half = fg.width() * fg.cellSizeMeters() / 2;
+                        viewer.farSize = 2 * half;
+                    }
+                    viewer.camera.setBounds(-half, half, -half, half);
                 }
-                renderer.setHaze(Math.max(detailSize * 2.2f, viewer.regionalSize * 1.6f));
+                viewer.updateHaze();
                 if (startPlace == 9 && viewer.regionalSize > 0) {
                     viewer.camera.setDistance(viewer.regionalSize * 0.7f);
+                    viewer.atRegional = true;
+                } else if (startPlace == 10 && viewer.farSize > 0) {
+                    viewer.camera.setDistance(viewer.farSize * 0.7f);
+                    viewer.lookFromAbove();
                 }
+                viewer.showPanels = withPanels;
                 viewer.installCallbacks();
                 // sem acentos: o console do Windows não usa UTF-8
                 System.out.println("Vulkan: " + ctx.deviceName() + " | simulacao: " + engineName + " | malha: "
@@ -521,6 +586,15 @@ public final class FireViewer {
             if (simulatedClick != null && frame == 1) {
                 igniteAt(simulatedClick[0], simulatedClick[1]);
             }
+            if (simulatedSelection != null && frame == 1 && hud != null) {
+                // como um clique simples nesse ponto da tela (de −1 a 1, y para baixo), para capturas do cartão
+                int[] w = new int[1];
+                int[] h = new int[1];
+                glfwGetWindowSize(window, w, h);
+                lastX = (simulatedSelection[0] + 1) / 2 * w[0];
+                lastY = (simulatedSelection[1] + 1) / 2 * h[0];
+                selectAtCursor();
+            }
             if (running && frame % framesPerStep == 0) {
                 for (int i = 0; i < stepsPerFrame && running; i++) {
                     advance();
@@ -539,9 +613,15 @@ public final class FireViewer {
             engine.snapshotInto(frameState);
             byte[] state = frameState;
             var viewProjection = camera.viewProjection(renderer.aspectRatio());
+            updateHaze();
             if (hud != null) {
                 int[] size = renderer.screenSize();
-                hud.draw(batch, camera, size[0], size[1], view(seconds, fps, state));
+                ViewerHud.View view = view(seconds, fps, state);
+                byte[] farState = farLayer >= 0 ? hud.farState(view) : null;
+                if (farState != null) {
+                    renderer.updateContextState(farLayer, farState);
+                }
+                hud.draw(batch, camera, size[0], size[1], view);
                 renderer.render(state, viewProjection, camera.eye(), seconds, batch);
             } else {
                 renderer.render(state, viewProjection, camera.eye(), seconds, null);
@@ -707,6 +787,13 @@ public final class FireViewer {
         flyDistance = distance;
     }
 
+    /** Inclinação de quem olha o anel de 2.000 km inteiro: mais de cima, para o fundo do mapa não sumir no horizonte. */
+    private static final float FAR_PITCH = 72f;
+
+    private void lookFromAbove() {
+        camera.rotate(0, FAR_PITCH - camera.pitchDegrees());
+    }
+
     private void installCallbacks() {
         glfwSetFramebufferSizeCallback(window, (w, width, height) -> renderer.framebufferResized());
         glfwSetKeyCallback(window, (w, key, scancode, action, mods) -> {
@@ -742,10 +829,19 @@ public final class FireViewer {
                         flyTo(hud.selectionWorld(selection), Math.min(camera.distance(), PLACE_DISTANCE));
                     }
                 }
-                case GLFW_KEY_0, GLFW_KEY_HOME -> flyTo(home, homeDistance);
+                case GLFW_KEY_0, GLFW_KEY_HOME -> {
+                    flyTo(home, homeDistance);
+                    atRegional = false;
+                }
                 case GLFW_KEY_9 -> {
-                    if (regionalSize > 0) {
+                    // a primeira vez, o anel de 300 km; de novo, o de 2.000 km
+                    if (farSize > 0 && atRegional) {
+                        flyTo(home, farSize * 0.7f);
+                        lookFromAbove();
+                        atRegional = false;
+                    } else if (regionalSize > 0) {
                         flyTo(home, regionalSize * 0.7f);
+                        atRegional = true;
                     }
                 }
                 case GLFW_KEY_EQUAL, GLFW_KEY_KP_ADD -> faster();
@@ -861,9 +957,9 @@ public final class FireViewer {
         month = new Month(month.area(), s, month.mode(), new MonthPlayback(engine, side, s.dailyWind, loaded.factors(),
                 SpreadMode.STEPS_PER_DAY, s::detectionCells));
         renderer.updateSurface(loaded.surface());
-        regional = loaded.regional();
+        rings = loaded.rings();
         hud = new ViewerHud(landscape, hudGrid, hudLandCover, meshExaggeration, hudArea, s, month.mode(),
-                loaded.factors(), loaded.surface(), regional, hudOsmPlaces, hudOsm);
+                loaded.factors(), loaded.surface(), rings, hudOsmPlaces, hudFarOsmPlaces, hudOsm);
         hud.setExaggeration(exaggeration);
         filter = new ViewFilter(s.month.lengthOfMonth());
         endOfMonth = null;
@@ -918,10 +1014,33 @@ public final class FireViewer {
             selection = ViewerHud.Selection.marker(marker);
             return;
         }
-        selection = TerrainPicker.pick(landscape, exaggeration, camera.viewProjection(renderer.aspectRatio()),
-                (float) (2 * lastX / windowWidth[0] - 1), (float) (2 * lastY / windowHeight[0] - 1))
+        float ndcX = (float) (2 * lastX / windowWidth[0] - 1);
+        float ndcY = (float) (2 * lastY / windowHeight[0] - 1);
+        var viewProjection = camera.viewProjection(renderer.aspectRatio());
+        selection = TerrainPicker.pick(landscape, exaggeration, viewProjection, ndcX, ndcY)
                 .map(cell -> ViewerHud.Selection.cell(cell.x(), cell.y()))
                 .orElse(null);
+        RegionalMap far = hud.far();
+        if (selection == null && far != null && hud.near() != null) {
+            // fora do quadro, uma célula do anel de 2.000 km, se não cair debaixo do anel de 300 km
+            float nearHalf = hud.near().grid.width() * hud.near().grid.cellSizeMeters() / 2;
+            float center = (far.grid.width() - 1) / 2f;
+            float cell = far.grid.cellSizeMeters();
+            selection = TerrainPicker.pick(far.landscape, exaggeration, viewProjection, ndcX, ndcY)
+                    .filter(c -> Math.abs(c.x() - center) * cell > nearHalf || Math.abs(c.y() - center) * cell > nearHalf)
+                    .map(c -> ViewerHud.Selection.farCell(c.x(), c.y()))
+                    .orElse(null);
+        }
+    }
+
+    /**
+     * A névoa de distância. Sem o anel de 2.000 km, fixa como antes (2,2 vezes o quadro ou 1,6 vez o mapa de 300 km);
+     * com ele, acompanha a câmera: de perto, o horizonte a mil quilômetros some no céu; de longe, o mapa inteiro
+     * aparece.
+     */
+    private void updateHaze() {
+        float fixed = Math.max(detailSize * 2.2f, regionalSize * 1.6f);
+        renderer.setHaze(farSize <= 0 ? fixed : Math.max(fixed, Math.min(farSize * 1.6f, camera.distance() * 4f)));
     }
 
     private void igniteAtCursor() {

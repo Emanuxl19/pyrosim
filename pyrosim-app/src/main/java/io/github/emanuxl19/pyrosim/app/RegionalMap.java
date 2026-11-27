@@ -5,81 +5,139 @@ import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.FuelTable;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
-import io.github.emanuxl19.pyrosim.geo.InpeFocos;
+import io.github.emanuxl19.pyrosim.geo.LandCoverSource;
 import io.github.emanuxl19.pyrosim.geo.RealLandscape;
 import io.github.emanuxl19.pyrosim.geo.TerrariumElevation;
 import io.github.emanuxl19.pyrosim.geo.WorldCover;
 import io.github.emanuxl19.pyrosim.vulkan.TerrainMesh;
 import java.io.IOException;
-import java.time.YearMonth;
-import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * O mapa em volta do quadro simulado, só para ver: 300 km de lado com células de 600 m, com relevo, cobertura do solo
- * e os focos VIIRS do mês, de onde vem a fumaça que chega a Manaus. Não há propagação nele. Tem o mesmo centro do
- * quadro de Manaus, então as coordenadas do mundo das duas malhas coincidem.
+ * Um anel do mapa em volta do quadro simulado, só para ver: relevo, cobertura do solo e os focos VIIRS do mês, de
+ * onde vem a fumaça que chega a Manaus. Não há propagação nele. Os anéis têm o mesmo centro do quadro de Manaus, então
+ * as coordenadas do mundo das malhas coincidem; cada malha tem um buraco onde fica a de dentro.
  */
 final class RegionalMap {
 
-    static final GeoGrid GRID = new GeoGrid(MapArea.MANAUS.grid.centerLatitude(),
-            MapArea.MANAUS.grid.centerLongitude(), 500, 500, 600f);
-    /** Um pixel a cada 20 do WorldCover (200 m): 3 × 3 amostras por célula, e uns 2 MB de leitura. */
-    private static final int WORLD_COVER_STEP = 20;
-    /** Zoom 9 do Terrarium: ~300 m por pixel no equador. */
-    private static final int TERRARIUM_ZOOM = 9;
-    /** A camada regional fica um pouco abaixo, para o quadro simulado ficar por cima onde os dois se sobrepõem. */
-    private static final float BELOW_METERS = 4f;
+    /** Os anéis, de dentro para fora. */
+    enum Ring {
+        /** 300 km de lado, células de 600 m (fase 18): um pixel a cada 20 do WorldCover, Terrarium no zoom 9. */
+        NEAR("300 km", 600f, 20, -1, 9, 4f, null),
+        /**
+         * Até 1.000 km de Manaus (2.000 km de lado), células de 4 km (fase 22): o nível 6 do WorldCover (~600 m),
+         * lido aos pedaços, e o Terrarium no zoom 6 (~2,4 km). Em novembro de 2026 (até o dia 25), só 9% dos focos
+         * VIIRS do quadrado estavam a menos de 500 km de Manaus, e metade a mais de 754 km: 70% a leste, no Pará.
+         */
+        FAR("2.000 km", 4000f, 0, 6, 6, 20f, NEAR);
 
+        final String label;
+        final GeoGrid grid;
+        private final int worldCoverStep;
+        private final int worldCoverLevel;
+        private final int terrariumZoom;
+        /** O anel fica um pouco abaixo do de dentro, para o de dentro ficar por cima na faixa em que se sobrepõem. */
+        private final float belowMeters;
+        private final Ring inner;
+
+        Ring(String label, float cellMeters, int worldCoverStep, int worldCoverLevel, int terrariumZoom,
+             float belowMeters, Ring inner) {
+            this.label = label;
+            this.grid = new GeoGrid(MapArea.MANAUS.grid.centerLatitude(), MapArea.MANAUS.grid.centerLongitude(), 500,
+                    500, cellMeters);
+            this.worldCoverStep = worldCoverStep;
+            this.worldCoverLevel = worldCoverLevel;
+            this.terrariumZoom = terrariumZoom;
+            this.belowMeters = belowMeters;
+            this.inner = inner;
+        }
+
+        /** O anel de dentro, onde fica o buraco da malha; {@code null} no de perto (o buraco é o quadro simulado). */
+        Ring inner() {
+            return inner;
+        }
+
+        LandCoverSource landCover() throws IOException {
+            return worldCoverLevel >= 0 ? WorldCover.overviewForGrid(grid, worldCoverLevel)
+                    : WorldCover.forGrid(grid, worldCoverStep);
+        }
+    }
+
+    /** Os focos de fora do quadro simulado, cada um no anel mais de dentro que o contém. */
+    record Split(List<FireDetection> near, List<FireDetection> far) {
+    }
+
+    final Ring ring;
     final GeoGrid grid;
     final Landscape landscape;
     final byte[] landCover;
-    /** Focos VIIRS do mês no mapa regional, fora do quadro simulado (os de dentro já são do quadro). */
+    /** Focos VIIRS do mês neste anel, fora do anel de dentro e do quadro simulado. */
     final List<FireDetection> detections;
 
-    private RegionalMap(GeoGrid grid, Landscape landscape, byte[] landCover, List<FireDetection> detections) {
-        this.grid = grid;
+    private RegionalMap(Ring ring, Landscape landscape, byte[] landCover, List<FireDetection> detections) {
+        this.ring = ring;
+        this.grid = ring.grid;
         this.landscape = landscape;
         this.landCover = landCover;
         this.detections = detections;
     }
 
-    /** Monta o mapa; {@code detail} é o quadro simulado, cujos focos ficam de fora. */
-    static RegionalMap load(GeoGrid detail, YearMonth month) throws IOException {
-        byte[] classes = RealLandscape.classes(GRID, WorldCover.forGrid(GRID, WORLD_COVER_STEP));
-        Landscape landscape = RealLandscape.build(GRID, new TerrariumElevation(CachedHttpTiles.terrarium(),
-                TERRARIUM_ZOOM), classes, FuelTable.worldCover());
-        for (int y = 0; y < GRID.height(); y++) {
-            for (int x = 0; x < GRID.width(); x++) {
-                landscape.setElevation(x, y, landscape.elevation()[y * GRID.width() + x] - BELOW_METERS);
+    /** Monta o relevo e a cobertura do anel, com os focos dados. */
+    static RegionalMap load(Ring ring, List<FireDetection> detections) throws IOException {
+        GeoGrid grid = ring.grid;
+        byte[] classes = RealLandscape.classes(grid, ring.landCover());
+        Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(),
+                ring.terrariumZoom), classes, FuelTable.worldCover());
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                landscape.setElevation(x, y, landscape.elevation()[y * grid.width() + x] - ring.belowMeters);
             }
         }
-        List<FireDetection> detections = month == null ? List.of() : detectionsOutside(detail, month);
-        return new RegionalMap(GRID, landscape, classes, detections);
+        return new RegionalMap(ring, landscape, classes, detections);
     }
 
-    /** O mesmo mapa com os focos de outro mês: o relevo e a cobertura não mudam. */
-    RegionalMap withMonth(GeoGrid detail, YearMonth month) throws IOException {
-        return new RegionalMap(grid, landscape, landCover, detectionsOutside(detail, month));
+    /** A elevação da célula ({@code y * largura + x}) em metros, sem o rebaixo da camada. */
+    double elevationMeters(int index) {
+        return landscape.elevation()[index] + ring.belowMeters;
     }
 
-    private static List<FireDetection> detectionsOutside(GeoGrid detail, YearMonth month) throws IOException {
-        return InpeFocos.read(InpeFocos.monthlyBrazil(month), GRID, InpeFocos.viirs()
-                        .and(f -> detail.cellOf(f.latitude(), f.longitude()).isEmpty())).stream()
-                .sorted(Comparator.comparing(FireDetection::timeUtc))
-                .toList();
+    /** O mesmo anel com os focos de outro mês: o relevo e a cobertura não mudam. */
+    RegionalMap withDetections(List<FireDetection> other) {
+        return new RegionalMap(ring, landscape, landCover, other);
+    }
+
+    /** Separa os focos entre os anéis; os do quadro simulado e os de fora do anel de longe ficam de fora. */
+    static Split split(List<FireDetection> all, GeoGrid detail) {
+        List<FireDetection> near = new ArrayList<>();
+        List<FireDetection> far = new ArrayList<>();
+        for (FireDetection f : all) {
+            if (detail.cellOf(f.latitude(), f.longitude()).isPresent()) {
+                continue;
+            }
+            if (Ring.NEAR.grid.cellOf(f.latitude(), f.longitude()).isPresent()) {
+                near.add(f);
+            } else if (Ring.FAR.grid.cellOf(f.latitude(), f.longitude()).isPresent()) {
+                far.add(f);
+            }
+        }
+        return new Split(List.copyOf(near), List.copyOf(far));
     }
 
     /**
-     * A malha regional sem os quadrados que ficam dentro do quadro simulado, deixando uma célula de sobreposição na
-     * borda para não abrir fresta entre as duas malhas.
+     * Os quadrados da malha de {@code outer} que ficam dentro de {@code inner} (o mesmo centro), menos um de cada lado:
+     * a sobreposição de uma célula na borda não deixa abrir fresta entre as duas malhas.
      */
-    TerrainMesh mesh(GeoGrid detail, float exaggeration) {
-        double halfCells = detail.width() * (double) detail.cellSizeMeters() / 2 / grid.cellSizeMeters();
-        double center = (grid.width() - 1) / 2.0;
+    static TerrainMesh.QuadFilter hole(GeoGrid outer, GeoGrid inner) {
+        double halfCells = inner.width() * (double) inner.cellSizeMeters() / 2 / outer.cellSizeMeters();
+        double center = (outer.width() - 1) / 2.0;
         double low = center - halfCells + 1;
         double high = center + halfCells - 1;
-        return TerrainMesh.build(landscape, exaggeration, 1,
-                (cx, cy) -> cx > low && cx < high && cy > low && cy < high);
+        return (cx, cy) -> cx > low && cx < high && cy > low && cy < high;
+    }
+
+    /** A malha do anel, com o buraco onde fica {@code inner} (o quadro simulado, no anel de perto). */
+    TerrainMesh mesh(GeoGrid inner, float exaggeration) {
+        return TerrainMesh.build(landscape, exaggeration, 1, hole(grid, inner));
     }
 }

@@ -132,6 +132,15 @@ tasks.register<JavaExec>("region") {
     jvmArgs(tornadoJvmArgs + "-Xmx1g" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("farmap") {
+    group = "application"
+    description = "Conta os focos do mês a até 1.000 km de Manaus e grava o mapa de 2.000 km."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.FarMapRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1g")
+}
+
 tasks.register<JavaExec>("firebreak") {
     group = "application"
     description = "Mede o efeito das estradas do OpenStreetMap como aceiro na área queimada de Careiro."

@@ -9,13 +9,13 @@ import java.util.function.IntPredicate;
 
 /**
  * Carrega outro mês no mesmo quadro, para a janela trocar de mês sem fechar: o relevo, a cobertura e as ruas do
- * OpenStreetMap ficam, e o aceiro também; os focos, o tempo, o AQ1km e os focos do mapa regional mudam. Só lê os objetos que recebe,
+ * OpenStreetMap ficam, e o aceiro também; os focos, o tempo, o AQ1km e os focos dos anéis mudam. Só lê os objetos que recebe,
  * então pode rodar fora da linha de desenho.
  */
 final class MonthLoader {
 
     /** Tudo o que o mês novo troca na janela. */
-    record Loaded(MonthScenario scenario, float[] factors, byte[] surface, RegionalMap regional) {
+    record Loaded(MonthScenario scenario, float[] factors, byte[] surface, Surroundings rings) {
     }
 
     private final MapArea area;
@@ -23,23 +23,23 @@ final class MonthLoader {
     private final byte[] landCover;
     private final byte[] osm;
     private final Firebreaks firebreaks;
-    private final RegionalMap regional;
+    private final Surroundings rings;
     private final SpreadMode mode;
 
     /**
      * @param landscape  o terreno do motor da janela (com o aceiro, se houver)
      * @param osm        ruas e zonas do OpenStreetMap na grade ({@code OsmMap.city}); {@code null} sem elas
      * @param firebreaks as vias que viraram aceiro em {@code landscape}; {@code null} sem aceiro
-     * @param regional   mapa regional (o relevo e a cobertura dele ficam); {@code null} sem ele
+     * @param rings      os anéis em volta (o relevo e a cobertura deles ficam); {@code null} sem eles
      */
     MonthLoader(MapArea area, Landscape landscape, byte[] landCover, byte[] osm, Firebreaks firebreaks,
-                RegionalMap regional, SpreadMode mode) {
+                Surroundings rings, SpreadMode mode) {
         this.area = area;
         this.landscape = landscape;
         this.landCover = landCover;
         this.osm = osm;
         this.firebreaks = firebreaks;
-        this.regional = regional;
+        this.rings = rings;
         this.mode = mode;
     }
 
@@ -48,7 +48,7 @@ final class MonthLoader {
         if (firebreaks != null) {
             s = s.withFirebreaks(firebreaks);
         }
-        return new Loaded(s, mode.factors(s), surface(s), regional == null ? null : regional.withMonth(s.grid, month));
+        return new Loaded(s, mode.factors(s), surface(s), rings == null ? null : rings.withMonth(s.grid, month));
     }
 
     /** A superfície do mês: cobertura, queimado observado (se o AQ1km já saiu) e as ruas por cima. */

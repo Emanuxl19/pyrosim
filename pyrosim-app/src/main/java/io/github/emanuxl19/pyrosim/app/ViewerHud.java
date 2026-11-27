@@ -47,14 +47,21 @@ final class ViewerHud {
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM");
     private static final FuelTable FUELS = FuelTable.worldCover();
 
-    /** O que está selecionado: um foco (índice do marcador) ou uma célula; {@code marker} −1 para célula. */
-    record Selection(int marker, int cellX, int cellY) {
+    /**
+     * O que está selecionado: um foco (índice do marcador) ou uma célula; {@code marker} −1 para célula. Com
+     * {@code far}, a célula é do anel de 2.000 km (4 km), não do quadro simulado.
+     */
+    record Selection(int marker, int cellX, int cellY, boolean far) {
         static Selection marker(int index) {
-            return new Selection(index, -1, -1);
+            return new Selection(index, -1, -1, false);
         }
 
         static Selection cell(int x, int y) {
-            return new Selection(-1, x, y);
+            return new Selection(-1, x, y, false);
+        }
+
+        static Selection farCell(int x, int y) {
+            return new Selection(-1, x, y, true);
         }
 
         boolean isMarker() {
@@ -115,10 +122,27 @@ final class ViewerHud {
     private final boolean[] markerRegional;
     private final Vector3f[] boxOutline;
     private final RegionalMap regional;
+    /** O anel de 2.000 km: os focos dele são calor no terreno ({@link FociHeat}), não marcadores. */
+    private final RegionalMap far;
+    private final FociHeat farHeat;
+    /** O estado de base do anel de 2.000 km (água e cidade), calculado uma vez: são 250 KB. */
+    private final byte[] farBase;
+    /** Se os focos dos anéis vieram do arquivo da América do Sul (antes de 2023, só os do Brasil). */
+    private final boolean southAmerica;
+    /** Setores e distâncias de todos os focos do mês (quadro e anéis), vistos de Manaus. */
+    private final FociCompass compass;
     /** Se a superfície tem as ruas e zonas do OpenStreetMap (legenda e crédito). */
     private final boolean osm;
     private final List<MapPlaces.Placed> regionalPlaces;
     private final Vector3f[] regionalPlaceWorld;
+    /** Cidades e vilas do anel de 2.000 km, fora do de 300 km: as vilas só de mais perto. */
+    private final List<FarPlace> farPlaces;
+
+    private record FarPlace(String name, boolean city, Vector3f world) {
+    }
+
+    /** Daqui para longe, só Manaus e as cidades do anel de 2.000 km: os nomes de perto se amontoam no centro. */
+    private static final float CONTINENTAL_DISTANCE = 450_000;
     /** Projetor do quadro atual e um par reaproveitado para os marcadores (milhares por quadro). */
     private ScreenProjector projector;
     private final float[] markerScratch = new float[2];
@@ -131,18 +155,38 @@ final class ViewerHud {
      * @param grid      grade georreferenciada; {@code null} no terreno de demonstração (sem nomes nem focos)
      * @param landCover classes do WorldCover por célula; {@code null} se não houver
      * @param month     mês real; {@code null} fora do modo de mês (sem focos nem painéis do mês)
-     * @param regional  mapa de 300 km em volta, com as cidades e os focos de fora do quadro; {@code null} se não houver
+     * @param rings     os anéis de 300 e 2.000 km em volta, com as cidades e os focos de fora do quadro; {@code null}
+     *                  se não houver
+     * @param osmPlaces    lugares do OpenStreetMap no anel de 300 km; {@code null} sem eles
+     * @param farOsmPlaces lugares do OpenStreetMap no anel de 2.000 km; {@code null} sem eles
      */
     ViewerHud(Landscape landscape, GeoGrid grid, byte[] landCover, float exaggeration, MapArea area,
-              MonthScenario month, SpreadMode mode, float[] factors, byte[] surface, RegionalMap regional,
-              List<OsmXml.Place> osmPlaces, boolean osm) {
-        this.regional = regional;
+              MonthScenario month, SpreadMode mode, float[] factors, byte[] surface, Surroundings rings,
+              List<OsmXml.Place> osmPlaces, List<OsmXml.Place> farOsmPlaces, boolean osm) {
+        this.regional = rings == null ? null : rings.near();
+        this.far = rings == null ? null : rings.far();
+        this.southAmerica = rings != null && rings.southAmerica();
         this.osm = osm;
         this.regionalPlaces = regional == null ? List.of()
                 : osmPlaces != null ? fromOsm(osmPlaces, regional.grid)
                 : MapPlaces.inside(MapPlaces.REGIONAL, regional.grid, regional.landCover);
         this.regionalPlaceWorld = regionalPlaces.stream()
-                .map(p -> worldOfRegionalCell(p.cellX(), p.cellY(), 60)).toArray(Vector3f[]::new);
+                .map(p -> worldOfRingCell(regional, p.cellX(), p.cellY(), 60)).toArray(Vector3f[]::new);
+        List<FarPlace> farList = new ArrayList<>();
+        if (far != null && farOsmPlaces != null) {
+            for (OsmXml.Place p : farOsmPlaces) {
+                var cell = far.grid.cellOf(p.latitude(), p.longitude());
+                if (cell.isEmpty() || p.kind().equals("village")
+                        || regional.grid.cellOf(p.latitude(), p.longitude()).isPresent()) {
+                    continue;
+                }
+                farList.add(new FarPlace(p.name(), p.kind().equals("city"),
+                        worldOfRingCell(far, cell.get().x(), cell.get().y(), 200)));
+            }
+        }
+        this.farPlaces = List.copyOf(farList);
+        this.farHeat = far == null || month == null ? null : new FociHeat(far.grid, far.detections, month.month);
+        this.farBase = farHeat == null ? null : far.landscape.initialState();
         this.landscape = landscape;
         this.grid = grid;
         this.landCover = landCover;
@@ -178,7 +222,7 @@ final class ViewerHud {
             for (FireDetection f : regional.detections) {
                 var cell = regional.grid.cellOf(f.latitude(), f.longitude());
                 if (cell.isPresent() && f.timeUtc().getMonth() == month.month.getMonth()) {
-                    worlds.add(worldOfRegionalCell(cell.get().x(), cell.get().y(), 40));
+                    worlds.add(worldOfRingCell(regional, cell.get().x(), cell.get().y(), 40));
                     days.add(f.timeUtc().getDayOfMonth() - 1);
                     kept.add(f);
                     regionalFlags.add(true);
@@ -194,7 +238,14 @@ final class ViewerHud {
         }
         this.markerX = new float[markerWorld.length];
         this.markerY = new float[markerWorld.length];
-        this.lastMarkerDay = Arrays.stream(markerDay).max().orElse(0);
+        // o "hoje" do fim do período é o último dia com foco em qualquer anel
+        this.lastMarkerDay = Math.max(Arrays.stream(markerDay).max().orElse(0),
+                farHeat == null ? 0 : farHeat.lastDay());
+        List<FireDetection> everywhere = new ArrayList<>(kept);
+        if (farHeat != null) {
+            everywhere.addAll(farHeat.detections());
+        }
+        this.compass = month == null ? null : new FociCompass(everywhere, month.month.lengthOfMonth());
         Arrays.fill(markerX, Float.NaN);
         this.boxOutline = area == MapArea.MANAUS && grid != null ? outline(MapArea.CAREIRO.grid) : new Vector3f[0];
     }
@@ -215,9 +266,9 @@ final class ViewerHud {
         return projector.project(raw.x, raw.y * exaggeration, raw.z, out) ? out : null;
     }
 
-    /** O mesmo para uma célula do mapa regional (mesmo centro, células de 600 m). */
-    private Vector3f worldOfRegionalCell(int x, int y, float above) {
-        Landscape r = regional.landscape;
+    /** O mesmo para uma célula de um anel (mesmo centro, células de 600 m ou 4 km). */
+    private static Vector3f worldOfRingCell(RegionalMap ring, int x, int y, float above) {
+        Landscape r = ring.landscape;
         float cell = r.cellSizeMeters();
         return new Vector3f((x - (r.width() - 1) / 2f) * cell, r.elevation()[y * r.width() + x] + above,
                 -(y - (r.height() - 1) / 2f) * cell);
@@ -235,16 +286,38 @@ final class ViewerHud {
 
     /** Altura do chão (já exagerada) no ponto do mundo, para a câmera girar em volta do terreno. */
     float groundHeight(float worldX, float worldZ) {
-        float half = landscape.width() * landscape.cellSizeMeters() / 2;
-        // fora do quadro simulado, o chão é o do mapa regional
-        Landscape ground = regional != null && (Math.abs(worldX) > half || Math.abs(worldZ) > half)
-                ? regional.landscape : landscape;
+        // fora do quadro simulado, o chão é o do anel mais de dentro que contém o ponto
+        Landscape ground = landscape;
+        for (RegionalMap ring : new RegionalMap[] {regional, far}) {
+            if (ring != null && outside(ground, worldX, worldZ)) {
+                ground = ring.landscape;
+            }
+        }
         float cell = ground.cellSizeMeters();
         int x = Math.round(worldX / cell + (ground.width() - 1) / 2f);
         int y = Math.round(-worldZ / cell + (ground.height() - 1) / 2f);
         x = Math.max(0, Math.min(ground.width() - 1, x));
         y = Math.max(0, Math.min(ground.height() - 1, y));
         return ground.elevation()[y * ground.width() + x] * exaggeration;
+    }
+
+    /** Se o ponto do mundo fica fora do terreno (todos têm o centro na origem). */
+    private static boolean outside(Landscape ground, float worldX, float worldZ) {
+        float half = ground.width() * ground.cellSizeMeters() / 2;
+        return Math.abs(worldX) > half || Math.abs(worldZ) > half;
+    }
+
+    /**
+     * O estado novo do anel de 2.000 km para o filtro e o dia da janela, quando muda (a cada dia da simulação ou troca
+     * de filtro); {@code null} se não mudou ou se não há o anel.
+     */
+    byte[] farState(View v) {
+        if (farHeat == null) {
+            return null;
+        }
+        ViewFilter filter = v.filter() != null ? v.filter() : new ViewFilter(31);
+        boolean[][] days = FociHeat.days(filter, month.month.lengthOfMonth(), v.day(), v.finished(), lastMarkerDay);
+        return farHeat.stateIfChanged(farBase, days[0], days[1]);
     }
 
     /** Lugares com nome, na ordem das teclas de 1 a 9. */
@@ -258,7 +331,19 @@ final class ViewerHud {
 
     /** Onde está a seleção no mundo, com o exagero atual: o foco ou o centro da célula. */
     Vector3f selectionWorld(Selection s) {
-        return s.isMarker() ? lift(markerWorld[s.marker()]) : lift(worldOfCell(s.cellX(), s.cellY(), 0));
+        return s.isMarker() ? lift(markerWorld[s.marker()])
+                : s.far() ? lift(worldOfRingCell(far, s.cellX(), s.cellY(), 0))
+                : lift(worldOfCell(s.cellX(), s.cellY(), 0));
+    }
+
+    /** O anel de 2.000 km, para escolher a célula sob o cursor; {@code null} sem ele. */
+    RegionalMap far() {
+        return far;
+    }
+
+    /** O anel de 300 km; {@code null} sem ele. */
+    RegionalMap near() {
+        return regional;
     }
 
     /** O marcador do foco de maior FRP do mês; −1 se nenhum tiver FRP. */
@@ -425,6 +510,15 @@ final class ViewerHud {
             b.circle(markerX[s.marker()], markerY[s.marker()], 10.5f, 0xFF101418);
             b.circle(markerX[s.marker()], markerY[s.marker()], 5, FOCUS_TODAY);
         }
+        if (s != null && s.far()) {
+            // a célula de 4 km escolhida no anel de 2.000 km: um anel branco em volta, sem tapar a cor do calor
+            float[] p = project(worldOfRingCell(far, s.cellX(), s.cellY(), 0), markerScratch);
+            if (onScreen(p, width, height)) {
+                b.circle(p[0], p[1], 13, 0xFFFFFFFF);
+                b.circle(p[0], p[1], 10.5f, 0xFF101418);
+                b.circle(p[0], p[1], 3, 0xFFFFFFFF);
+            }
+        }
     }
 
     /**
@@ -450,11 +544,25 @@ final class ViewerHud {
     }
 
     private void drawLabels(OverlayBatch b, OrbitCamera camera, int width, int height) {
-        // de longe, só as cidades; zonas, pontos conhecidos e povoados aparecem de perto
+        // de longe, só as cidades; zonas, pontos conhecidos e povoados aparecem de perto. Vendo o anel de 2.000 km, só
+        // Manaus e as cidades dele: os nomes de perto se amontoariam no centro da tela
         boolean near = camera.distance() < 45_000;
+        boolean continental = camera.distance() > CONTINENTAL_DISTANCE;
+        for (FarPlace place : farPlaces) {
+            if (!place.city() && camera.distance() > 2 * CONTINENTAL_DISTANCE) {
+                continue;
+            }
+            float[] p = project(place.world(), new float[2]);
+            if (onScreen(p, width, height)) {
+                b.circle(p[0], p[1], place.city() ? 4 : 3, 0xFF101418);
+                b.circle(p[0], p[1], place.city() ? 2.8f : 2f, 0xFFE0E0E0);
+                b.textWithShadow(p[0] + 7, p[1] - 10, place.name(), place.city() ? TextSize.BODY : TextSize.SMALL,
+                        0xFFE0E0E0);
+            }
+        }
         for (int i = 0; i < regionalPlaces.size(); i++) {
             boolean village = regionalPlaces.get(i).place().kind() == MapPlaces.Kind.LANDMARK;
-            if (village && !near) {
+            if (village && !near || continental) {
                 continue;
             }
             float[] p = project(regionalPlaceWorld[i], new float[2]);
@@ -477,6 +585,9 @@ final class ViewerHud {
             }
             MapPlaces.Place place = places.get(i).place();
             String name = place.name();
+            if (continental && !place.equals(MapPlaces.MANAUS)) {
+                continue;
+            }
             switch (place.kind()) {
                 case CITY -> {
                     b.circle(p[0], p[1], 5, 0xFF101418);
@@ -544,7 +655,7 @@ final class ViewerHud {
             return;
         }
         double pixelsPerKm = Math.hypot(c[0] - a[0], c[1] - a[1]);
-        double[] options = {0.1, 0.2, 0.5, 1, 2, 5, 10, 20};
+        double[] options = {0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500};
         double km = options[0];
         for (double option : options) {
             if (option * pixelsPerKm <= 170) {
@@ -686,6 +797,17 @@ final class ViewerHud {
             p.row("Comparação final", String.format(PT_BR, "IoU %.3f · prec. %.2f · cob. %.2f", c.iou(),
                     c.precision(), c.recall()), TITLE);
         }
+        if (far != null) {
+            // todos os focos do filtro, do quadro ao anel de 2.000 km, vistos de Manaus
+            ViewFilter filter = v.filter() != null ? v.filter() : new ViewFilter(31);
+            FociCompass.Summary s = compass.summary(FociHeat.days(filter, month.month.lengthOfMonth(), v.day(),
+                    finished, lastMarkerDay)[0]);
+            p.row("Focos no filtro, até 1.000 km", MonthInsights.number(s.total()) + (s.outsideBrazil() == 0 ? ""
+                    : " (" + MonthInsights.number(s.outsideBrazil()) + " fora do Brasil)"), FIRE);
+            p.row("Para que lado de Manaus", s.describe());
+            p.row("Metade deles a menos de", Double.isNaN(s.medianKm()) ? "sem focos"
+                    : String.format(PT_BR, "%.0f km de Manaus", s.medianKm()));
+        }
         p.chart("Focos por dia", 56, (batch, x, y, w, h) -> {
             int max = Arrays.stream(perDay).max().orElse(1);
             float barWidth = w / perDay.length;
@@ -719,6 +841,12 @@ final class ViewerHud {
             int total = insights.total() + outside;
             lines.add(String.format(PT_BR, "No mapa regional (300 km): %s focos; %d%% no quadro simulado",
                     MonthInsights.number(total), total == 0 ? 0 : Math.round(100.0 * insights.total() / total)));
+            if (farHeat != null) {
+                int all = total + farHeat.detections().size();
+                lines.add(String.format(PT_BR, "Até 1.000 km de Manaus (mapa de 2.000 km): %s focos; %d%% nos 300 km%s",
+                        MonthInsights.number(all), all == 0 ? 0 : Math.round(100.0 * total / all),
+                        southAmerica ? "" : " (só os do Brasil: o INPE publica a América do Sul desde 2023)"));
+            }
         }
         for (String line : lines) {
             List<String> wrapped = wrap(font, "·  " + line, RIGHT_WIDTH - 2 * PAD, TextSize.SMALL);
@@ -734,6 +862,9 @@ final class ViewerHud {
         int x;
         int y;
         Panel p;
+        if (s.far()) {
+            return farCell(v, s.cellX(), s.cellY());
+        }
         if (s.isMarker() && markerRegional[s.marker()]) {
             // foco do mapa regional: só os dados do INPE e a cobertura da célula de 600 m
             FireDetection f = markerDetection[s.marker()];
@@ -794,6 +925,37 @@ final class ViewerHud {
         return p;
     }
 
+    /** Cartão de uma célula de 4 km do anel de 2.000 km: a cobertura e os focos dela nos dias do filtro. */
+    private Panel farCell(View v, int x, int y) {
+        GeoGrid g = far.grid;
+        int index = y * g.width() + x;
+        double latitude = g.latitudeOf(y);
+        double longitude = g.longitudeOf(x);
+        Panel p = new Panel("Ponto do mapa de 2.000 km", "célula de 4 km");
+        p.row("Posição", position(latitude, longitude));
+        p.row("Cobertura (4 km)", FUELS.of(far.landCover[index]).name());
+        p.row("Elevação", String.format(PT_BR, "%.0f m", far.elevationMeters(index)));
+        p.row("De Manaus", String.format(PT_BR, "%.0f km a %s", MapPlaces.distanceKm(latitude, longitude,
+                MapPlaces.MANAUS.latitude(), MapPlaces.MANAUS.longitude()), FociCompass.sector(latitude, longitude)));
+        if (farHeat != null) {
+            ViewFilter filter = v.filter() != null ? v.filter() : new ViewFilter(31);
+            boolean[] shows = FociHeat.days(filter, month.month.lengthOfMonth(), v.day(), v.finished(),
+                    lastMarkerDay)[0];
+            int count = farHeat.count(index, shows);
+            p.row("Focos VIIRS no filtro", MonthInsights.number(count), count > 0 ? FIRE : TEXT);
+            FireDetection f = farHeat.strongest(index, shows);
+            if (f != null) {
+                p.row("O mais forte", f.frp() == null ? "sem FRP" : String.format(PT_BR, "%.1f MW", f.frp()), FIRE);
+                p.row("Hora (Manaus)", MonthInsights.localTime(f.timeUtc()));
+                p.row("Município", (f.municipality().isBlank() ? "sem dado" : MonthInsights.titleCase(f.municipality()))
+                        + (f.outsideBrazil() ? " (" + f.country() + ")" : ""));
+                p.row("Dias sem chuva", f.daysWithoutRain() == null ? "sem dado"
+                        : String.format(PT_BR, "%.0f", f.daysWithoutRain()));
+            }
+        }
+        return p;
+    }
+
     /** Legenda em duas colunas: cores do terreno e, no modo de mês, os focos e o queimado observado. */
     private void drawLegend(OverlayBatch b, float x, float y, float w, View v) {
         List<Object[]> items = new ArrayList<>(List.of(
@@ -810,6 +972,9 @@ final class ViewerHud {
         if (month != null) {
             items.add(new Object[] {FOCUS_TODAY, "Foco VIIRS de hoje", 6f});
             items.add(new Object[] {FOCUS_PAST, "Foco de outro dia", 3f});
+            if (far != null) {
+                items.add(new Object[] {0xFFE0702A, "Focos até 1.000 km (4 km)", 0f});
+            }
             if (!month.partial()) {
                 items.add(new Object[] {v.observed() ? OBSERVED : 0x7000D9F2, "Queimado observado (O)", 0f});
             }
@@ -853,7 +1018,7 @@ final class ViewerHud {
         p.row("Page Up / Page Down", "inclinar");
         p.row("Roda do mouse", "aproximar e afastar");
         p.row("1 a 8", "ir para um lugar com nome");
-        p.row("9", "ver o mapa regional de 300 km");
+        p.row("9", "mapa regional de 300 km; de novo, o de 2.000 km");
         p.row("G", "ir para o foco ou ponto selecionado");
         p.row("0 ou Home", "ver o mapa inteiro");
         p.row("Clique", "dados do foco ou do ponto");
