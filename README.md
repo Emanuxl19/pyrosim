@@ -62,6 +62,179 @@ classe de cobertura ficou em 0,577 nos dois meses juntos. O desvio do núcleo fo
 
 Densidade dos focos de 2023 (do escuro ao laranja). Ciano: focos de setembro de 2026; magenta: outubro.
 
+**Fase 7 — Previsão sem os focos do mês (concluída).** As ignições são sorteadas de um mapa, e o modelo da fase 5
+propaga o fogo. Com a quantidade de ignições tirada dos focos do próprio mês, o mapa de persistência concentrado
+deu IoU 0,210 em setembro de 2026, contra 0,146 com sorteio uniforme e 0,412 com os focos observados. Com a
+quantidade prevista pelo tempo, o IoU caiu para 0,067. O modelo de umidade viu só 4 dias secos naquele mês, que
+teve 608 focos, e em set/2024 houve 16 dias secos e 7 focos. A quantidade de queimadas, mais do que o lugar, é o
+que falta prever. [Método, resultados e limites](docs/fase-7.md).
+
+**Fase 8 — Quanto queima (concluída).** Em 625 blocos de 15 km a leste de Manaus, uma regressão de Poisson previu
+os focos de agosto a novembro de 2026 com dados de antes de agosto. A perda de floresta acumulada desde 2001
+(Global Forest Change) foi o melhor preditor: desvio de 59,7 por bloco, contra 149,9 dos focos do ano anterior. Para
+Careiro, previu 405 focos contra 510 observados, mas errou 2024 e 2025 por seis vezes. Nenhum modelo acerta o
+total do ano, que variou de 9 mil a 44 mil focos na região. A previsão completa de setembro de 2026, sem nenhum
+dado de fogo do ano, ficou em IoU 0,070. [Método, resultados e limites](docs/fase-8.md).
+
+**Fase 9 — Variação entre anos (concluída).** Uma série de 23 anos (2004–2026) com o satélite de referência do INPE
+mostra que a seca da própria estação explica boa parte da variação do total de focos: a chuva de agosto a outubro
+reduz o erro da média em 38%. Antes de agosto, quase nada prevê. O El Niño de maio a julho ganha só 6%, mas acerta
+os anos de El Niño forte: em 2026, previu 2.369 focos contra 2.613. Anos como 2009, com muito fogo e clima normal,
+apontam para causas humanas. [Método, resultados e limites](docs/fase-9.md).
+
+![focos por ano](docs/img/interanual.png)
+
+**Fase 10 — Seca acumulada (concluída).** A fase 9 sugeriu que o modelo de umidade não guardava a seca de meses. O
+déficit hídrico acumulado (MCWD) foi testado nos focos diários de 2004 a 2026 e no replay de Careiro. Na média da
+região, o fator de umidade do dia explica 44% do erro do total anual, mais que o déficit (24%), que não acrescenta
+nada a ele. No replay, a calibração em 2023 rejeitou o termo de seca. Ele melhoraria 2026, mas só porque espalha
+mais o fogo, já que Careiro teve menos déficit em 2026 do que em 2023. [Método, resultados e limites](docs/fase-10.md).
+
+**Fase 11 — Transferência entre anos (concluída).** A propagação calibrada em 2023 queimava só 22% da área de
+setembro de 2026. A causa é o tempo diário do ERA5: em 2026, ele põe chuva fraca em quase todos os dias de fogo, e o
+modelo de umidade molha o combustível com qualquer chuva. Com umidade constante, o modelo calibra 2023 quase igual
+(IoU 0,268 contra 0,275) e acerta setembro de 2026 com IoU 0,644. Pela primeira vez, a simulação supera a referência
+dos pixels com foco (0,595). [Método, resultados e limites](docs/fase-11.md).
+
+**Fase 12 — Previsão com umidade constante (concluída).** A previsão sem os focos do mês foi refeita com a propagação
+da fase 11. Sem nenhum dado de fogo de 2026, setembro foi de IoU 0,07 para 0,19–0,21: as ignições vêm dos focos de
+2023 e a quantidade, dos dias secos ou da perda de floresta. Com a quantidade observada, o mapa concentrado chega a
+0,285. O custo são alarmes falsos maiores nos anos calmos, porque sem o tempo diário cada ignição a mais vira área.
+[Método, resultados e limites](docs/fase-12.md).
+
+![previsão completa](docs/img/careiro-previsao-completa-2026-09.png)
+
+**Fase 13 — Chuva efetiva (concluída).** A propagação ganhou um terceiro modo, o tempo diário com a chuva efetiva
+do FFMC canadense, que desconta os primeiros 0,5 mm de cada dia. Os alarmes falsos dos anos calmos voltam ao nível
+do tempo diário ou ficam abaixo dele, mas a previsão completa de setembro de 2026 cai de 0,21 para 0,13. Com a
+quantidade observada, chuva efetiva e mapa concentrado chegam a IoU 0,326, o melhor resultado do projeto com ignições
+sorteadas. Nenhum modo é melhor em tudo. [Método, resultados e limites](docs/fase-13.md).
+
+**Fase 14 — Quantas ignições (concluída).** A quantidade de ignições da previsão era calibrada em 2023. Na série de
+23 anos do AQUA, 2023 é o segundo ano de mais focos em Careiro, e o tempo explica só 17% da variação entre anos (na
+região, 44%). Mesmo assim, contar as ignições pela série longa (nível D) baixa o erro da contagem de 1,87 para 1,22
+no log e corta os alarmes falsos dos meses calmos nos três modos, sem perder setembro de 2026. Com umidade constante,
+o nível D chega a IoU 0,202 em setembro de 2026, com alarmes falsos de ×7,2, ×2,9 e ×1,8 (antes, ×12,5, ×9,4 e
+×4,7). [Método, resultados e limites](docs/fase-14.md).
+
+**Fase 15 — Sem o tempo do mês (concluída).** O nível D usava o tempo do ERA5 do próprio mês, como uma previsão do
+tempo perfeita. Só com o que se sabe no fim do mês anterior, nenhuma previsão da contagem bate uma constante da série
+longa, e o nível E (essa constante) leva setembro de 2026 de IoU 0,202 para 0,148 com umidade constante. Mesmo assim,
+o E ainda tem menos área falsa que o B em 11 das 12 combinações de mês calmo e modo. Para uma previsão de verdade,
+falta uma previsão sazonal do tempo com data de emissão conhecida. [Método, resultados e limites](docs/fase-15.md).
+
+**Fase 16 — O 3D atualizado (concluída).** A janela 3D abre qualquer mês de 2023 a 2026 com a propagação calibrada,
+nos três modos de umidade, num quadro de 61 km que inclui Manaus, o Encontro das Águas e Careiro (2048 × 2048 células
+de 30 m, com mosaico de quatro blocos do WorldCover). A cidade aparece como cidade, a tecla O mostra a área queimada
+observada, e o fim do mês bate, ao hectare, com o relatório. Fora de Careiro, todo IoU cai pela metade, inclusive o da
+referência dos focos (0,33 para 0,15), mas o tempo diário e a chuva efetiva (0,175) continuam acima dela: a calibração
+vale fora de onde foi feita. [Janela, resultados e limites](docs/fase-16.md).
+
+```powershell
+.\gradlew.bat :pyrosim-app:viewer --args="--month=2026-09 --moisture=constant --engine=gpu"
+```
+
+![Manaus e Careiro em 3D](docs/img/manaus-3d-2026-09-constante.png)
+
+**Fase 17 — A interface do 3D (concluída).** A janela virou um mapa que se explora: W A S D, setas e o botão direito
+andam pelo mapa, e as teclas de 1 a 9 voam até Manaus, Iranduba, Careiro da Várzea, o Encontro das Águas, o aeroporto
+e os rios, que aparecem com nome. As cores vêm da cobertura do solo (floresta, pasto, agricultura, cidade, água), com
+névoa e exagero do relevo ajustável. Cada foco VIIRS é um marcador; o clique abre o cartão com hora, satélite,
+município, FRP, dias sem chuva, risco de fogo e o estado do ponto na simulação e no AQ1km. Painéis mostram o tempo do
+dia, o fogo com os focos por dia e os destaques do mês. O texto é desenhado no próprio Vulkan, com um atlas de fonte do
+stb_truetype. [Controles, painéis e limites](docs/fase-17.md).
+
+![Painéis, nomes e focos](docs/img/manaus-painel-2026-09.png)
+
+**Fase 18 — Agora: novembro de 2026, mapa regional e memória (concluída).** A janela abre o mês em curso (novembro de
+2026: tempo do ERA5 até o último dia publicado, focos do INPE até hoje, sem AQ1km) e um mapa regional de 300 km em volta
+do quadro simulado, com relevo, cobertura, as cidades em volta e os focos de fora (tecla 9). A memória foi medida
+(`--memory`) e cortada sem mudar nenhum resultado: a janela passou de 169 para 18,6 MB/s de alocação e de 960 para
+545 MB de processo, e a comparação regional, de 1.709 para 490 MB. Os focos de 23 a 25/11, os três dias com
+mais focos do mês numa caixa de uns 1.000 km, estão quase todos fora dos 300 km. [Memória, mapa regional e
+novembro](docs/fase-18.md).
+
+![Mapa regional em novembro de 2026](docs/img/regional-2026-11.png)
+
+**Fase 19 — A cidade (concluída).** Manaus ganhou as ruas e avenidas reais do OpenStreetMap, desenhadas na grade de
+30 m, com pontes sobre os rios, zonas industriais e comerciais, o aeroporto e telhados de cores variadas com sombra. As
+seis zonas administrativas e pontos conhecidos (Teatro Amazonas, Arena da Amazônia, Porto, Ponte Rio Negro) aparecem
+de perto. No mapa regional, as vias principais ligam Manaus às cidades e povoados em volta, com os nomes do OSM. É
+desenho: a propagação não usa as ruas. Os dados vêm do Overpass, lidos em fluxo, sem custo de memória visível.
+[Dados, desenho e limites](docs/fase-19.md). Ruas e zonas: © colaboradores do OpenStreetMap.
+
+![Manaus com as ruas do OpenStreetMap](docs/img/cidade-manaus-2026-09.png)
+
+**Fase 20 — A geografia da cidade e os filtros (concluída).** O relevo da cidade, das ruas e dos rios sai liso no
+desenho (o SRTM mede o topo dos telhados e da copa; a simulação continua no relevo de verdade). Uma barra de filtros
+mostra os focos até o dia da simulação, só um dia ou o mês inteiro, e troca o mês e o ano sem fechar a janela, com o
+mês novo carregado em segundo plano. A leitura do CSV do INPE passou a pular as linhas fora da grade antes de separar
+as colunas: a troca de mês caiu de 4,6 GB para 913 MB de alocação e de 16 para 6 s. O roteiro ganhou a ordem das
+próximas fases (21 a 24). [Relevo, filtros e limites](docs/fase-20.md).
+
+![Filtro de um dia](docs/img/filtro-dia-2026-09-22.png)
+
+**Fase 21 — Estradas como aceiro (concluída).** As vias do OpenStreetMap viram barreira na simulação, como a água e a
+cidade, com as passagens na diagonal fechadas (o fogo passa para os 8 vizinhos); o foco que cai na via acende o mato
+do lado. Em Careiro, são 2.439 células de via (73 km). Nos 10 meses da comparação, o aceiro com todas as ruas tira de
+5% a 15% da área simulada e não muda o p0 de nenhum modo; com 5 sementes da propagação, o IoU muda menos de 0,015 em
+média, com o sinal dependendo do modo, dentro do sorteio. A janela 3D usa o aceiro com todas as ruas
+(`--firebreaks=none` desliga). [Aceiro, sorteio e limites](docs/fase-21.md).
+
+**Fase 22 — O mapa até 1.000 km de Manaus (concluída).** Um anel de 2.000 km de lado, com células de 4 km, fica em
+volta do de 300 km, com os focos do arquivo da América do Sul do INPE (o mapa pega as Guianas, a Venezuela e a
+Bolívia). A cobertura vem do nível reduzido do WorldCover, lido aos pedaços pela internet (HTTP Range): pedidos de
+64 KB em vez de ~1 GB de arquivos, e o cache dos 49 blocos tem 1,2 MB. Os focos do anel são calor no próprio
+terreno, e o painel diz para que lado de Manaus e a que distância está o fogo do filtro. Em novembro de 2026, até o dia
+25: 154.727 focos até ~1.000 km, 70% a leste (no Pará; Almeirim, Prainha e Uruará à frente), metade a mais de 754 km;
+em 24 e 25/11, o vento em Manaus veio de leste, e 87% a 88% dos focos daqueles dias estavam desse lado. A rodada
+`:pyrosim-app:farmap` faz as contas e o mapa.
+[O mapa, os focos de novembro e os limites](docs/fase-22.md).
+
+![O anel de 2.000 km em novembro de 2026](docs/img/mapa-2000km-janela-2026-11.png)
+
+**Fase 23 — Fumaça até Manaus (concluída).** Cada foco VIIRS do quadrado de 2.000 km solta um puff de PM2.5 com a
+massa pelo FRP, levado pelo vento de 925 e 850 hPa do GFS, e a rodada `:pyrosim-app:smoke` mede a fumaça em Manaus
+hora a hora de agosto a novembro de 2023 a 2026. Ajustado em 2023 a 2025 e testado em 2026 contra os 16 sensores
+PurpleAir de Manaus (com a correção da EPA), o modelo correlaciona 0,63 com o PM2.5 do dia e erra 20,4 µg/m³; sem o
+vento, as mesmas fontes caem para 0,45, e as contagens de focos perto da cidade ficam em 0,34 a 0,40. Na fumaça de 23 a
+26/11, 94% da fumaça simulada veio do leste e 80% de 500 a 1.000 km, do Pará; o modelo acompanha a subida, mas fica
+muito abaixo do pico medido. A fase também trouxe a esteira de qualidade (`docs/ESTEIRA.md`): gate com cobertura e
+SpotBugs, revisor independente e o `CLAUDE.md`. [Transporte, sensores e limites](docs/fase-23.md).
+
+![A fumaça simulada em 25/11/2026](docs/img/fumaca-2026-11-25.png)
+
+**Fase 24 — Rothermel (concluída).** A frente passa a andar pela física do combustível: o modelo de Rothermel (1972)
+com as correções de Albini, conferido contra um teste da biblioteca behave do Serviço Florestal dos EUA (46,631688
+cadeias/h, reproduzido até a quinta casa). O combustível vem dos modelos de Anderson pela classe do WorldCover. A
+umidade do morto vem da tarde do ERA5, o vento é levado a meia chama, e a encosta sai do relevo. O fogo anda pelo
+tempo mínimo de chegada com 16 vizinhos, num relógio só das horas de queima de cada dia, e as horas de queima `B` são
+o único ajuste. A rodada `:pyrosim-app:rothermel` escolhe `B` = 2 h em ago–nov/2023 e compara com o autômato das
+fases 5 a 21, rodado na mesma sessão com 5 sementes. Em 2026, o Rothermel tem IoU de 0,354, pouco acima do autômato
+de tempo diário (0,323 a 0,348) e abaixo da umidade constante (0,419 a 0,471) e da chuva efetiva (0,414 a 0,444). Ele
+queima 31% a mais que o observado em 2023 e 73% a menos em 2026: com o tempo médio do dia, um `B` só não acerta os
+dois anos. [A física, a escolha de `B` e as sensibilidades](docs/fase-24.md).
+
+![O Rothermel em set/2026 contra o AQ1km](docs/img/rothermel-2026-09.png)
+
+**Fase 25 — Brasas (concluída).** O Rothermel ganha as brasas do fogo de superfície, como na behave:
+- **A física:** a intensidade da linha de fogo, o comprimento de chama, a distância máxima de Albini (1979) e a
+  probabilidade de ignição de Schroeder (1969), cada uma conferida contra um teste da própria behave (598,339039
+  Btu/ft/s, 0,22005 milha, 0,54831705).
+- **A simulação:** cada célula alcançada pela frente lança `n` brasas, que caem a favor do vento até a distância
+  máxima e acendem com a probabilidade do lugar onde caem.
+- **A física em Careiro:** no dia seco médio, as brasas do capim vão a 27–62 m e as do folhiço sob a copa, a 5–8 m.
+  Atravessar uma via de uma célula pede 45 m, o que o dia médio só alcança em 4 dos 10 meses.
+- **A rodada `:pyrosim-app:embers`:** com as ruas sem combustível, de 18 a 65 brasas pulam uma via em ago–nov/2023, e
+  de 11 a 46 cruzam uma célula de água.
+- **A escolha em 2023:** `n` = 0. As brasas só aumentam a área num ano em que o modelo já queima demais. O teste de
+  2026 fica igual ao da fase 24 (0,354). Com brasas, ele subiria para até 0,367 (o melhor dos `n` testados), ainda
+  longe do autômato (0,444), e escolher assim seria olhar o teste.
+
+[A física das brasas, os saltos e a validação que falta](docs/fase-25.md).
+
+![As brasas em set/2026, com as ruas sem combustível](docs/img/brasas-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -84,14 +257,14 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 
 | Módulo | Responsabilidade | Fase |
 |---|---|---|
-| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation` | 1 |
+| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation`; fumaça (`smoke`); Rothermel, brasas e tempo mínimo de chegada (`rothermel`) | 1, 23, 24, 25 |
 | `pyrosim-cpu` | Motor em Java puro (1 thread e paralelo) — referência e baseline | 1 |
 | `pyrosim-export` | PNG do estado (norte para cima, relevo sombreado) e CSV de métricas por passo | 1 |
 | `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
 | `pyrosim-gpu` | Motor TornadoVM (kernel float, perfil de tempo por passo) | 2 |
 | `pyrosim-benchmark` | Benchmark JMH dos três motores e divisão do tempo da GPU | 2 |
-| `pyrosim-vulkan` | Terreno 3D, frente de fogo, efeitos | 3 |
-| `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover), focos (INPE), vento (ERA5) | 4 |
+| `pyrosim-vulkan` | Terreno 3D, frente de fogo, superfície por cobertura do solo, malha com passo, texto e painéis (atlas de fonte e camada 2D) | 3, 16, 17 |
+| `pyrosim-geo` | Grade georreferenciada, relevo (AWS Terrain Tiles), cobertura (ESA WorldCover, com mosaico), focos (INPE), vento (ERA5) | 4, 16 |
 
 ## Modelo de propagação (MVP)
 
@@ -164,4 +337,22 @@ e roda na CPU.
 4. Terrenos reais: GeoTIFF, vegetação, ignição georreferenciada.
 5. Meteorologia variável, calibração com área queimada e modelo espacial de focos.
 6. Persistência espacial dos focos: onde o fogo começa.
-7. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+7. Previsão da área queimada com ignições sorteadas, sem os focos do mês.
+8. Quantidade de focos por estação, com perda de floresta e regressão de Poisson.
+9. Variação entre anos: El Niño, Atlântico e chuva contra o total de focos (2004–2026).
+10. Seca acumulada: déficit hídrico nos focos diários e no modelo de umidade.
+11. Transferência entre anos: o tempo diário do ERA5 contra a umidade constante.
+12. Previsão sem os focos do mês, com a propagação de umidade constante.
+13. Chuva efetiva: um meio-termo entre o tempo diário e a umidade constante.
+14. Quantas ignições: a série longa do AQUA em Careiro (2004–2026) e o nível D da previsão.
+15. Sem o tempo do mês: quanto do nível D sobra com o que se sabe no fim do mês anterior (nível E).
+16. O 3D atualizado: a propagação calibrada na janela, num quadro de 61 km com Manaus.
+17. A interface do 3D: andar pelo mapa, nomes, focos com os seus dados e painéis.
+18. Agora: o mês em curso, o mapa regional de 300 km e a memória medida e reduzida.
+19. A cidade: as ruas, zonas e estradas do OpenStreetMap no 3D.
+20. A geografia da cidade (relevo sem ruído nas áreas urbanas e nos rios) e os filtros de dia, mês e ano (concluída).
+21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito (concluída).
+22. O mapa até 1.000 km de Manaus (2.000 km de lado), com os focos da América do Sul: alcança os focos da fumaça de agora (concluída).
+23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
+24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
+25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).

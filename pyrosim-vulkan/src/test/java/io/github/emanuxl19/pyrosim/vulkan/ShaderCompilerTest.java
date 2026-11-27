@@ -14,7 +14,7 @@ class ShaderCompilerTest {
 
     @Test
     void shadersDoTerrenoCompilamParaSpirv() {
-        for (String nome : new String[] {"terrain.vert", "terrain.frag"}) {
+        for (String nome : new String[] {"terrain.vert", "terrain.frag", "overlay.vert", "overlay.frag"}) {
             ByteBuffer spirv = ShaderCompiler.compileResource("shaders/" + nome);
 
             assertThat(spirv.remaining()).as(nome).isPositive().isEqualTo(spirv.remaining() / 4 * 4);

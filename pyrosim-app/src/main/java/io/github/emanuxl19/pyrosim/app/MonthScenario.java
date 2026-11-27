@@ -5,10 +5,12 @@ import io.github.emanuxl19.pyrosim.core.FireSimulation;
 import io.github.emanuxl19.pyrosim.core.FuelMoistureModel;
 import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.core.SpreadParameters;
+import io.github.emanuxl19.pyrosim.core.WaterDeficit;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
+import io.github.emanuxl19.pyrosim.geo.Firebreaks;
 import io.github.emanuxl19.pyrosim.geo.FuelTable;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.geo.InpeBurnedArea;
@@ -22,13 +24,16 @@ import io.github.emanuxl19.pyrosim.geo.WorldCover;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.SplittableRandom;
+import java.util.function.IntFunction;
+import java.util.function.Predicate;
 
 /**
- * Um mês na grade de Careiro, com tudo que a calibração precisa: terreno real, focos VIIRS do mês, vento e tempo
+ * Um mês num quadro do mapa ({@link MapArea}), com tudo que a calibração precisa: terreno real, focos VIIRS do mês, vento e tempo
  * diários do ERA5 e a área queimada observada (AQ1km). O tempo muda dia a dia: vento médio do dia e fator de
  * umidade do {@link FuelMoistureModel}.
  */
@@ -38,38 +43,90 @@ final class MonthScenario {
     final GeoGrid grid;
     final Landscape landscape;
     final List<FireDetection> detections;
+    /** Classe do WorldCover de cada célula ({@code y * largura + x}). */
+    final byte[] landCover;
     final LandCoverRaster burned;
     final Weather[] dailyWind;
     final double[] maxTemperature;
     final double[] minHumidity;
     final double[] rain;
+    /** Déficit hídrico de cada dia do mês (mm), acumulado desde 1º de janeiro ({@link WaterDeficit}). */
+    final double[] waterDeficit;
+    /** Temperatura máxima, umidade mínima e chuva dos 9 pontos do ERA5 em volta de Careiro: [variável][ponto][dia]. */
+    final double[][][] areaWeather;
+    /** As vias que viraram aceiro no {@link #landscape}; {@code null} sem aceiro. */
+    final Firebreaks firebreaks;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
-                          LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
-                          double[] minHumidity, double[] rain) {
+                          byte[] landCover, LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
+                          double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather,
+                          Firebreaks firebreaks) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
         this.detections = detections;
+        this.landCover = landCover;
         this.burned = burned;
         this.dailyWind = dailyWind;
         this.maxTemperature = maxTemperature;
         this.minHumidity = minHumidity;
         this.rain = rain;
+        this.waterDeficit = waterDeficit;
+        this.areaWeather = areaWeather;
+        this.firebreaks = firebreaks;
+    }
+
+    /**
+     * O mesmo mês no terreno com as vias de aceiro ({@link Firebreaks#landscape()}): os focos que caem na via acendem
+     * o mato do lado. O resto (focos, tempo, área observada) é o mesmo.
+     */
+    MonthScenario withFirebreaks(Firebreaks firebreaks) {
+        return new MonthScenario(month, grid, firebreaks.landscape(), detections, landCover, burned, dailyWind,
+                maxTemperature, minHumidity, rain, waterDeficit, areaWeather, firebreaks);
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
     static MonthScenario careiro(YearMonth month) throws IOException {
-        GeoGrid grid = new GeoGrid(RealScenario.CAREIRO_LATITUDE, RealScenario.CAREIRO_LONGITUDE, 512, 512, 30f);
+        return load(MapArea.CAREIRO, month);
+    }
+
+    /** O quadro pedido no mês; o tempo do ERA5 é sempre o do ponto de Careiro, onde a propagação foi calibrada. */
+    static MonthScenario load(MapArea mapArea, YearMonth month) throws IOException {
+        GeoGrid grid = mapArea.grid;
+        byte[] classes = RealLandscape.classes(grid, WorldCover.forGrid(grid));
         Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(), 13),
-                RealLandscape.classes(grid, WorldCover.forGrid(grid)), FuelTable.worldCover());
-        List<FireDetection> detections = InpeFocos.read(InpeFocos.monthlyBrazil(month),
-                        InpeFocos.inside(grid).and(InpeFocos.viirs())).stream()
+                classes, FuelTable.worldCover());
+        return load(mapArea, month, landscape, classes);
+    }
+
+    /**
+     * O mês num quadro já montado: reaproveita o relevo e a cobertura, que não mudam de um mês para o outro (a janela
+     * troca de mês sem montar o terreno de novo).
+     */
+    static MonthScenario load(MapArea mapArea, YearMonth month, Landscape landscape, byte[] classes)
+            throws IOException {
+        GeoGrid grid = mapArea.grid;
+        List<FireDetection> detections = InpeFocos.read(InpeFocos.monthlyBrazil(month), grid, InpeFocos.viirs())
+                .stream()
                 .sorted(Comparator.comparing(FireDetection::timeUtc))
                 .toList();
         LocalDate first = month.atDay(1);
         LocalDate last = month.atEndOfMonth();
-        int days = month.lengthOfMonth();
+        // mês corrente: o ERA5 chega com uns 5 dias de atraso, e o mês vai até o último dia publicado
+        boolean current = !last.isBefore(LocalDate.now(ZoneOffset.UTC));
+        if (current) {
+            last = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+        }
+        List<OpenMeteoDaily.Day> daily = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
+                RealScenario.CAREIRO_LONGITUDE, first, last);
+        int days = current ? contiguousDays(daily, first) : month.lengthOfMonth();
+        if (current) {
+            if (days == 0) {
+                throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
+            }
+            last = first.plusDays(days - 1);
+            daily = daily.subList(0, days);
+        }
         List<OpenMeteoWind.Hour> hours = OpenMeteoWind.hourly(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, first, last);
         Weather[] wind = new Weather[days];
@@ -77,19 +134,61 @@ final class MonthScenario {
             LocalDate day = first.plusDays(d);
             wind[d] = OpenMeteoWind.meanToward(hours, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
         }
-        List<OpenMeteoDaily.Day> daily = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
-                RealScenario.CAREIRO_LONGITUDE, first, last);
         if (daily.size() != days) {
             throw new IllegalStateException("o ERA5 devolveu " + daily.size() + " de " + days + " dias de " + month);
         }
-        return new MonthScenario(month, grid, landscape, detections, InpeBurnedArea.forGrid(grid, month), wind,
+        // o déficit acumula desde janeiro, no fim da estação chuvosa, quando o solo está cheio
+        List<OpenMeteoDaily.Day> sinceJanuary = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
+                RealScenario.CAREIRO_LONGITUDE, LocalDate.of(month.getYear(), 1, 1), last);
+        double[] deficit = WaterDeficit.daily(sinceJanuary.stream()
+                .mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(), 0);
+        if (!sinceJanuary.get(sinceJanuary.size() - days).date().equals(first)) {
+            throw new IllegalStateException("o ERA5 desde janeiro tem dias faltando antes de " + month);
+        }
+        // 3 x 3 pontos a 0,25 grau (o espaçamento do ERA5), com Careiro no centro
+        double[][][] area = new double[3][9][];
+        for (int k = 0; k < 9; k++) {
+            List<OpenMeteoDaily.Day> point = k == 4 ? daily : OpenMeteoDaily.daily(
+                    RealScenario.CAREIRO_LATITUDE + 0.25 * (k / 3 - 1), RealScenario.CAREIRO_LONGITUDE
+                            + 0.25 * (k % 3 - 1), first, last);
+            if (point.size() < days) {
+                throw new IllegalStateException("o ERA5 devolveu " + point.size() + " de " + days + " dias");
+            }
+            point = point.subList(0, days);
+            area[0][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray();
+            area[1][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray();
+            area[2][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray();
+        }
+        // o AQ1km de um mês só sai depois que ele acaba
+        LandCoverRaster burned = current ? null : InpeBurnedArea.forGrid(grid, month);
+        return new MonthScenario(month, grid, landscape, detections, classes, burned, wind,
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
-                daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray());
+                daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),
+                Arrays.copyOfRange(deficit, deficit.length - days, deficit.length), area, null);
     }
 
     int days() {
         return dailyWind.length;
+    }
+
+    /** Se o mês ainda não acabou: o tempo vai só até o último dia do ERA5 e não há AQ1km. */
+    boolean partial() {
+        return burned == null;
+    }
+
+    /** Último dia com tempo, o da virada final do replay. */
+    LocalDate lastDay() {
+        return month.atDay(days());
+    }
+
+    /** Quantos dias seguidos, a partir de {@code first}, o ERA5 devolveu. */
+    static int contiguousDays(List<OpenMeteoDaily.Day> daily, LocalDate first) {
+        int days = 0;
+        while (days < daily.size() && daily.get(days).date().equals(first.plusDays(days))) {
+            days++;
+        }
+        return days;
     }
 
     /**
@@ -97,37 +196,108 @@ final class MonthScenario {
      * Roda no motor paralelo da CPU, que dá o mesmo resultado da GPU e aceita parâmetros novos a cada rodada.
      */
     byte[] replay(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed) {
+        return run(params, moistureFactors, stepsPerDay, seed, this::detectionCells);
+    }
+
+    /** Células ({@code y * largura + x}) dos focos VIIRS do dia (0 = primeiro do mês), pela data UTC. */
+    int[] detectionCells(int day) {
+        return detectionCells(detections, month.atDay(day + 1), grid, firebreaks);
+    }
+
+    /**
+     * Células dos focos da data (UTC) que caem na grade. Com aceiro, o foco que cai numa célula de via acende a
+     * célula livre mais perto ({@link Firebreaks#ignitionCell}); sem aceiro ({@code null}), a célula do foco.
+     */
+    static int[] detectionCells(List<FireDetection> detections, LocalDate date, GeoGrid grid, Firebreaks firebreaks) {
+        return detections.stream()
+                .filter(f -> f.timeUtc().toLocalDate().equals(date))
+                .mapToInt(f -> firebreaks != null ? firebreaks.ignitionCell(f.latitude(), f.longitude())
+                        : grid.cellOf(f.latitude(), f.longitude()).map(c -> c.y() * grid.width() + c.x()).orElse(-1))
+                .filter(cell -> cell >= 0)
+                .toArray();
+    }
+
+    /**
+     * Previsão sem os focos do mês: a cada dia, acende em média {@code expectedIgnitions[d]} células sorteadas pelo
+     * {@code sampler}. A semente do sorteio é separada da semente da propagação.
+     */
+    byte[] forecast(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed,
+                    double[] expectedIgnitions, IgnitionSampler sampler, long samplingSeed) {
+        SplittableRandom rng = new SplittableRandom(samplingSeed);
+        return run(params, moistureFactors, stepsPerDay, seed, d -> {
+            int[] cells = new int[IgnitionSampler.count(expectedIgnitions[d], rng)];
+            for (int k = 0; k < cells.length; k++) {
+                cells[k] = sampler.sample(rng);
+            }
+            return cells;
+        });
+    }
+
+    /** O laço diário ({@link MonthPlayback}): troca vento e umidade, acende as células do dia e dá N passos. */
+    private byte[] run(SpreadParameters params, float[] moistureFactors, int stepsPerDay, long seed,
+                       IntFunction<int[]> ignitionsOfDay) {
         FireSimulation engine = CpuFireEngine.parallel(landscape, dailyWind[0], params, seed);
-        for (int d = 0; d < days(); d++) {
-            Weather wind = dailyWind[d];
-            engine.setWeather(new Weather(wind.windX(), wind.windY(), moistureFactors[d]));
-            LocalDate day = month.atDay(d + 1);
-            for (FireDetection f : detections) {
-                if (f.timeUtc().toLocalDate().equals(day)) {
-                    grid.cellOf(f.latitude(), f.longitude()).ifPresent(c -> engine.ignite(c.x(), c.y()));
-                }
-            }
-            for (int i = 0; i < stepsPerDay; i++) {
-                engine.step();
-            }
+        MonthPlayback playback = new MonthPlayback(engine, grid.width(), dailyWind, moistureFactors, stepsPerDay,
+                ignitionsOfDay);
+        while (playback.step()) {
+            // o mês inteiro
         }
         return engine.snapshot();
     }
 
+    /** Focos VIIRS de cada dia do mês que passam no filtro, pela data UTC, como no replay. */
+    int[] detectionsPerDay(Predicate<FireDetection> filter) {
+        int[] counts = new int[days()];
+        for (FireDetection f : detections) {
+            LocalDate day = f.timeUtc().toLocalDate();
+            if (YearMonth.from(day).equals(month) && filter.test(f)) {
+                counts[day.getDayOfMonth() - 1]++;
+            }
+        }
+        return counts;
+    }
+
+    /** 1 onde a célula pode pegar fogo (sem barreira e com combustível), 0 no resto: a máscara dos sorteios. */
+    double[] burnable() {
+        byte[] initial = landscape.initialState();
+        float[] fuel = landscape.fuel();
+        double[] mask = new double[initial.length];
+        for (int i = 0; i < mask.length; i++) {
+            mask[i] = initial[i] != CellState.NON_BURNABLE && fuel[i] > 0 ? 1 : 0;
+        }
+        return mask;
+    }
+
     float[] moistureFactors(FuelMoistureModel model) {
-        return model.dailyFactors(maxTemperature, minHumidity, rain);
+        return model.dailyFactors(maxTemperature, minHumidity, rain, waterDeficit);
+    }
+
+    /** Fator de umidade com a chuva efetiva: a de cada dia menos a interceptação da copa (FFMC: 0,5 mm). */
+    float[] effectiveRainFactors(FuelMoistureModel model, double interceptionMillimeters) {
+        return model.dailyFactors(maxTemperature, minHumidity,
+                FuelMoistureModel.effectiveRain(rain, interceptionMillimeters), waterDeficit);
+    }
+
+    /** Fator de umidade da área de 3 x 3 pontos do ERA5: a média dos fatores de cada ponto ({@code meanDailyFactors}). */
+    float[] areaMoistureFactors(FuelMoistureModel model) {
+        return model.meanDailyFactors(areaWeather[0], areaWeather[1], areaWeather[2]);
     }
 
     /** Referência sem simulação: queimou todo pixel do AQ1km que teve pelo menos um foco no mês. */
     byte[] pixelsWithDetections() {
-        Set<Integer> pixels = new HashSet<>();
+        // um boolean por pixel do AQ1km, em vez de um Integer por célula no contains de um HashSet
+        boolean[] withDetection = new boolean[burned.pixelCount()];
         for (FireDetection f : detections) {
-            pixels.add(burned.pixelAt(f.latitude(), f.longitude()));
+            int pixel = burned.pixelAt(f.latitude(), f.longitude());
+            if (pixel >= 0) {
+                withDetection[pixel] = true;
+            }
         }
         byte[] state = new byte[grid.width() * grid.height()];
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
-                if (pixels.contains(burned.pixelAt(grid.latitudeOf(y), grid.longitudeOf(x)))) {
+                int pixel = burned.pixelAt(grid.latitudeOf(y), grid.longitudeOf(x));
+                if (pixel >= 0 && withDetection[pixel]) {
                     state[y * grid.width() + x] = CellState.BURNED;
                 }
             }

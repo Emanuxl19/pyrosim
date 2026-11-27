@@ -40,15 +40,80 @@ class TerrainMeshTest {
     }
 
     @Test
-    void cadaVerticeCarregaASuaCelulaEOCombustivel() {
+    void cadaVerticeCarregaASuaCelula() {
         var terreno = Landscape.flat(3, 2, 10f, 1f, 0f);
-        terreno.setFuel(2, 1, 0.25f);
         float[] v = TerrainMesh.build(terreno, 1f).vertices();
 
         int i = terreno.index(2, 1) * F;
         assertThat(v[i + 6]).isEqualTo(2f);
         assertThat(v[i + 7]).isEqualTo(1f);
-        assertThat(v[i + 8]).isEqualTo(0.25f);
+    }
+
+    @Test
+    void comPassoUmVerticeACadaNCelulasEAUltimaColunaSempreEntra() {
+        // 10 x 5 com passo 4: colunas 0, 4, 8 e 9; linhas 0 e 4
+        var mesh = TerrainMesh.build(Landscape.flat(10, 5, 30f, 1f, 0f), 1f, 4);
+        float[] v = mesh.vertices();
+
+        assertThat(mesh.vertexCount()).isEqualTo(4 * 2);
+        assertThat(mesh.indexCount()).isEqualTo(3 * 1 * 6);
+        float[] colunas = new float[4];
+        for (int k = 0; k < 4; k++) {
+            colunas[k] = v[k * F + 6];
+        }
+        assertThat(colunas).containsExactly(0f, 4f, 8f, 9f);
+        // segunda linha de vértices: célula y = 4, a 120 m ao norte da primeira
+        assertThat(v[4 * F + 7]).isEqualTo(4f);
+        assertThat(v[2] - v[4 * F + 2]).isEqualTo(120f);
+        // as posições continuam em metros, com o centro do mapa na origem
+        assertThat(v[3 * F]).isEqualTo(4.5f * 30f);
+    }
+
+    @Test
+    void comPassoAElevacaoEhAMediaDoBlocoEmVoltaDoVertice() {
+        var terreno = Landscape.flat(9, 1, 30f, 1f, 0f);
+        for (int x = 0; x < 9; x++) {
+            terreno.setElevation(x, 0, x * 10f);
+        }
+        float[] v = TerrainMesh.build(terreno, 2f, 4).vertices();
+
+        // vértice na coluna 4: média das colunas 2 a 6 = 40 m, exagerada 2x
+        assertThat(v[F + 1]).isCloseTo(80f, within(1e-4f));
+        // na borda, o bloco é cortado: colunas 0 a 2, média 10 m
+        assertThat(v[1]).isCloseTo(20f, within(1e-4f));
+    }
+
+    @Test
+    void filtroDeixaDeForaOsQuadradosDoBuracoEMantemOsVertices() {
+        // 5 x 5 células: 16 quadrados; o buraco tira os 4 do meio (centros entre 1,5 e 2,5)
+        var mesh = TerrainMesh.build(Landscape.flat(5, 5, 10f, 1f, 0f), 1f, 1,
+                (cx, cy) -> cx >= 1.5f && cx <= 2.5f && cy >= 1.5f && cy <= 2.5f);
+
+        assertThat(mesh.vertexCount()).isEqualTo(25);
+        assertThat(mesh.indexCount()).isEqualTo(12 * 6);
+        // o vértice do meio (2, 2) não aparece em nenhum triângulo
+        assertThat(mesh.indices()).doesNotContain(2 * 5 + 2);
+    }
+
+    @Test
+    void celulasAplainadasUsamAMediaLargaEORestoFicaComoEstava() {
+        // 21 x 1: relevo em zigue-zague (0 e 40 m) só nas colunas 8 a 12, que são cidade
+        var terreno = Landscape.flat(21, 1, 30f, 1f, 0f);
+        for (int x = 8; x <= 12; x++) {
+            terreno.setElevation(x, 0, x % 2 == 0 ? 40f : 0f);
+        }
+        java.util.function.IntPredicate cidade = i -> i >= 8 && i <= 12;
+
+        float[] liso = TerrainMesh.build(terreno, 1f, 1, null, cidade, 10).vertices();
+        float[] cru = TerrainMesh.build(terreno, 1f).vertices();
+
+        // na coluna 10 (cidade): 5 das 11 células da janela de raio 5 são cidade, e a mistura vai dos 40 m crus
+        // para a média de 21 colunas (3 x 40 m / 21) em 5/11
+        assertThat(liso[10 * F + 1]).isCloseTo(40f + (120f / 21 - 40f) * 5 / 11, within(1e-4f));
+        assertThat(cru[10 * F + 1]).isEqualTo(40f);
+        // longe da cidade, o relevo não muda
+        assertThat(liso[1]).isEqualTo(cru[1]);
+        assertThat(liso[20 * F + 1]).isEqualTo(cru[20 * F + 1]);
     }
 
     @Test

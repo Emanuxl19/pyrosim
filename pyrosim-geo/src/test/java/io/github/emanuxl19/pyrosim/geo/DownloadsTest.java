@@ -86,4 +86,42 @@ class DownloadsTest {
 
         assertThat(Files.readAllBytes(destino)).isEqualTo(png);
     }
+
+    /** Responde 429 com Retry-After 0 nas {@code limitadas} primeiras vezes e depois "ok". */
+    private java.net.URI limitado(AtomicInteger tentativas, int limitadas) {
+        servidor.createContext("/limite", troca -> {
+            if (tentativas.incrementAndGet() <= limitadas) {
+                troca.getResponseHeaders().add("Retry-After", "0");
+                troca.sendResponseHeaders(429, -1);
+            } else {
+                byte[] corpo = "ok".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                troca.sendResponseHeaders(200, corpo.length);
+                troca.getResponseBody().write(corpo);
+            }
+            troca.close();
+        });
+        return java.net.URI.create("http://127.0.0.1:" + servidor.getAddress().getPort() + "/limite");
+    }
+
+    @Test
+    void esperaETentaDeNovoQuandoOServidorPedeCalma() throws IOException {
+        var tentativas = new AtomicInteger();
+        Path destino = cache.resolve("limite.txt");
+
+        Downloads.fetch(limitado(tentativas, 2), destino);
+
+        assertThat(Files.readString(destino)).isEqualTo("ok");
+        assertThat(tentativas.get()).isEqualTo(3);
+    }
+
+    @Test
+    void desisteDepoisDeCincoRespostasDeLimite() {
+        var tentativas = new AtomicInteger();
+        Path destino = cache.resolve("limite.txt");
+
+        assertThatThrownBy(() -> Downloads.fetch(limitado(tentativas, 100), destino))
+                .isInstanceOf(IOException.class).hasMessageContaining("429");
+        assertThat(tentativas.get()).isEqualTo(5);
+        assertThat(destino).doesNotExist();
+    }
 }

@@ -28,6 +28,21 @@ public interface FireSimulation {
     byte[] snapshot();
 
     /**
+     * O mesmo estado de {@link #snapshot()}, copiado para um array do chamador: um laço de desenho reaproveita o mesmo
+     * array a cada quadro em vez de alocar um novo. As implementações copiam direto, sem o array intermediário.
+     *
+     * @throws IllegalArgumentException se o array não tiver uma posição por célula
+     */
+    default void snapshotInto(byte[] target) {
+        byte[] state = snapshot();
+        if (target.length != state.length) {
+            throw new IllegalArgumentException("array com " + target.length + " posições para " + state.length
+                    + " células");
+        }
+        System.arraycopy(state, 0, target, 0, state.length);
+    }
+
+    /**
      * Carrega um estado salvo (por exemplo, um {@link #snapshot()}) e o contador de passos. O próximo
      * {@link #step()} continua dali como se a simulação nunca tivesse parado: o sorteio usa o passo restaurado.
      *

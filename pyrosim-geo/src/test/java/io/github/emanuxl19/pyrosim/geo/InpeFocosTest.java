@@ -32,6 +32,16 @@ class InpeFocosTest {
     }
 
     @Test
+    void arquivoDoMesCorrenteVenceComAIdade() throws IOException {
+        Path arquivo = gravar();
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                java.time.Instant.now().minus(java.time.Duration.ofHours(7))));
+
+        assertThat(InpeFocos.isOlderThan(arquivo, java.time.Duration.ofHours(6))).isTrue();
+        assertThat(InpeFocos.isOlderThan(arquivo, java.time.Duration.ofHours(8))).isFalse();
+    }
+
+    @Test
     void leTodasAsLinhasComCoordenadaHorarioESatelite() throws IOException {
         List<FireDetection> focos = InpeFocos.read(gravar(), f -> true);
 
@@ -48,6 +58,35 @@ class InpeFocosTest {
     }
 
     @Test
+    void leDiasSemChuvaERiscoDeFogoEMarcaOValorAusenteDoInpeComoNulo() throws IOException {
+        Path arquivo = pasta.resolve("risco.csv");
+        Files.writeString(arquivo, """
+                id,lat,lon,data_hora_gmt,satelite,municipio,numero_dias_sem_chuva,precipitacao,risco_fogo,frp
+                b1, -3.39, -59.85,2026-09-07 17:42:00,NOAA-20,CAREIRO DA VARZEA,12,0.0,0.87,40.5
+                b2, -3.38, -59.84,2026-09-07 05:10:00,NPP-375,CAREIRO DA VARZEA,-999,0.0,-999,
+                b3, -3.37, -59.83,2026-09-07 05:12:00,NPP-375,CAREIRO DA VARZEA,,0.0,,
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos.get(0).daysWithoutRain()).isEqualTo(12f);
+        assertThat(focos.get(0).fireRisk()).isEqualTo(0.87f);
+        assertThat(focos.get(1).daysWithoutRain()).as("-999 do INPE").isNull();
+        assertThat(focos.get(1).fireRisk()).isNull();
+        assertThat(focos.get(2).daysWithoutRain()).as("vazio").isNull();
+        assertThat(focos.get(2).fireRisk()).isNull();
+        // o CSV mensal completo traz as duas colunas
+        assertThat(InpeFocos.read(gravar(), f -> true).get(0).fireRisk()).isEqualTo(0.62f);
+        // sem as colunas (arquivos anual e de referência), nulo
+        Path semColunas = pasta.resolve("sem-colunas.csv");
+        Files.writeString(semColunas, """
+                id,lat,lon,data_hora_gmt,satelite
+                c1, -3.39, -59.85,2026-09-07 17:42:00,NOAA-20
+                """, StandardCharsets.UTF_8);
+        assertThat(InpeFocos.read(semColunas, f -> true).get(0).daysWithoutRain()).isNull();
+    }
+
+    @Test
     void filtraPelaGradeEPelosSatelitesViirs() throws IOException {
         var grade = new GeoGrid(-3.387, -59.848, 512, 512, 30f);
 
@@ -57,8 +96,176 @@ class InpeFocosTest {
     }
 
     @Test
+    void leituraComAGradeDaOMesmoResultadoQueOFiltroDeDentro() throws IOException {
+        var grade = new GeoGrid(-3.387, -59.848, 512, 512, 30f);
+
+        List<FireDetection> comGrade = InpeFocos.read(gravar(), grade, InpeFocos.viirs());
+
+        assertThat(comGrade).isEqualTo(InpeFocos.read(gravar(), InpeFocos.inside(grade).and(InpeFocos.viirs())));
+        assertThat(comGrade).hasSize(2);
+        // grade longe de todos os focos: nada
+        assertThat(InpeFocos.read(gravar(), new GeoGrid(-20.0, -45.0, 10, 10, 30f), f -> true)).isEmpty();
+    }
+
+    @Test
+    void viirsSemONoaa21ContaIgualEmTodosOsAnos() throws IOException {
+        Path arquivo = pasta.resolve("constelacao.csv");
+        Files.writeString(arquivo, """
+                id,lat,lon,data_hora_gmt,satelite
+                b1, -3.39, -59.85,2026-09-03 17:42:00,NOAA-20
+                b2, -3.39, -59.85,2026-09-03 18:30:00,NOAA-21
+                b3, -3.39, -59.85,2026-09-03 05:10:00,NPP-375D
+                b4, -3.39, -59.85,2026-09-03 16:00:00,AQUA_M-T
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, InpeFocos.viirsNppNoaa20());
+
+        assertThat(focos).extracting(FireDetection::satellite).containsExactly("NOAA-20", "NPP-375D");
+    }
+
+    @Test
+    void leOArquivoAnualQueUsaOutrosNomesDeColuna() throws IOException {
+        // formato do focos_br_todos-sats_AAAA.csv (2022 e antes): latitude, longitude, data_pas e espaços em volta
+        Path arquivo = pasta.resolve("anual.csv");
+        Files.writeString(arquivo, """
+                latitude,longitude,data_pas,satelite,pais,estado,municipio,bioma,numero_dias_sem_chuva,precipitacao,risco_fogo,id_area_industrial,frp
+                  -3.390000 ,  -59.850000 ,2022-09-14 17:20:00,NOAA-20,Brasil,AMAZONAS,CAREIRO,Amazônia, 14 ,0.0,0.9, 0 ,8.5
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos).hasSize(1);
+        assertThat(focos.get(0).latitude()).isEqualTo(-3.39);
+        assertThat(focos.get(0).longitude()).isEqualTo(-59.85);
+        assertThat(focos.get(0).timeUtc()).isEqualTo(LocalDateTime.of(2022, 9, 14, 17, 20));
+        assertThat(focos.get(0).satellite()).isEqualTo("NOAA-20");
+        assertThat(focos.get(0).municipality()).isEqualTo("CAREIRO");
+        assertThat(focos.get(0).frp()).isEqualTo(8.5f);
+    }
+
+    @Test
+    void arquivoDoSateliteDeReferenciaNaoTemColunaDeSatelite() throws IOException {
+        // formato do focos_br_ref_AAAA.csv: só o satélite de referência (o AQUA_M-T desde 2003)
+        Path arquivo = pasta.resolve("referencia.csv");
+        Files.writeString(arquivo, """
+                id_bdq,foco_id,lat,lon,data_pas,pais,estado,municipio,bioma
+                 9988885 ,5e864494,  -3.390000 ,  -59.850000 ,2015-09-20 17:05:00,Brasil,AMAZONAS,CAREIRO,Amazônia
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos).hasSize(1);
+        assertThat(focos.get(0).satellite()).isEqualTo(InpeFocos.REFERENCE);
+        assertThat(focos.get(0).timeUtc()).isEqualTo(LocalDateTime.of(2015, 9, 20, 17, 5));
+        assertThat(focos.get(0).frp()).isNull();
+    }
+
+    @Test
+    void leOCsvDeDentroDoZipSemExtrairParaODisco() throws IOException {
+        Path zip = pasta.resolve("focos.zip");
+        try (var saida = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))) {
+            saida.putNextEntry(new java.util.zip.ZipEntry("leia-me.txt"));
+            saida.write("nao e o CSV".getBytes(StandardCharsets.UTF_8));
+            saida.closeEntry();
+            saida.putNextEntry(new java.util.zip.ZipEntry("focos.csv"));
+            saida.write(CSV.getBytes(StandardCharsets.UTF_8));
+            saida.closeEntry();
+        }
+
+        List<FireDetection> focos = InpeFocos.read(zip, InpeFocos.viirs());
+
+        assertThat(focos).extracting(FireDetection::satellite).containsExactly("NOAA-20", "NPP-375");
+        assertThat(pasta.toFile().list()).containsExactly("focos.zip");
+    }
+
+    @Test
+    void enderecoDoArquivoDeReferencia() {
+        assertThat(InpeFocos.referenceUrl(2025)).isEqualTo("https://dataserver-coids.inpe.br/queimadas/queimadas/"
+                + "focos/csv/anual/Brasil_sat_ref/focos_br_ref_2025.zip");
+    }
+
+    @Test
+    void enderecoDoArquivoAnual() {
+        assertThat(InpeFocos.annualUrl(2022)).isEqualTo("https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
+                + "anual/Brasil_todos_sats/focos_br_todos-sats_2022.zip");
+    }
+
+    @Test
     void enderecoDoArquivoMensal() {
         assertThat(InpeFocos.monthlyUrl(java.time.YearMonth.of(2023, 10))).isEqualTo(
                 "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_202310.zip");
+    }
+
+    @Test
+    void enderecoDoArquivoMensalDaAmericaDoSul() {
+        // 2023 em ZIP; de 2024 em diante, em CSV direto; antes de 2023, o INPE não publica
+        assertThat(InpeFocos.southAmericaUrl(java.time.YearMonth.of(2023, 9))).isEqualTo(
+                "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/America_Sul/focos_mensal_202309.zip");
+        assertThat(InpeFocos.southAmericaCsvUrl(java.time.YearMonth.of(2026, 11))).isEqualTo(
+                "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/America_Sul/focos_mensal_202611.csv");
+    }
+
+    @Test
+    void arquivoDeMesPassadoBaixadoComOMesAbertoVence() throws IOException {
+        Path arquivo = gravar();
+        java.time.YearMonth novembro = java.time.YearMonth.of(2026, 11);
+        java.time.Instant dezembro = java.time.Instant.parse("2026-12-03T10:00:00Z");
+        java.time.Instant agora = java.time.Instant.parse("2026-11-27T10:00:00Z");
+
+        // baixado em 27/11: em dezembro, novembro está fechado e o arquivo ficou pela metade
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(agora));
+        assertThat(InpeFocos.stale(arquivo, novembro, dezembro)).isTrue();
+        // baixado em 2/12, depois do fim do mês: vale
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                java.time.Instant.parse("2026-12-02T00:00:00Z")));
+        assertThat(InpeFocos.stale(arquivo, novembro, dezembro)).isFalse();
+        // o mês corrente vale por 6 horas
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                agora.minus(java.time.Duration.ofHours(7))));
+        assertThat(InpeFocos.stale(arquivo, novembro, agora)).isTrue();
+        java.nio.file.Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.from(
+                agora.minus(java.time.Duration.ofHours(1))));
+        assertThat(InpeFocos.stale(arquivo, novembro, agora)).isFalse();
+    }
+
+    @Test
+    void recorteGuardaSoAsLinhasDaCaixaComOCabecalho() throws IOException {
+        Path arquivo = gravar();
+        GeoGrid caixa = new GeoGrid(-3.385, -59.845, 10, 10, 300f);
+        Path recorte = pasta.resolve("recorte").resolve("focos-caixa.csv");
+
+        InpeFocos.subset(arquivo, caixa, recorte);
+
+        List<String> linhas = Files.readAllLines(recorte, StandardCharsets.UTF_8);
+        assertThat(linhas).hasSize(4);
+        assertThat(linhas.get(0)).startsWith("id,lat,lon");
+        assertThat(InpeFocos.read(recorte, caixa, f -> true)).isEqualTo(InpeFocos.read(arquivo, caixa, f -> true));
+        assertThat(InpeFocos.read(recorte, f -> true)).extracting(FireDetection::municipality)
+                .doesNotContain("MANSIDÃO");
+    }
+
+    @Test
+    void leOPaisDoFoco() throws IOException {
+        // o arquivo da América do Sul tem as mesmas colunas; o país distingue os focos de fora do Brasil
+        Path arquivo = pasta.resolve("america-do-sul.csv");
+        Files.writeString(arquivo, """
+                id,lat,lon,data_hora_gmt,satelite,municipio,estado,pais,municipio_id,estado_id,pais_id,numero_dias_sem_chuva,precipitacao,risco_fogo,bioma,frp
+                b1,  3.120000, -59.800000,2026-11-24 17:20:00,NOAA-21,Upper Takutu-Upper Essequibo,Upper Takutu,Guyana,1,2,3,4,0.0,1.0,,8.1
+                b2, -3.390000, -59.850000,2026-11-24 05:10:00,NPP-375,CAREIRO,AMAZONAS,Brasil,1301001,13,33,6,0.0,0.55,Amazônia,
+                """, StandardCharsets.UTF_8);
+        Path semPais = pasta.resolve("sem-pais.csv");
+        Files.writeString(semPais, """
+                latitude,longitude,data_pas,satelite,municipio
+                -3.39,-59.85,2022-10-03 17:42:00,NOAA-20,CAREIRO
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos).extracting(FireDetection::country).containsExactly("Guyana", "Brasil");
+        assertThat(focos.get(0).outsideBrazil()).isTrue();
+        assertThat(focos.get(1).outsideBrazil()).isFalse();
+        assertThat(focos.get(0).country()).as("um texto só por país, não um por linha").isSameAs("Guyana");
+        assertThat(InpeFocos.read(semPais, f -> true).get(0).country()).as("sem a coluna, o Brasil").isEqualTo("Brasil");
+        assertThat(InpeFocos.read(semPais, f -> true).get(0).outsideBrazil()).isFalse();
     }
 }

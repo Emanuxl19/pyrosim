@@ -12,6 +12,30 @@ final class OpenMeteoJson {
     }
 
     /**
+     * A resposta de vários pontos vem como uma lista de objetos, um por ponto, na ordem pedida; a de um ponto só, como
+     * um objeto. Devolve o texto de cada objeto, separados pela profundidade das chaves.
+     */
+    static List<String> locations(String json) {
+        List<String> objects = new ArrayList<>();
+        int depth = 0;
+        int start = -1;
+        boolean inString = false;
+        for (int i = 0; i < json.length(); i++) {
+            char c = json.charAt(i);
+            if (c == '"' && (i == 0 || json.charAt(i - 1) != '\\')) {
+                inString = !inString;
+            } else if (!inString && c == '{') {
+                if (depth++ == 0) {
+                    start = i;
+                }
+            } else if (!inString && c == '}' && --depth == 0) {
+                objects.add(json.substring(start, i + 1));
+            }
+        }
+        return objects;
+    }
+
+    /**
      * Valores do vetor {@code name} dentro da seção {@code section} ("hourly" ou "daily"), como texto; valores
      * ausentes vêm como {@code null}. A seção importa porque "time" também aparece em "hourly_units".
      */

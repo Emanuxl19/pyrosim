@@ -17,6 +17,7 @@ public final class FuelMoistureModel {
     private final double referenceEmcPercent;
     private final double rainScaleMillimeters;
     private final double lagDays;
+    private final double droughtScaleMillimeters;
 
     /**
      * @param referenceEmcPercent  EMC do dia "neutro", que dá fator 1
@@ -24,13 +25,23 @@ public final class FuelMoistureModel {
      * @param lagDays              tempo característico para o combustível secar depois de molhado
      */
     public FuelMoistureModel(double referenceEmcPercent, double rainScaleMillimeters, double lagDays) {
-        if (!(referenceEmcPercent > 0 && rainScaleMillimeters > 0 && lagDays > 0)) {
+        this(referenceEmcPercent, rainScaleMillimeters, lagDays, Double.POSITIVE_INFINITY);
+    }
+
+    /**
+     * @param droughtScaleMillimeters déficit hídrico ({@link WaterDeficit}) que divide o fator por e; infinito desliga
+     *                                a seca acumulada
+     */
+    public FuelMoistureModel(double referenceEmcPercent, double rainScaleMillimeters, double lagDays,
+                             double droughtScaleMillimeters) {
+        if (!(referenceEmcPercent > 0 && rainScaleMillimeters > 0 && lagDays > 0 && droughtScaleMillimeters > 0)) {
             throw new IllegalArgumentException("parâmetros devem ser positivos: " + referenceEmcPercent + ", "
-                    + rainScaleMillimeters + ", " + lagDays);
+                    + rainScaleMillimeters + ", " + lagDays + ", " + droughtScaleMillimeters);
         }
         this.referenceEmcPercent = referenceEmcPercent;
         this.rainScaleMillimeters = rainScaleMillimeters;
         this.lagDays = lagDays;
+        this.droughtScaleMillimeters = droughtScaleMillimeters;
     }
 
     /** EMC de Simard em %, com a temperatura em °C (as fórmulas originais usam °F) e a umidade relativa em %. */
@@ -46,10 +57,48 @@ public final class FuelMoistureModel {
         return 21.0606 + 0.005565 * h * h - 0.00035 * h * t - 0.483199 * h;
     }
 
-    /** Um fator por dia, na ordem dos dias; os três vetores têm o mesmo tamanho. */
+    /**
+     * Chuva efetiva: a de cada dia menos o que a copa intercepta, sem ficar negativa. No FFMC do sistema canadense
+     * (Van Wagner, 1987), a interceptação é de 0,5 mm. A fase 11 mostrou por que isso importa: o ERA5 espalha chuva
+     * fraca por muitos dias, e sem o desconto ela molha o combustível em quase todo dia.
+     */
+    public static double[] effectiveRain(double[] rainMillimeters, double interceptionMillimeters) {
+        double[] effective = new double[rainMillimeters.length];
+        for (int d = 0; d < effective.length; d++) {
+            effective[d] = Math.max(0, rainMillimeters[d] - interceptionMillimeters);
+        }
+        return effective;
+    }
+
+    /** Um fator por dia, na ordem dos dias, sem seca acumulada; os três vetores têm o mesmo tamanho. */
     public float[] dailyFactors(double[] maxTemperature, double[] minHumidity, double[] rainMillimeters) {
+        return dailyFactors(maxTemperature, minHumidity, rainMillimeters, new double[maxTemperature.length]);
+    }
+
+    /**
+     * Fator de uma área: o fator de cada ponto ({@code [ponto][dia]}), com a chuva e o atraso dele, e a média dos
+     * pontos em cada dia. Uma chuva convectiva que cai num ponto só molha a área pela fração dela.
+     */
+    public float[] meanDailyFactors(double[][] maxTemperature, double[][] minHumidity, double[][] rainMillimeters) {
+        int points = maxTemperature.length;
+        float[] mean = new float[maxTemperature[0].length];
+        for (int p = 0; p < points; p++) {
+            float[] factors = dailyFactors(maxTemperature[p], minHumidity[p], rainMillimeters[p]);
+            for (int d = 0; d < mean.length; d++) {
+                mean[d] += factors[d] / points;
+            }
+        }
+        return mean;
+    }
+
+    /**
+     * Um fator por dia vezes {@code exp(-déficit / escala)}: com o solo seco há semanas, o combustível morto também
+     * está mais seco do que a umidade do ar do dia indica.
+     */
+    public float[] dailyFactors(double[] maxTemperature, double[] minHumidity, double[] rainMillimeters,
+                                double[] waterDeficit) {
         int days = maxTemperature.length;
-        if (minHumidity.length != days || rainMillimeters.length != days) {
+        if (minHumidity.length != days || rainMillimeters.length != days || waterDeficit.length != days) {
             throw new IllegalArgumentException("os vetores de tempo têm tamanhos diferentes");
         }
         float[] factors = new float[days];
@@ -61,7 +110,7 @@ public final class FuelMoistureModel {
             double factor = Double.isNaN(previous) || target >= previous
                     ? target
                     : target + (previous - target) * decay;
-            factors[d] = (float) Math.max(0, factor);
+            factors[d] = (float) (Math.max(0, factor) * Math.exp(-waterDeficit[d] / droughtScaleMillimeters));
             previous = factor;
         }
         return factors;

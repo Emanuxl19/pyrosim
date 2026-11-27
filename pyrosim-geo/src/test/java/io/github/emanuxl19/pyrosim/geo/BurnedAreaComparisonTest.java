@@ -62,6 +62,22 @@ class BurnedAreaComparisonTest {
     }
 
     @Test
+    void pixelAPixelDizOQueASimulacaoEOObservadoQueimaram() {
+        byte[] estado = estado(new byte[] {BURNED, BURNING, UNBURNED, BURNED},
+                new byte[] {BURNED, UNBURNED, UNBURNED, UNBURNED});
+
+        var pixels = BurnedAreaComparison.pixels(grade, estado, observado, 0.5);
+
+        // dois pixels em ordem crescente de índice no raster: o oeste, queimado nos dois, e o leste
+        assertThat(pixels.ids()).hasSize(2);
+        assertThat(pixels.ids()[0]).isLessThan(pixels.ids()[1]);
+        assertThat(pixels.simulated()).containsExactly(true, false);
+        assertThat(pixels.observed()).containsExactly(true, false);
+        // com limiar de 25%, a célula queimada do pixel leste basta
+        assertThat(BurnedAreaComparison.pixels(grade, estado, observado, 0.25).simulated()).containsExactly(true, true);
+    }
+
+    @Test
     void areaSimuladaContaCelulasEAObservadaContaAsCelulasDosPixelsQueimados() {
         byte[] estado = estado(new byte[] {BURNED, BURNING, UNBURNED, BURNED},
                 new byte[] {BURNED, UNBURNED, UNBURNED, UNBURNED});
@@ -72,5 +88,27 @@ class BurnedAreaComparisonTest {
         assertThat(c.simulatedHectares()).isCloseTo(0.36, within(1e-9));
         assertThat(c.observedHectares()).isCloseTo(0.36, within(1e-9));
         assertThat(c.areaRatio()).isCloseTo(1.0, within(1e-9));
+    }
+
+    @Test
+    void filtroDeCelulasComparaSoAParteEscolhidaDaGrade() {
+        byte[] estado = estado(new byte[] {BURNED, BURNING, UNBURNED, BURNED},
+                new byte[] {BURNED, UNBURNED, UNBURNED, UNBURNED});
+        int largura = grade.width();
+
+        var oeste = BurnedAreaComparison.compare(grade, estado, observado, 0.25, i -> i % largura < 2);
+        assertThat(oeste.simulatedPixels()).isEqualTo(1);
+        assertThat(oeste.observedPixels()).isEqualTo(1);
+        assertThat(oeste.bothPixels()).isEqualTo(1);
+        assertThat(oeste.simulatedHectares()).isCloseTo(0.27, within(1e-9));
+        assertThat(oeste.observedHectares()).isCloseTo(0.36, within(1e-9));
+
+        var leste = BurnedAreaComparison.compare(grade, estado, observado, 0.25, i -> i % largura >= 2);
+        assertThat(leste.simulatedPixels()).isEqualTo(1);
+        assertThat(leste.observedPixels()).isZero();
+        assertThat(leste.bothPixels()).isZero();
+        assertThat(leste.simulatedHectares()).isCloseTo(0.09, within(1e-9));
+        assertThat(BurnedAreaComparison.pixels(grade, estado, observado, 0.25, i -> i % largura >= 2).ids())
+                .hasSize(1);
     }
 }

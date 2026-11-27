@@ -1,0 +1,62 @@
+package io.github.emanuxl19.pyrosim.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import io.github.emanuxl19.pyrosim.core.Landscape;
+import io.github.emanuxl19.pyrosim.geo.FireDetection;
+import io.github.emanuxl19.pyrosim.geo.Firebreaks;
+import io.github.emanuxl19.pyrosim.geo.GeoGrid;
+import io.github.emanuxl19.pyrosim.geo.OpenMeteoDaily;
+import io.github.emanuxl19.pyrosim.geo.OsmMap;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class MonthScenarioTest {
+
+    private static OpenMeteoDaily.Day dia(int dia) {
+        return new OpenMeteoDaily.Day(LocalDate.of(2026, 11, dia), 33, 50, 0);
+    }
+
+    @Test
+    void mesCorrenteVaiAteOUltimoDiaSeguidoDoEra5() {
+        LocalDate primeiro = LocalDate.of(2026, 11, 1);
+
+        // o ERA5 tem de 1 a 21; o 22 em diante ainda não saiu
+        assertThat(MonthScenario.contiguousDays(List.of(dia(1), dia(2), dia(3)), primeiro)).isEqualTo(3);
+        // um buraco no meio corta ali: o replay precisa de dias seguidos
+        assertThat(MonthScenario.contiguousDays(List.of(dia(1), dia(2), dia(4)), primeiro)).isEqualTo(2);
+        assertThat(MonthScenario.contiguousDays(List.of(dia(2)), primeiro)).isZero();
+        assertThat(MonthScenario.contiguousDays(List.of(), primeiro)).isZero();
+    }
+
+    @Test
+    void focoQueCaiNaViaAcendeOMatoDoLadoESoNoDiaDele() {
+        GeoGrid grade = new GeoGrid(-3.3, -59.9, 10, 10, 30f);
+        byte[] osm = new byte[100];
+        for (int y = 0; y < 10; y++) {
+            osm[y * 10 + 5] = OsmMap.MAJOR_ROAD;
+        }
+        Landscape terreno = Landscape.flat(10, 10, 30f, 0.8f, 0.2f);
+        Firebreaks aceiro = Firebreaks.of(grade, terreno, osm, Firebreaks.Roads.MAJOR);
+        Firebreaks semAceiro = Firebreaks.of(grade, terreno, osm, Firebreaks.Roads.NONE);
+        LocalDateTime dia3 = LocalDateTime.of(2026, 9, 3, 17, 40);
+        List<FireDetection> focos = List.of(
+                new FireDetection(grade.latitudeOf(2), grade.longitudeOf(5.3), dia3, "NPP-375", "CAREIRO", 4f),
+                new FireDetection(grade.latitudeOf(7), grade.longitudeOf(1), dia3, "NPP-375", "CAREIRO", 4f),
+                new FireDetection(grade.latitudeOf(4), grade.longitudeOf(8), dia3.plusDays(1), "NPP-375", "CAREIRO",
+                        4f),
+                new FireDetection(grade.latitudeOf(4), grade.longitudeOf(30), dia3, "NPP-375", "CAREIRO", 4f));
+
+        assertThat(MonthScenario.detectionCells(focos, LocalDate.of(2026, 9, 3), grade, aceiro))
+                .containsExactly(2 * 10 + 6, 7 * 10 + 1);
+        // sem aceiro, o foco fica na célula da via, como antes
+        assertThat(MonthScenario.detectionCells(focos, LocalDate.of(2026, 9, 3), grade, semAceiro))
+                .containsExactly(2 * 10 + 5, 7 * 10 + 1);
+        assertThat(MonthScenario.detectionCells(focos, LocalDate.of(2026, 9, 3), grade, null))
+                .containsExactly(2 * 10 + 5, 7 * 10 + 1);
+        assertThat(MonthScenario.detectionCells(focos, LocalDate.of(2026, 9, 4), grade, aceiro))
+                .containsExactly(4 * 10 + 8);
+    }
+}
