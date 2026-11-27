@@ -4,9 +4,17 @@ import java.awt.Rectangle;
 import java.awt.image.ComponentSampleModel;
 import java.awt.image.DataBufferByte;
 import java.awt.image.Raster;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Iterator;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
@@ -114,6 +122,88 @@ public final class LandCoverRaster implements LandCoverSource {
     }
 
     /**
+     * Um nível reduzido inteiro do arquivo: o nível {@code k} de um COG como o WorldCover tem cerca de 1/2^k dos
+     * pixels de cada lado (no WorldCover, o nível 6 tem 562 × 562 pixels de ~600 m). As tags de georreferência estão
+     * só no nível 0; o pixel do nível reduzido cobre a mesma extensão dividida pela largura dele, como no GDAL.
+     *
+     * @param in   o arquivo, local ou remoto ({@link RangeImageInputStream})
+     * @param name nome do arquivo, para as mensagens
+     */
+    public static LandCoverRaster readLevel(ImageInputStream in, String name, int level) throws IOException {
+        Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
+        if (!readers.hasNext()) {
+            throw new IOException("formato não reconhecido: " + name);
+        }
+        ImageReader reader = readers.next();
+        try {
+            reader.setInput(in);
+            int levels = reader.getNumImages(true);
+            if (level < 0 || level >= levels) {
+                throw new IOException(name + " não tem o nível " + level + " (tem " + levels + ")");
+            }
+            TIFFDirectory tags = TIFFDirectory.createFromMetadata(reader.getImageMetadata(0));
+            double[] scale = doubles(tags, GeoTIFFTagSet.TAG_MODEL_PIXEL_SCALE, name);
+            double[] tiePoint = doubles(tags, GeoTIFFTagSet.TAG_MODEL_TIE_POINT, name);
+            double fileWest = tiePoint[3] - tiePoint[0] * scale[0];
+            double fileNorth = tiePoint[4] + tiePoint[1] * scale[1];
+            double degreesX = scale[0] * reader.getWidth(0) / reader.getWidth(level);
+            double degreesY = scale[1] * reader.getHeight(0) / reader.getHeight(level);
+            Raster raster = reader.read(level).getRaster();
+            return new LandCoverRaster(samples(raster), raster.getWidth(), raster.getHeight(), fileWest, fileNorth,
+                    degreesX, degreesY);
+        } finally {
+            reader.dispose();
+        }
+    }
+
+    /** Formato do {@link #save}: "PYLC", versão, tamanho, georreferência e as classes, comprimido. */
+    private static final int MAGIC = 0x50594C43;
+    private static final int VERSION = 1;
+
+    /** Guarda o recorte no cache (uns 50 KB por nível 6 de um bloco do WorldCover); o arquivo só aparece completo. */
+    public void save(Path file) throws IOException {
+        Files.createDirectories(file.toAbsolutePath().getParent());
+        Path partial = Files.createTempFile(file.toAbsolutePath().getParent(), file.getFileName().toString(), ".part");
+        try {
+            try (var out = new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(
+                    Files.newOutputStream(partial))))) {
+                out.writeInt(MAGIC);
+                out.writeInt(VERSION);
+                out.writeInt(width);
+                out.writeInt(height);
+                out.writeDouble(west);
+                out.writeDouble(north);
+                out.writeDouble(degreesPerPixelX);
+                out.writeDouble(degreesPerPixelY);
+                out.write(classes, 0, width * height);
+            }
+            Files.move(partial, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(partial);
+        }
+    }
+
+    /** Lê o que o {@link #save} guardou. */
+    public static LandCoverRaster load(Path file) throws IOException {
+        try (var in = new DataInputStream(new BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
+            if (in.readInt() != MAGIC || in.readInt() != VERSION) {
+                throw new IOException("não é um recorte de cobertura guardado pelo PyroSim: " + file);
+            }
+            int width = in.readInt();
+            int height = in.readInt();
+            double west = in.readDouble();
+            double north = in.readDouble();
+            double degreesX = in.readDouble();
+            double degreesY = in.readDouble();
+            byte[] classes = new byte[width * height];
+            in.readFully(classes);
+            return new LandCoverRaster(classes, width, height, west, north, degreesX, degreesY);
+        } catch (java.util.zip.ZipException | java.io.EOFException e) {
+            throw new IOException("recorte de cobertura corrompido: " + file, e);
+        }
+    }
+
+    /**
      * As classes do recorte, linha a linha. Quando o leitor já entrega um byte por pixel, sem margem nem deslocamento
      * (o caso do WorldCover e do AQ1km), usa o próprio array dele em vez de copiar pixel a pixel: no quadro de
      * Manaus, são 38 MB a menos no pico da leitura. Com um byte por pixel e o array do tamanho exato, a linha tem a
@@ -139,7 +229,7 @@ public final class LandCoverRaster implements LandCoverSource {
         return classes;
     }
 
-    private static double[] doubles(TIFFDirectory tags, int tag, Path tiff) throws IOException {
+    private static double[] doubles(TIFFDirectory tags, int tag, Object tiff) throws IOException {
         TIFFField field = tags.getTIFFField(tag);
         if (field == null) {
             throw new IOException("o arquivo não tem a tag GeoTIFF " + tag + ": " + tiff);

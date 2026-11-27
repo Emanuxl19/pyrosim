@@ -160,6 +160,82 @@ class LandCoverRasterTest {
                 .hasMessageContaining("fora");
     }
 
+    /** O mesmo desenho do {@link #gravarGeoTiff}, com dois níveis reduzidos (120 e 60 pixels de lado). */
+    private Path comNiveis() throws IOException {
+        int[][] classes = new int[LADO][LADO];
+        for (int y = 0; y < LADO; y++) {
+            for (int x = 0; x < LADO; x++) {
+                classes[y][x] = y >= 100 && y < 110 ? 80 : x < LADO / 2 ? 10 : 30;
+            }
+        }
+        return GeoTiffs.writeWithOverviews(pasta.resolve("cog.tif"), classes, OESTE, NORTE, PIXEL, PIXEL, 2);
+    }
+
+    @Test
+    void nivelReduzidoCobreOArquivoInteiroComAGeorreferenciaDoPrimeiro() throws IOException {
+        LandCoverRaster nivel;
+        try (var in = javax.imageio.ImageIO.createImageInputStream(comNiveis().toFile())) {
+            nivel = LandCoverRaster.readLevel(in, "cog.tif", 2);
+        }
+
+        // 60 x 60 pixels de 4 pixels do original; o nível 2 guarda as linhas 100, 104 e 108 do original
+        assertThat(nivel.pixelCount()).isEqualTo(60 * 60);
+        assertThat(nivel.classAt(latDoPixel(50), lonDoPixel(30))).isEqualTo(10);
+        assertThat(nivel.classAt(latDoPixel(50), lonDoPixel(200))).isEqualTo(30);
+        assertThat(nivel.classAt(latDoPixel(105), lonDoPixel(30))).isEqualTo(80);
+        assertThat(nivel.classAt(latDoPixel(113), lonDoPixel(30))).as("a linha 112 já é floresta").isEqualTo(10);
+        assertThat(nivel.classAt(latDoPixel(LADO + 2), lonDoPixel(30))).as("fora do arquivo").isZero();
+        assertThat(nivel.pixelHectares(-3.0)).isCloseTo(16 * LandCoverRaster.read(tiff, latDoPixel(20),
+                latDoPixel(10), lonDoPixel(10), lonDoPixel(20)).pixelHectares(-3.0), org.assertj.core.api.Assertions.within(1e-9));
+    }
+
+    @Test
+    void nivelLidoPorPedacosDaOMesmoQueOArquivo() throws IOException {
+        Path cog = comNiveis();
+        var remoto = new RangeImageInputStreamTest.FakeRemote(java.nio.file.Files.readAllBytes(cog));
+        LandCoverRaster local;
+        LandCoverRaster porPedacos;
+        try (var in = javax.imageio.ImageIO.createImageInputStream(cog.toFile());
+             var range = new RangeImageInputStream(remoto, 1024)) {
+            local = LandCoverRaster.readLevel(in, "cog.tif", 1);
+            porPedacos = LandCoverRaster.readLevel(range, "cog.tif", 1);
+        }
+
+        assertThat(porPedacos.histogram(NORTE - 1, NORTE, OESTE, OESTE + 1))
+                .isEqualTo(local.histogram(NORTE - 1, NORTE, OESTE, OESTE + 1));
+        assertThat(porPedacos.classAt(latDoPixel(105), lonDoPixel(200))).isEqualTo(80);
+        assertThat(remoto.requests).as("o nível 1 não pede o arquivo inteiro de novo").isNotEmpty();
+    }
+
+    @Test
+    void nivelGuardadoNoCacheVoltaIgual() throws IOException {
+        LandCoverRaster nivel;
+        try (var in = javax.imageio.ImageIO.createImageInputStream(comNiveis().toFile())) {
+            nivel = LandCoverRaster.readLevel(in, "cog.tif", 2);
+        }
+        Path guardado = pasta.resolve("cache").resolve("nivel2.bin");
+
+        nivel.save(guardado);
+        LandCoverRaster lido = LandCoverRaster.load(guardado);
+
+        assertThat(lido.pixelCount()).isEqualTo(nivel.pixelCount());
+        assertThat(lido.histogram(NORTE - 1, NORTE, OESTE, OESTE + 1))
+                .isEqualTo(nivel.histogram(NORTE - 1, NORTE, OESTE, OESTE + 1));
+        assertThat(lido.classAt(latDoPixel(105), lonDoPixel(30))).isEqualTo(80);
+        assertThat(lido.pixelHectares(-3.0)).isEqualTo(nivel.pixelHectares(-3.0));
+        java.nio.file.Files.writeString(guardado, "outra coisa");
+        assertThatThrownBy(() -> LandCoverRaster.load(guardado)).isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void nivelQueOArquivoNaoTemEhRecusado() throws IOException {
+        try (var in = javax.imageio.ImageIO.createImageInputStream(comNiveis().toFile())) {
+            assertThatThrownBy(() -> LandCoverRaster.readLevel(in, "cog.tif", 3))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("cog.tif").hasMessageContaining("3");
+        }
+    }
+
     @Test
     void cadaPixelDoRecorteTemUmIndiceProprio() throws IOException {
         var raster = LandCoverRaster.read(tiff, latDoPixel(200), latDoPixel(10), lonDoPixel(10), lonDoPixel(230));

@@ -2,12 +2,15 @@ package io.github.emanuxl19.pyrosim.geo;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.ImageInputStream;
 
 /**
  * Blocos do ESA WorldCover 2021 v200 (10 m, dados abertos na AWS). Cada bloco cobre 3° × 3° e é nomeado pelo canto
@@ -94,6 +97,45 @@ public final class WorldCover {
      */
     public static LandCoverSource forGrid(GeoGrid grid) throws IOException {
         return forGrid(grid, 1);
+    }
+
+    /** Abre o bloco no servidor, para ler aos pedaços. */
+    interface Remote {
+        ImageInputStream open(String tileName) throws IOException;
+    }
+
+    /**
+     * Cobertura de uma grade de células de quilômetros pelo nível reduzido {@code level} dos blocos (o 6 tem pixel de
+     * ~600 m): para o mapa de 2.000 km, que toca 49 blocos. Cada nível vem, nesta ordem, do cache de níveis, do bloco
+     * inteiro já baixado ou do servidor aos pedaços (HTTP Range), e fica guardado no cache de níveis (uns 50 KB por
+     * bloco). Os blocos inteiros não são baixados: seriam ~1 GB.
+     */
+    public static LandCoverSource overviewForGrid(GeoGrid grid, int level) throws IOException {
+        return overviewForGrid(grid, level, Downloads.cacheRoot().resolve("worldcover"),
+                name -> new RangeImageInputStream((offset, length) -> Downloads.range(URI.create(url(name)), offset,
+                        length)));
+    }
+
+    static LandCoverSource overviewForGrid(GeoGrid grid, int level, Path directory, Remote remote)
+            throws IOException {
+        List<String> names = tileNames(grid.south(), grid.north(), grid.west(), grid.east());
+        Map<String, LandCoverSource> tiles = new HashMap<>();
+        for (String name : names) {
+            Path cached = directory.resolve("nivel").resolve(name + "_" + level + ".bin");
+            LandCoverRaster raster;
+            if (Files.exists(cached)) {
+                raster = LandCoverRaster.load(cached);
+            } else {
+                Path whole = directory.resolve("ESA_WorldCover_10m_2021_v200_" + name + "_Map.tif");
+                try (ImageInputStream in = Files.exists(whole) ? ImageIO.createImageInputStream(whole.toFile())
+                        : remote.open(name)) {
+                    raster = LandCoverRaster.readLevel(in, name, level);
+                }
+                raster.save(cached);
+            }
+            tiles.put(name, raster);
+        }
+        return names.size() == 1 ? tiles.get(names.get(0)) : mosaic(tiles);
     }
 
     /** O mesmo, lendo um pixel a cada {@code step} (de 10 m): para grades de células bem maiores que o pixel. */

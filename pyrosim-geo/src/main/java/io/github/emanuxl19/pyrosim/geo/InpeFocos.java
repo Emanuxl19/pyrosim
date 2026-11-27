@@ -27,6 +27,8 @@ public final class InpeFocos {
 
     private static final String MONTHLY_URL =
             "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_%s.zip";
+    private static final String SOUTH_AMERICA_URL =
+            "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/America_Sul/focos_mensal_%s.zip";
     private static final String REFERENCE_URL = "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/"
             + "anual/Brasil_sat_ref/focos_br_ref_%d.zip";
     /** Satélite dos arquivos de referência, que não têm coluna de satélite: o AQUA_M-T de 2003 em diante. */
@@ -43,6 +45,18 @@ public final class InpeFocos {
 
     public static String monthlyUrl(YearMonth month) {
         return String.format(Locale.ROOT, MONTHLY_URL, month.format(MONTH));
+    }
+
+    /**
+     * Arquivo mensal da América do Sul, com as mesmas colunas do Brasil e o país de cada foco: em ZIP em 2023, em CSV
+     * de 2024 em diante; o INPE não publica os meses antes de 2023.
+     */
+    public static String southAmericaUrl(YearMonth month) {
+        return String.format(Locale.ROOT, SOUTH_AMERICA_URL, month.format(MONTH));
+    }
+
+    public static String southAmericaCsvUrl(YearMonth month) {
+        return southAmericaUrl(month).replace(".zip", ".csv");
     }
 
     /** Arquivo anual só do satélite de referência, feito para séries longas: a mesma órbita e o mesmo sensor. */
@@ -65,8 +79,20 @@ public final class InpeFocos {
      * ao ZIP (meses de 2026). O {@link #read} lê os dois; um CSV extraído de versões anteriores continua valendo.
      */
     public static Path monthlyBrazil(YearMonth month) throws IOException {
+        return monthly("focos_mensal_br_" + month.format(MONTH), monthlyUrl(month), monthlyCsvUrl(month), month);
+    }
+
+    /**
+     * O mesmo para a América do Sul, para os mapas em volta de Manaus, que passam da fronteira. Antes de 2023 o INPE
+     * responde 404 ao ZIP e ao CSV: a {@link IOException} diz "HTTP 404", e quem chama usa o arquivo do Brasil.
+     */
+    public static Path monthlySouthAmerica(YearMonth month) throws IOException {
+        return monthly("focos_mensal_sa_" + month.format(MONTH), southAmericaUrl(month), southAmericaCsvUrl(month),
+                month);
+    }
+
+    private static Path monthly(String name, String zipUrl, String csvUrl, YearMonth month) throws IOException {
         Path directory = Downloads.cacheRoot().resolve("inpe");
-        String name = "focos_mensal_br_" + month.format(MONTH);
         Path csv = directory.resolve(name + ".csv");
         // o arquivo do mês corrente cresce a cada dia: vale por algumas horas
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
@@ -74,16 +100,16 @@ public final class InpeFocos {
             return csv;
         }
         if (current) {
-            Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
+            Downloads.fetch(URI.create(csvUrl), csv);
             return csv;
         }
         try {
-            return Downloads.fetchIfMissing(URI.create(monthlyUrl(month)), directory.resolve(name + ".zip"));
+            return Downloads.fetchIfMissing(URI.create(zipUrl), directory.resolve(name + ".zip"));
         } catch (IOException e) {
             if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
                 throw e;
             }
-            Downloads.fetch(URI.create(monthlyCsvUrl(month)), csv);
+            Downloads.fetch(URI.create(csvUrl), csv);
             return csv;
         }
     }
@@ -142,9 +168,12 @@ public final class InpeFocos {
             int frp = columns.indexOf("frp");
             int daysWithoutRain = columns.indexOf("numero_dias_sem_chuva");
             int fireRisk = columns.indexOf("risco_fogo");
+            int country = columns.indexOf("pais");
 
             Predicate<FireDetection> accept = grid == null ? filter : inside(grid).and(filter);
             List<FireDetection> detections = new ArrayList<>();
+            // um texto por satélite e por município, não um por linha: são 150 mil focos no mapa de 2.000 km
+            java.util.Map<String, String> texts = new java.util.HashMap<>();
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                 if (line.isBlank()) {
                     continue;
@@ -157,11 +186,13 @@ public final class InpeFocos {
                         Double.parseDouble(f[lat].trim()),
                         Double.parseDouble(f[lon].trim()),
                         LocalDateTime.parse(f[time].trim(), TIME),
-                        satellite >= 0 ? f[satellite].trim() : REFERENCE,
-                        municipality >= 0 ? f[municipality].trim() : "",
+                        satellite >= 0 ? texts.computeIfAbsent(f[satellite].trim(), t -> t) : REFERENCE,
+                        municipality >= 0 ? texts.computeIfAbsent(f[municipality].trim(), t -> t) : "",
                         frp >= 0 && !f[frp].isBlank() ? Float.valueOf(f[frp].trim()) : null,
                         optional(f, daysWithoutRain),
-                        optional(f, fireRisk));
+                        optional(f, fireRisk),
+                        // um texto por país, não um por linha: são 150 mil focos no mapa de 2.000 km
+                        country >= 0 && !f[country].isBlank() ? f[country].trim().intern() : FireDetection.BRAZIL);
                 if (accept.test(detection)) {
                     detections.add(detection);
                 }

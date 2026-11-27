@@ -25,7 +25,7 @@ public final class Downloads {
 
     private static final int ATTEMPTS = 5;
     /** Identificação genérica do cliente: o Overpass recusa (406) pedidos sem ela. */
-    private static final String USER_AGENT = "PyroSim/0.19 (simulador de incendios; dados abertos)";
+    private static final String USER_AGENT = "PyroSim/0.22 (simulador de incendios; dados abertos)";
 
     private Downloads() {
     }
@@ -49,6 +49,49 @@ public final class Downloads {
             fetch(source, target);
         }
         return target;
+    }
+
+    /**
+     * Um pedaço do arquivo remoto (HTTP Range), sem gravar no disco: {@code length} bytes a partir de {@code offset}.
+     * Tenta de novo em 429 e 503 (o S3 responde 503 quando recebe pedidos demais).
+     */
+    static RangeImageInputStream.Chunk range(URI source, long offset, int length) throws IOException {
+        try {
+            HttpResponse<byte[]> response = null;
+            for (int attempt = 1; attempt <= ATTEMPTS; attempt++) {
+                response = HTTP.send(HttpRequest.newBuilder(source).timeout(Duration.ofMinutes(2))
+                                .header("User-Agent", USER_AGENT)
+                                .header("Range", "bytes=" + offset + "-" + (offset + length - 1)).build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+                int status = response.statusCode();
+                if (status != 429 && status != 503 || attempt == ATTEMPTS) {
+                    break;
+                }
+                Thread.sleep(attempt * 2000L);
+            }
+            byte[] body = response.body();
+            if (response.statusCode() == 200) {
+                // o servidor ignorou o Range e mandou o arquivo inteiro: recorta
+                int from = (int) Math.min(offset, body.length);
+                return new RangeImageInputStream.Chunk(java.util.Arrays.copyOfRange(body, from,
+                        (int) Math.min(body.length, offset + length)), body.length);
+            }
+            if (response.statusCode() == 416) {
+                // pedido depois do fim: nada a ler
+                return new RangeImageInputStream.Chunk(new byte[0], offset);
+            }
+            if (response.statusCode() != 206) {
+                throw new IOException("HTTP " + response.statusCode() + " ao ler um pedaço de " + source);
+            }
+            String contentRange = response.headers().firstValue("Content-Range").orElse("");
+            int slash = contentRange.lastIndexOf('/');
+            long total = slash >= 0 && !contentRange.endsWith("*") ? Long.parseLong(contentRange.substring(slash + 1))
+                    : -1;
+            return new RangeImageInputStream.Chunk(body, total);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("leitura interrompida: " + source, e);
+        }
     }
 
     /**

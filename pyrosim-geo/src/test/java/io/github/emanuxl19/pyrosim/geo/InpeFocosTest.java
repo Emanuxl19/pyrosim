@@ -195,4 +195,38 @@ class InpeFocosTest {
         assertThat(InpeFocos.monthlyUrl(java.time.YearMonth.of(2023, 10))).isEqualTo(
                 "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/Brasil/focos_mensal_br_202310.zip");
     }
+
+    @Test
+    void enderecoDoArquivoMensalDaAmericaDoSul() {
+        // 2023 em ZIP; de 2024 em diante, em CSV direto; antes de 2023, o INPE não publica
+        assertThat(InpeFocos.southAmericaUrl(java.time.YearMonth.of(2023, 9))).isEqualTo(
+                "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/America_Sul/focos_mensal_202309.zip");
+        assertThat(InpeFocos.southAmericaCsvUrl(java.time.YearMonth.of(2026, 11))).isEqualTo(
+                "https://dataserver-coids.inpe.br/queimadas/queimadas/focos/csv/mensal/America_Sul/focos_mensal_202611.csv");
+    }
+
+    @Test
+    void leOPaisDoFoco() throws IOException {
+        // o arquivo da América do Sul tem as mesmas colunas; o país distingue os focos de fora do Brasil
+        Path arquivo = pasta.resolve("america-do-sul.csv");
+        Files.writeString(arquivo, """
+                id,lat,lon,data_hora_gmt,satelite,municipio,estado,pais,municipio_id,estado_id,pais_id,numero_dias_sem_chuva,precipitacao,risco_fogo,bioma,frp
+                b1,  3.120000, -59.800000,2026-11-24 17:20:00,NOAA-21,Upper Takutu-Upper Essequibo,Upper Takutu,Guyana,1,2,3,4,0.0,1.0,,8.1
+                b2, -3.390000, -59.850000,2026-11-24 05:10:00,NPP-375,CAREIRO,AMAZONAS,Brasil,1301001,13,33,6,0.0,0.55,Amazônia,
+                """, StandardCharsets.UTF_8);
+        Path semPais = pasta.resolve("sem-pais.csv");
+        Files.writeString(semPais, """
+                latitude,longitude,data_pas,satelite,municipio
+                -3.39,-59.85,2022-10-03 17:42:00,NOAA-20,CAREIRO
+                """, StandardCharsets.UTF_8);
+
+        List<FireDetection> focos = InpeFocos.read(arquivo, f -> true);
+
+        assertThat(focos).extracting(FireDetection::country).containsExactly("Guyana", "Brasil");
+        assertThat(focos.get(0).outsideBrazil()).isTrue();
+        assertThat(focos.get(1).outsideBrazil()).isFalse();
+        assertThat(focos.get(0).country()).as("um texto só por país, não um por linha").isSameAs("Guyana");
+        assertThat(InpeFocos.read(semPais, f -> true).get(0).country()).as("sem a coluna, o Brasil").isEqualTo("Brasil");
+        assertThat(InpeFocos.read(semPais, f -> true).get(0).outsideBrazil()).isFalse();
+    }
 }
