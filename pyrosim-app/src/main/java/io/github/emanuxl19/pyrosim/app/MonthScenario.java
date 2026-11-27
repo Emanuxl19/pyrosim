@@ -71,7 +71,7 @@ final class MonthScenario {
         this.landCover = landCover;
         this.burned = burned;
         this.hourlyWind = hourlyWind;
-        this.dailyWind = OpenMeteoWind.dailyMeans(hourlyWind, month.atDay(1), maxTemperature.length, 0, 24);
+        this.dailyWind = windBetween(hourlyWind, month, maxTemperature.length, 0, 24);
         this.maxTemperature = maxTemperature;
         this.minHumidity = minHumidity;
         this.rain = rain;
@@ -91,12 +91,26 @@ final class MonthScenario {
 
     /** A média vetorial de cada dia nas horas UTC em [{@code fromHour}, {@code toHour}). */
     Weather[] windBetween(int fromHour, int toHour) {
-        return OpenMeteoWind.dailyMeans(hourlyWind, month.atDay(1), days(), fromHour, toHour);
+        return windBetween(hourlyWind, month, days(), fromHour, toHour);
     }
 
     /** A média das velocidades horárias de cada dia (m/s) nas horas UTC em [{@code fromHour}, {@code toHour}). */
     double[] speedBetween(int fromHour, int toHour) {
-        return OpenMeteoWind.dailyMeanSpeeds(hourlyWind, month.atDay(1), days(), fromHour, toHour);
+        return speedBetween(hourlyWind, month, days(), fromHour, toHour);
+    }
+
+    /**
+     * A média vetorial de cada um dos {@code days} primeiros dias do mês nas horas UTC em [{@code fromHour},
+     * {@code toHour}). Com a tarde incompleta no último dia do ERA5 (mês corrente), a conta dá erro.
+     */
+    static Weather[] windBetween(List<OpenMeteoWind.Hour> hours, YearMonth month, int days, int fromHour, int toHour) {
+        return OpenMeteoWind.dailyMeans(hours, month.atDay(1), days, fromHour, toHour);
+    }
+
+    /** A média das velocidades horárias de cada um dos {@code days} primeiros dias do mês, na mesma janela. */
+    static double[] speedBetween(List<OpenMeteoWind.Hour> hours, YearMonth month, int days, int fromHour,
+                                 int toHour) {
+        return OpenMeteoWind.dailyMeanSpeeds(hours, month.atDay(1), days, fromHour, toHour);
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
