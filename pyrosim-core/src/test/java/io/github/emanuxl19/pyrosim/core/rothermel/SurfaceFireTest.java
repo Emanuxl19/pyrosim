@@ -120,7 +120,7 @@ class SurfaceFireTest {
     @Test
     void leitoSoDeLenhaVivaQueimaSecoENaoQueimaUmido() {
         // sem morto, a umidade de extinção do vivo cai para a do morto (20%)
-        FuelModel lenha = new FuelModel(99, "VIVO", 2.0, 0.2, 8000, 8000, 0, 0, 0, 0, 0.5, 2000, 1500, 1500);
+        FuelModel lenha = new FuelModel(99, "VIVO", 2.0, 0.2, 8000, 8000, 0, 0, 0, 0, 0.5, 2000, 1500, 1500, false);
         DeadMoisture qualquer = new DeadMoisture(0.06, 0.07, 0.08);
 
         assertThat(SurfaceFire.spread(lenha, qualquer, 0, 0.10, 0, 0, 0, 0).headRate()).isPositive();
@@ -129,7 +129,7 @@ class SurfaceFireTest {
 
     @Test
     void leitoSemProfundidadeNaoAnda() {
-        FuelModel raso = new FuelModel(98, "RASO", 0, 0.2, 8000, 8000, 0.1, 0, 0, 0, 0, 2000, 1500, 1500);
+        FuelModel raso = new FuelModel(98, "RASO", 0, 0.2, 8000, 8000, 0.1, 0, 0, 0, 0, 2000, 1500, 1500, false);
 
         assertThat(SurfaceFire.spread(raso, new DeadMoisture(0.03, 0.04, 0.05), 0, 0, 3, 0, 0.3, 0).headRate())
                 .isZero();

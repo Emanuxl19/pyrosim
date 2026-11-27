@@ -23,19 +23,24 @@ public final class SurfaceFire {
     private static final double EFFECTIVE_SILICA = 0.01;
     private static final double FEET = 0.3048;
     private static final double[] SAV_BINS = {1200, 192, 96, 48, 16};
+    /** 1 Btu/ft/s em kW/m. */
+    public static final double KW_PER_M_PER_BTU_PER_FT_S = 1.05505585262 / FEET;
 
     /**
      * O fogo de um leito com um vento e uma encosta.
      *
-     * @param baseRate        velocidade sem vento e sem encosta, m/s
-     * @param headRate        velocidade na direção de máxima propagação, m/s
-     * @param headAzimuth     direção de máxima propagação, em radianos, do norte no sentido horário
-     * @param effectiveWind   vento efetivo (o que, sozinho, daria a mesma velocidade), m/s
-     * @param lengthToBreadth razão comprimento/largura da elipse
-     * @param eccentricity    excentricidade da elipse
+     * @param baseRate          velocidade sem vento e sem encosta, m/s
+     * @param headRate          velocidade na direção de máxima propagação, m/s
+     * @param headAzimuth       direção de máxima propagação, em radianos, do norte no sentido horário
+     * @param effectiveWind     vento efetivo (o que, sozinho, daria a mesma velocidade), m/s
+     * @param lengthToBreadth   razão comprimento/largura da elipse
+     * @param eccentricity      excentricidade da elipse
+     * @param firelineIntensity intensidade da linha de fogo na cabeça (Byram, 1959), kW/m
+     * @param flameLength       comprimento de chama na cabeça (0,45·I^0,46 em pés e Btu/ft/s), m
      */
     public record Spread(double baseRate, double headRate, double headAzimuth, double effectiveWind,
-                         double lengthToBreadth, double eccentricity) {
+                         double lengthToBreadth, double eccentricity, double firelineIntensity,
+                         double flameLength) {
 
         /** A velocidade numa direção qualquer (m/s), a partir do ponto de ignição. */
         public double rateAt(double azimuth) {
@@ -51,13 +56,15 @@ public final class SurfaceFire {
      * @param windB            expoente do fator de vento
      * @param windC            coeficiente do fator de vento
      * @param windE            expoente da razão de empacotamento no fator de vento
-     * @param relativePacking  razão de empacotamento sobre a ótima
-     * @param slopeCoefficient fator de encosta por tangente ao quadrado (5,275 β^−0,3)
+     * @param relativePacking   razão de empacotamento sobre a ótima
+     * @param slopeCoefficient  fator de encosta por tangente ao quadrado (5,275 β^−0,3)
+     * @param reactionIntensity intensidade de reação, Btu/ft²/min
+     * @param residenceTime     tempo de residência da chama (384/σ), min
      */
     public record Fuelbed(double baseRate, double windB, double windC, double windE, double relativePacking,
-                          double slopeCoefficient) {
+                          double slopeCoefficient, double reactionIntensity, double residenceTime) {
 
-        private static final Fuelbed NONE = new Fuelbed(0, 0, 0, 0, 0, 0);
+        private static final Fuelbed NONE = new Fuelbed(0, 0, 0, 0, 0, 0, 0, 0);
 
         /**
          * @param midflameWind   vento a meia chama, m/s
@@ -67,7 +74,7 @@ public final class SurfaceFire {
          */
         public Spread spread(double midflameWind, double windAzimuth, double slopeTan, double upslopeAzimuth) {
             if (baseRate <= 0) {
-                return new Spread(0, 0, normalize(upslopeAzimuth), 0, 1, 0);
+                return new Spread(0, 0, normalize(upslopeAzimuth), 0, 1, 0, 0, 0);
             }
             double midflame = midflameWind / FEET * 60; // ft/min
             double phiW = midflame < 1e-7 ? 0 : Math.pow(midflame, windB) * windC * Math.pow(relativePacking, -windE);
@@ -82,8 +89,11 @@ public final class SurfaceFire {
             double effectiveWind = phiEffective <= 0 ? 0
                     : Math.pow(phiEffective * Math.pow(relativePacking, windE) / windC, 1.0 / windB) * FEET / 60;
             double lengthToBreadth = FireEllipse.lengthToBreadth(effectiveWind);
+            // Byram em Btu/ft/s: velocidade em ft/min × intensidade de reação × tempo de residência / 60
+            double intensity = head / FEET * 60 * reactionIntensity * residenceTime / 60;
             return new Spread(baseRate, head, normalize(headAzimuth), effectiveWind, lengthToBreadth,
-                    FireEllipse.eccentricity(lengthToBreadth));
+                    FireEllipse.eccentricity(lengthToBreadth), intensity * KW_PER_M_PER_BTU_PER_FT_S,
+                    0.45 * Math.pow(intensity, 0.46) * FEET);
         }
     }
 
@@ -118,6 +128,13 @@ public final class SurfaceFire {
         boolean anyLive = loadLive[0] + loadLive[1] > 0;
         int deadCount = anyDead ? 4 : 0;
         int liveCount = anyLive ? 5 : 0;
+        // cura (behave, dynamicLoadTransfer): depois de contar as classes, como lá; a carga curada vai para a
+        // quarta classe morta, com a superfície do herbáceo e a umidade do morto de 1 hora
+        if (fuel.dynamic()) {
+            double cured = liveHerb < 0.30 ? 1 : liveHerb <= 1.20 ? 1.333 - 1.11 * liveHerb : 0;
+            loadDead[3] = loadLive[0] * cured;
+            loadLive[0] -= loadDead[3];
+        }
         if (deadCount + liveCount == 0 || fuel.depthFeet() <= 0) {
             return Fuelbed.NONE;
         }
@@ -238,7 +255,7 @@ public final class SurfaceFire {
         }
         return new Fuelbed(r0 * FEET / 60, 0.02526 * Math.pow(sigma, 0.54),
                 7.47 * Math.exp(-0.133 * Math.pow(sigma, 0.55)), 0.715 * Math.exp(-0.000359 * sigma),
-                relativePacking, 5.275 * Math.pow(packingRatio, -0.3));
+                relativePacking, 5.275 * Math.pow(packingRatio, -0.3), reactionIntensity, 384.0 / sigma);
     }
 
     /** Peso de cada partícula pela classe de tamanho (as faixas de superfície por volume de Albini, 1976). */

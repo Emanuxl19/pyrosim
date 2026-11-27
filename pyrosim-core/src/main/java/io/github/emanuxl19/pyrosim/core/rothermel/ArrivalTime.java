@@ -1,5 +1,6 @@
 package io.github.emanuxl19.pyrosim.core.rothermel;
 
+import io.github.emanuxl19.pyrosim.core.CounterRng;
 import java.util.Arrays;
 import java.util.PriorityQueue;
 import java.util.function.IntFunction;
@@ -19,6 +20,21 @@ public final class ArrivalTime {
     public interface SpreadRates {
         double rate(int cell, double azimuthRadians);
     }
+
+    /** As brasas de cada célula em cada dia. */
+    public interface Embers {
+        /** A distância máxima (m) das brasas que saem da célula no dia; zero ou menos não lança. */
+        double maxDistance(int cell, int day);
+
+        /** Para onde o vento sopra no dia, em radianos do norte no sentido horário. */
+        double azimuth(int day);
+
+        /** A probabilidade de uma brasa acender a célula onde cai, no dia. */
+        double ignitionProbability(int cell, int day);
+    }
+
+    /** Desvio máximo da brasa para cada lado da direção do vento. */
+    private static final double EMBER_SPREAD = Math.toRadians(15);
 
     /** Deslocamentos (dx para leste, dy para norte) dos 16 vizinhos. */
     private static final int[][] STEPS = {
@@ -51,12 +67,21 @@ public final class ArrivalTime {
      * comprimento L anda, em cada dia, com a velocidade daquele dia, 2 / (1/R_origem + 1/R_destino) na direção do
      * passo: o que andou num dia continua no seguinte, e um dia em que o passo não anda (velocidade zero, combustível
      * úmido demais) apaga o fogo que passava por ele. O que queimou não queima de novo.
+     * <p>
+     * Com brasas, cada célula alcançada pela frente ou acesa por foco lança {@code n} brasas quando queima. Cada uma
+     * cai a uma distância sorteada entre zero e a máxima, na direção do vento com até 15° de desvio para cada lado, e
+     * acende a célula onde cai, no mesmo instante, com a probabilidade de ignição dela, se a célula estiver livre e
+     * ainda não tiver queimado. A célula acesa por brasa não lança brasas: ela precisa queimar a vizinha antes. O
+     * sorteio de cada brasa depende só da semente, da célula de origem e do número da brasa.
      */
     public static final class Season {
 
         private final double[] time;
         private final int[] arrivalDay;
         private int burnedCells;
+        private int[] spotSources = new int[16];
+        private int[] spotTargets = new int[16];
+        private int spots;
 
         /**
          * @param burnSeconds horas de queima por dia, em segundos
@@ -65,6 +90,18 @@ public final class ArrivalTime {
          */
         public Season(int width, int height, double cellMeters, boolean[] blocked, double burnSeconds,
                       SpreadRates[] days, IntFunction<int[]> ignitions) {
+            this(width, height, cellMeters, blocked, burnSeconds, days, ignitions, null, 0, 0);
+        }
+
+        /**
+         * A temporada com brasas.
+         *
+         * @param embers        as brasas de cada célula ({@code null} sem brasas)
+         * @param embersPerCell quantas brasas cada célula lança
+         * @param seed          semente do sorteio das brasas
+         */
+        public Season(int width, int height, double cellMeters, boolean[] blocked, double burnSeconds,
+                      SpreadRates[] days, IntFunction<int[]> ignitions, Embers embers, int embersPerCell, long seed) {
             if (blocked.length != width * height) {
                 throw new IllegalArgumentException("a máscara precisa de uma célula por célula da grade");
             }
@@ -92,6 +129,7 @@ public final class ArrivalTime {
                 length[k] = Math.hypot(STEPS[k][0], STEPS[k][1]) * cellMeters;
             }
             int[] dayOfArrival = new int[1];
+            boolean[] litBySpot = new boolean[width * height];
             while (!queue.isEmpty()) {
                 double[] head = queue.poll();
                 int cell = (int) head[1];
@@ -101,6 +139,30 @@ public final class ArrivalTime {
                 burnedCells++;
                 int x = cell % width;
                 int y = cell / width;
+                if (embers != null && !litBySpot[cell]) {
+                    int day = arrivalDay[cell];
+                    double reach = embers.maxDistance(cell, day);
+                    double azimuth = embers.azimuth(day);
+                    for (int k = 0; k < embersPerCell && reach > 0; k++) {
+                        double r = reach * CounterRng.uniform(seed, 3 * k, cell);
+                        double angle = azimuth + EMBER_SPREAD * (2 * CounterRng.uniform(seed, 3 * k + 1, cell) - 1);
+                        int tx = x + (int) Math.round(r * Math.sin(angle) / cellMeters);
+                        int ty = y + (int) Math.round(r * Math.cos(angle) / cellMeters);
+                        if (tx < 0 || ty < 0 || tx >= width || ty >= height) {
+                            continue;
+                        }
+                        int target = ty * width + tx;
+                        if (blocked[target] || time[target] <= head[0]
+                                || CounterRng.uniform(seed, 3 * k + 2, cell) >= embers.ignitionProbability(target, day)) {
+                            continue;
+                        }
+                        time[target] = head[0];
+                        arrivalDay[target] = day;
+                        litBySpot[target] = true;
+                        queue.add(new double[] {head[0], target});
+                        recordSpot(cell, target);
+                    }
+                }
                 for (int k = 0; k < STEPS.length; k++) {
                     int nx = x + STEPS[k][0];
                     int ny = y + STEPS[k][1];
@@ -122,9 +184,29 @@ public final class ArrivalTime {
             }
         }
 
+        private void recordSpot(int source, int target) {
+            if (spots == spotSources.length) {
+                spotSources = Arrays.copyOf(spotSources, 2 * spots);
+                spotTargets = Arrays.copyOf(spotTargets, 2 * spots);
+            }
+            spotSources[spots] = source;
+            spotTargets[spots] = target;
+            spots++;
+        }
+
         /** Quantas células queimaram. */
         public int burnedCells() {
             return burnedCells;
+        }
+
+        /** As células de onde saíram as brasas que acenderam, na ordem em que acenderam. */
+        public int[] spotSources() {
+            return Arrays.copyOf(spotSources, spots);
+        }
+
+        /** As células que as brasas acenderam, na mesma ordem de {@link #spotSources}. */
+        public int[] spotTargets() {
+            return Arrays.copyOf(spotTargets, spots);
         }
 
         /** O dia (0 = o primeiro) em que o fogo chegou à célula; −1 se não chegou. */
