@@ -174,6 +174,13 @@ próximas fases (21 a 24). [Relevo, filtros e limites](docs/fase-20.md).
 
 ![Filtro de um dia](docs/img/filtro-dia-2026-09-22.png)
 
+**Fase 21 — Estradas como aceiro (concluída).** As vias do OpenStreetMap viram barreira na simulação, como a água e a
+cidade, com as passagens na diagonal fechadas (o fogo passa para os 8 vizinhos); o foco que cai na via acende o mato
+do lado. Em Careiro, são 2.439 células de via (73 km). Nos 10 meses da comparação, o aceiro com todas as ruas tira de
+5% a 15% da área simulada e não muda o p0 de nenhum modo; com 5 sementes da propagação, o IoU muda menos de 0,015 em
+média, com o sinal dependendo do modo, dentro do sorteio. A janela 3D usa o aceiro com todas as ruas
+(`--firebreaks=none` desliga). [Aceiro, sorteio e limites](docs/fase-21.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -290,7 +297,7 @@ e roda na CPU.
 18. Agora: o mês em curso, o mapa regional de 300 km e a memória medida e reduzida.
 19. A cidade: as ruas, zonas e estradas do OpenStreetMap no 3D.
 20. A geografia da cidade (relevo sem ruído nas áreas urbanas e nos rios) e os filtros de dia, mês e ano (concluída).
-21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito.
+21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito (concluída).
 22. Mapa regional de uns 1.000 km, para alcançar os focos da fumaça de agora.
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5.
 24. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
