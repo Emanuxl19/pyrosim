@@ -127,6 +127,29 @@ class SmokeLayerTest {
     }
 
     @Test
+    void trocarDeMesCancelaOCalculoQueAindaNaoTerminou() {
+        SmokeLayer camada = new SmokeLayer();
+        CompletableFuture<SmokeMonth> novembro = new CompletableFuture<>();
+        camada.start(YearMonth.of(2026, 11), novembro);
+
+        camada.start(YearMonth.of(2026, 10), new CompletableFuture<>());
+
+        assertThat(novembro.isCancelled()).as("o mês anterior não fica na fila").isTrue();
+    }
+
+    @Test
+    void trocarDeMesNaoMexeNoCalculoQueJaTerminou() {
+        SmokeLayer camada = new SmokeLayer();
+        CompletableFuture<SmokeMonth> novembro = CompletableFuture.completedFuture(doisDias());
+        camada.start(YearMonth.of(2026, 11), novembro);
+        camada.poll();
+
+        camada.start(YearMonth.of(2026, 10), new CompletableFuture<>());
+
+        assertThat(novembro.isCancelled()).isFalse();
+    }
+
+    @Test
     void aFumacaNumPontoEBilinearEntreOsCentrosDasCelulas() {
         SmokeMonth fumaca = doisDias();
         GeoGrid g = fumaca.grid;

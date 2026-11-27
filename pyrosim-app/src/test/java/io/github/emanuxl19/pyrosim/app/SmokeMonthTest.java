@@ -73,6 +73,20 @@ class SmokeMonthTest {
     }
 
     @Test
+    void calculoInterrompidoParaNaHoraCheiaSeguinte() {
+        var mes = new SmokeRun.MonthData(YearMonth.of(2026, 11), 1, List.of(), PARADO, new double[] {Double.NaN},
+                new int[1], List.of());
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> SmokeMonth.compute(mes, FIXO, LocalDate.of(2026, 11, 1)))
+                    .isInstanceOf(java.util.concurrent.CancellationException.class);
+        } finally {
+            // limpa a interrupção para os outros testes da mesma linha
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void oCacheDevolveOMesQueGravou(@TempDir Path pasta) throws IOException {
         float[][] campos = {{0, 1.5f, 2}, {3, 0, 0.25f}};
         SmokeMonth original = new SmokeMonth(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 2),

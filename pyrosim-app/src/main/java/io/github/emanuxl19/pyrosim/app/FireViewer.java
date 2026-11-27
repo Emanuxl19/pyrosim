@@ -692,8 +692,12 @@ public final class FireViewer {
 
     /** Começa a calcular (ou ler do cache) a fumaça do mês, em segundo plano. */
     private void startSmoke(YearMonth target) {
-        smoke.start(target, smokeExecutor.submit(() -> SmokeMonth.load(target,
-                java.time.LocalDate.now(java.time.ZoneOffset.UTC))));
+        smoke.start(target, smokeExecutor.submit(() -> {
+            long t0 = System.nanoTime();
+            SmokeMonth loaded = SmokeMonth.load(target, java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+            System.out.printf(Locale.ROOT, "fumaca de %s pronta em %.1f s%n", target, (System.nanoTime() - t0) / 1e9);
+            return loaded;
+        }));
     }
 
     /** Na linha de desenho: pega a fumaça pronta e troca o véu quando o dia do filtro ou o mês muda. */

@@ -26,6 +26,25 @@ class SmokeViewRunTest {
     }
 
     @Test
+    void oErroAbsolutoNaoDeixaOsDiasSeCancelarem() {
+        // um dia 50% acima e outro 50% abaixo: a média com sinal dá zero, a absoluta dá 50%
+        double[][] c = {{15, 10}, {5, 10}, {0, 0}};
+
+        assertThat(SmokeViewRun.meanRelativeDifference(c)).isCloseTo(0, within(1e-12));
+        assertThat(SmokeViewRun.meanAbsoluteRelativeDifference(c)).isCloseTo(0.5, within(1e-12));
+        assertThat(SmokeViewRun.meanAbsoluteRelativeDifference(new double[][] {{0, 0}})).isNaN();
+    }
+
+    @Test
+    void aMediaDoMesComparaOCampoMedioComOExatoMedio() {
+        // o véu do "mês inteiro" é a média dos campos: (15 + 3) / 2 contra (10 + 10) / 2
+        double[][] c = {{15, 10}, {3, 10}};
+
+        assertThat(SmokeViewRun.monthMeanDifference(c)).isCloseTo(-0.1, within(1e-12));
+        assertThat(SmokeViewRun.monthMeanDifference(new double[][] {{1, 0}})).isNaN();
+    }
+
+    @Test
     void semDiaComFumacaADiferencaNaoExiste() {
         assertThat(SmokeViewRun.meanRelativeDifference(new double[][] {{0, 0}})).isNaN();
     }

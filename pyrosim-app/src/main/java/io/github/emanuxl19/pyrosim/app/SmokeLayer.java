@@ -29,6 +29,10 @@ final class SmokeLayer {
 
     /** Começa a esperar a fumaça de outro mês: o véu do anterior sai da tela no próximo {@link #cleared}. */
     void start(YearMonth month, Future<SmokeMonth> future) {
+        if (pending != null) {
+            // o mês anterior ainda calculava: não fica na fila na frente do novo
+            pending.cancel(true);
+        }
         this.month = month;
         this.pending = future;
         clearPending |= uploaded != null;

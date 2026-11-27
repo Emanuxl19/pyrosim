@@ -52,6 +52,30 @@ public final class SmokeViewRun {
         return n == 0 ? Double.NaN : sum / n;
     }
 
+    /** A média de |campo − exato| / exato nos dias com fumaça no exato: os dias acima e abaixo não se cancelam. */
+    static double meanAbsoluteRelativeDifference(double[][] fieldAndExact) {
+        double sum = 0;
+        int n = 0;
+        for (double[] c : fieldAndExact) {
+            if (c[1] > 0) {
+                sum += Math.abs(c[0] - c[1]) / c[1];
+                n++;
+            }
+        }
+        return n == 0 ? Double.NaN : sum / n;
+    }
+
+    /** O véu do "mês inteiro" contra a média exata: (média do campo − média do exato) / média do exato. */
+    static double monthMeanDifference(double[][] fieldAndExact) {
+        double field = 0;
+        double exact = 0;
+        for (double[] c : fieldAndExact) {
+            field += c[0];
+            exact += c[1];
+        }
+        return exact > 0 ? (field - exact) / exact : Double.NaN;
+    }
+
     /** O valor da tabela de novembro de 2026 da fase 23: fundo e escala contra o CAMS, arredondado. */
     static long phase23CamsFit(double model) {
         return Math.round(CAMS_BACKGROUND + CAMS_SCALE * model);
@@ -82,8 +106,9 @@ public final class SmokeViewRun {
                             + " %.1f MB gravado em %.1f s e lido em %.2f s (%s)", month, data.days(), data.releases().size(),
                     (t1 - t0) / 1e9, (t2 - t1) / 1e9, Files.size(cache) / 1e6, (t3 - t2) / 1e9, (t4 - t3) / 1e9,
                     cache.getFileName()));
-            report.add("  dia | Manaus exato (modelo) | fumaca e PM2.5 previsto (ug/m3, escala dos sensores) | tabela"
-                    + " da fase 23 (fundo e escala do CAMS) | campo do dia no ponto de Manaus (modelo) | diferenca");
+            report.add("  dia | Manaus exato (modelo) | fumaca e PM2.5 previsto (ug/m3, escala dos sensores) | 16,5 +"
+                    + " 6,584 x modelo (fundo e escala da fase 23 contra o CAMS, arredondado) | campo do dia no ponto de"
+                    + " Manaus (modelo) | diferenca");
             double[][] c = fieldVersusExact(smoke, MapPlaces.MANAUS.latitude(), MapPlaces.MANAUS.longitude());
             for (int d = 0; d < smoke.days(); d++) {
                 report.add(String.format(Locale.ROOT, "  %s | %.3f | %.1f e %.1f | %d | %.3f | %s", month.atDay(d + 1),
@@ -91,8 +116,10 @@ public final class SmokeViewRun {
                         c[d][0], c[d][1] > 0 ? String.format(Locale.ROOT, "%+.0f%%", 100 * (c[d][0] - c[d][1])
                                 / c[d][1]) : "-"));
             }
-            report.add(String.format(Locale.ROOT, "  diferenca relativa media do campo para o exato em Manaus: %+.1f%%",
-                    100 * meanRelativeDifference(c)));
+            report.add(String.format(Locale.ROOT, "  campo do dia contra o exato em Manaus: media com sinal %+.1f%%, media"
+                    + " absoluta %.1f%%; veu do mes inteiro contra a media exata do mes: %+.1f%%",
+                    100 * meanRelativeDifference(c), 100 * meanAbsoluteRelativeDifference(c),
+                    100 * monthMeanDifference(c)));
             Files.write(output.resolve("fumaca-janela.txt"), report, StandardCharsets.UTF_8);
             System.out.printf(Locale.ROOT, "%s pronto (%.0f s)%n", month, (t4 - t0) / 1e9);
         }

@@ -15,6 +15,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.concurrent.CancellationException;
 
 /**
  * A fumaça de um mês na janela: o modelo da fase 23 ({@link SmokeRun}, puffs da base) com o campo de cada dia na
@@ -136,6 +137,10 @@ final class SmokeMonth {
         float[][] fields = new float[data.days()][grid.width() * grid.height()];
         double[] c = new double[grid.width() * grid.height()];
         SmokeRun.Simulated s = SmokeRun.simulateEachHour(data, parameters, false, (h, model) -> {
+            if (Thread.currentThread().isInterrupted()) {
+                // a janela trocou de mês: o cálculo deste para aqui
+                throw new CancellationException("cálculo da fumaça de " + data.month() + " interrompido");
+            }
             int hour = h % 24;
             for (int snapshot : SNAPSHOT_HOURS) {
                 if (hour == snapshot) {
