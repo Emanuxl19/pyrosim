@@ -181,6 +181,18 @@ do lado. Em Careiro, são 2.439 células de via (73 km). Nos 10 meses da compara
 média, com o sinal dependendo do modo, dentro do sorteio. A janela 3D usa o aceiro com todas as ruas
 (`--firebreaks=none` desliga). [Aceiro, sorteio e limites](docs/fase-21.md).
 
+**Fase 22 — O mapa até 1.000 km de Manaus (concluída).** Um anel de 2.000 km de lado, com células de 4 km, fica em
+volta do de 300 km, com os focos do arquivo da América do Sul do INPE (o mapa pega as Guianas, a Venezuela e a
+Bolívia). A cobertura vem do nível reduzido do WorldCover, lido aos pedaços pela internet (HTTP Range): pedidos de
+64 KB em vez de ~1 GB de arquivos, e o cache dos 49 blocos tem 1,2 MB. Os focos do anel são calor no próprio
+terreno, e o painel diz para que lado de Manaus e a que distância está o fogo do filtro. Em novembro de 2026, até o dia
+25: 154.727 focos até ~1.000 km, 70% a leste (no Pará; Almeirim, Prainha e Uruará à frente), metade a mais de 754 km;
+em 24 e 25/11, o vento em Manaus veio de leste, e 87% a 88% dos focos daqueles dias estavam desse lado. A rodada
+`:pyrosim-app:farmap` faz as contas e o mapa.
+[O mapa, os focos de novembro e os limites](docs/fase-22.md).
+
+![O anel de 2.000 km em novembro de 2026](docs/img/mapa-2000km-janela-2026-11.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -298,6 +310,6 @@ e roda na CPU.
 19. A cidade: as ruas, zonas e estradas do OpenStreetMap no 3D.
 20. A geografia da cidade (relevo sem ruído nas áreas urbanas e nos rios) e os filtros de dia, mês e ano (concluída).
 21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito (concluída).
-22. Mapa regional de uns 1.000 km, para alcançar os focos da fumaça de agora.
+22. O mapa até 1.000 km de Manaus (2.000 km de lado), com os focos da América do Sul: alcança os focos da fumaça de agora (concluída).
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5.
 24. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
