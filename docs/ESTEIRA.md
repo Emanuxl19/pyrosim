@@ -104,7 +104,8 @@ Na fase 27, o gate barrou uma vez, e nenhum limite foi baixado:
 
 O módulo vulkan entrou na fase com 29,05% de linhas para um limite de 29%: o `TerrainRenderer` não tem teste com GPU,
 então a lógica nova do véu foi para o `LayerConstants`, testado, e o renderizador ficou só com a ligação. Depois, a
-catraca subiu: app 24% e 24%, branches do vulkan 42%.
+catraca subiu: app 24% de linhas e 24% de branches, branches do vulkan 42%; depois da correção da revisão, os branches do
+app foram para 25%.
 
 ## Revisão independente
 
