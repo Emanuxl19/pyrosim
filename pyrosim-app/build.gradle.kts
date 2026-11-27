@@ -141,6 +141,15 @@ tasks.register<JavaExec>("farmap") {
     jvmArgs(tornadoJvmArgs + "-Xmx1g")
 }
 
+tasks.register<JavaExec>("smoke") {
+    group = "application"
+    description = "Leva a fumaça dos focos do quadrado de 2.000 km até Manaus e compara com o PM2.5 (CAMS e PurpleAir)."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("firebreak") {
     group = "application"
     description = "Mede o efeito das estradas do OpenStreetMap como aceiro na área queimada de Careiro."

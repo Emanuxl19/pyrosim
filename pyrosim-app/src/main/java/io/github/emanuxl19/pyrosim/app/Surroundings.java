@@ -56,7 +56,8 @@ record Surroundings(RegionalMap near, RegionalMap far, boolean southAmerica) {
         Path file;
         boolean southAmerica = true;
         try {
-            file = InpeFocos.monthlySouthAmerica(month);
+            // o recorte do quadrado de 2.000 km (fase 23): serve aos dois anéis
+            file = InpeFocos.monthlySouthAmerica(month, RegionalMap.Ring.FAR.grid);
         } catch (IOException e) {
             if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
                 throw e;

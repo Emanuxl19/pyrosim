@@ -82,7 +82,8 @@ final class FociCompass {
         return sector(f.latitude(), f.longitude());
     }
 
-    private static int sectorIndex(double latitude, double longitude) {
+    /** O índice do setor em {@link #SECTORS}. */
+    static int sectorIndex(double latitude, double longitude) {
         return (int) Math.floor((bearing(latitude, longitude) + 22.5) / 45) % SECTORS.length;
     }
 

@@ -51,7 +51,8 @@ public final class FarMapRun {
         System.out.println("carregando os aneis de 300 e 2.000 km em " + month + "...");
         Surroundings rings = Surroundings.load(detail, month, true);
         // os do quadro simulado também, do mesmo arquivo, para o total
-        Path file = rings.southAmerica() ? InpeFocos.monthlySouthAmerica(month) : InpeFocos.monthlyBrazil(month);
+        Path file = rings.southAmerica() ? InpeFocos.monthlySouthAmerica(month, RegionalMap.Ring.FAR.grid)
+                : InpeFocos.monthlyBrazil(month);
         List<FireDetection> inDetail = InpeFocos.read(file, detail, InpeFocos.viirs());
         List<FireDetection> all = new ArrayList<>(inDetail);
         all.addAll(rings.near().detections);
