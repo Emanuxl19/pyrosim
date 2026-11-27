@@ -73,6 +73,19 @@ class FirebrandTest {
     }
 
     @Test
+    void capimTodoCuradoSemLenhaENaUmidadeDeExtincaoNaoDaNaN() {
+        // dinâmico sem carga lenhosa: com o capim todo curado, não sobra vivo fino; a behave zera a razão de finos
+        // morto/vivo nesse caso, em vez de dividir por zero. Com o morto em 25% = extinção, a divisão daria ∞ × 0
+        FuelModel capim = new FuelModel(101, "DIN", 1.0, 0.25, 8000, 8000, 0.05, 0, 0, 0.1, 0, 2000, 1800, 1500, true);
+
+        SurfaceFire.Spread naExtincao = SurfaceFire.spread(capim, new DeadMoisture(0.25, 0.25, 0.25), 0.20, 0, 2, 0, 0, 0);
+        SurfaceFire.Spread seco = SurfaceFire.spread(capim, LOW, 0.20, 0, 2, 0, 0, 0);
+
+        assertThat(naExtincao.headRate()).isZero();
+        assertThat(seco.headRate()).isPositive().isFinite();
+    }
+
+    @Test
     void distanciaMaximaDasBrasasDoFogoDeSuperficieComoNaBehave() {
         // testBehave.cpp, testSpotModule: GS4 com fator de vento 1 (5 mi/h a meia chama), vento do norte numa encosta
         // de 30% voltada para o norte (morro acima = sul), cobertura fechada de 30 pés a favor do vento

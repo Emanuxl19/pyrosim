@@ -11,10 +11,8 @@ package io.github.emanuxl19.pyrosim.core.rothermel;
  * cabeça sai da soma, e a elipse de Anderson (1983) dá as outras direções a partir do vento efetivo. O limite de vento
  * da behave fica desligado, como no padrão dela.
  * <p>
- * Duas diferenças da behave, sem efeito nos modelos e nas encostas usados: a behave corta o fator de encosta em
- * 0,9 vez a intensidade de reação mesmo com o limite de vento desligado (só pesa com tangente ao quadrado na casa das
- * centenas), e zera a razão de finos morto/vivo quando o vivo fino é nulo, caso que não ocorre nos modelos de
- * Anderson usados (todos com superfície viva de 1.500 ft²/ft³).
+ * Uma diferença da behave, sem efeito nas encostas usadas: a behave corta o fator de encosta em 0,9 vez a intensidade
+ * de reação mesmo com o limite de vento desligado (só pesa com tangente ao quadrado na casa das centenas).
  */
 public final class SurfaceFire {
 
@@ -233,7 +231,9 @@ public final class SurfaceFire {
                 }
             }
             double fineDeadMoisture = fineDead > 0 ? fineDeadWater / fineDead : 0;
-            moistureOfExtinctionLive = 2.9 * fineDead / fineLive * (1.0 - fineDeadMoisture / fuel.moistureOfExtinction())
+            // sem vivo fino (o capim todo curado e nenhuma lenha), a behave zera a razão em vez de dividir por zero
+            double fineRatio = fineLive > 1e-7 ? fineDead / fineLive : 0;
+            moistureOfExtinctionLive = 2.9 * fineRatio * (1.0 - fineDeadMoisture / fuel.moistureOfExtinction())
                     - 0.226;
             moistureOfExtinctionLive = Math.max(moistureOfExtinctionLive, fuel.moistureOfExtinction());
         }

@@ -204,6 +204,38 @@ class ArrivalTimeTest {
     }
 
     @Test
+    void asBrasasDeCadaCelulaSaoAsDoDiaEmQueElaQueima() {
+        // dia 0 sem brasas, dia 1 com brasas de 300 m; um foco a oeste no dia 0 e outro a leste no dia 1
+        int oeste = cell(20, 50);
+        int leste = cell(60, 50);
+        ArrivalTime.Embers porDia = new ArrivalTime.Embers() {
+            @Override
+            public double maxDistance(int cell, int day) {
+                return day == 0 ? 0 : 300;
+            }
+
+            @Override
+            public double azimuth(int day) {
+                return Math.PI / 2;
+            }
+
+            @Override
+            public double ignitionProbability(int cell, int day) {
+                return day == 1 ? 1 : 0;
+            }
+        };
+
+        var temporada = new ArrivalTime.Season(N, N, CELL, new boolean[N * N], 3600, uniform(0, 0),
+                d -> d == 0 ? new int[] {oeste} : new int[] {leste}, porDia, 16, 9);
+
+        assertThat(temporada.spotSources()).isNotEmpty().containsOnly(leste);
+        for (int target : temporada.spotTargets()) {
+            assertThat(temporada.arrivalDay(target)).isEqualTo(1);
+            assertThat(temporada.arrivalTime(target)).isEqualTo(3600);
+        }
+    }
+
+    @Test
     void brasaQueCaiForaDaGradeNaoAcendeNada() {
         // um foco em cada borda, com o vento soprando para fora dela
         int[][] bordas = {{N - 1, 50, 90}, {0, 50, 270}, {50, N - 1, 0}, {50, 0, 180}};
