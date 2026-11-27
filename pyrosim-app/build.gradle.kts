@@ -168,6 +168,15 @@ tasks.register<JavaExec>("embers") {
     jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("smokeview") {
+    group = "application"
+    description = "Calcula a fumaça da janela 3D (novembro e setembro de 2026) e confere com a da fase 23."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeViewRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("afternoon") {
     group = "application"
     description = "Troca o vento médio do dia pelo vento da tarde no Rothermel e nas brasas de Careiro."

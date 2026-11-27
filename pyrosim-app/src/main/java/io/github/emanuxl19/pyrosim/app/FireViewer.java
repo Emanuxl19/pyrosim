@@ -61,7 +61,9 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * {@code --moisture=daily} (padrão), {@code constant} ou {@code effective}, {@code --observed} para começar com a área
  * queimada do AQ1km por cima e {@code --exaggeration=F} para o exagero vertical. No fim do mês, a simulação para e o
  * console mostra a comparação com o AQ1km. Em Manaus, os anéis de 300 e 2.000 km ficam em volta: {@code --far=off}
- * tira o de 2.000 km e {@code --region=off}, os dois; {@code --place=10} começa vendo o de 2.000 km inteiro.
+ * tira o de 2.000 km e {@code --region=off}, os dois; {@code --place=10} começa vendo o de 2.000 km inteiro. Num
+ * mês real, o véu de fumaça do modelo da fase 23 ({@link SmokeMonth}) cobre as camadas no dia do filtro (tecla P);
+ * {@code --smoke=off} abre sem ele e sem o cálculo.
  * <p>
  * {@code --scenario=careiro} é o cenário da fase 4: Careiro, outubro de 2023, com a umidade fixa (70% da tabela),
  * {@value #STEPS_PER_DAY} passos por dia e o vento médio de 3 a 13/10.
@@ -162,6 +164,16 @@ public final class FireViewer {
     private float detailSize;
     /** Se a última ida da tecla 9 foi para o anel de 300 km: a próxima vai para o de 2.000 km. */
     private boolean atRegional;
+    /** O véu de fumaça do modelo da fase 23 num mês real; {@code null} sem ele ({@code --smoke=off}). */
+    private SmokeLayer smoke;
+    private boolean showSmoke = true;
+    /** O filtro quando não há HUD: o dia da simulação. */
+    private final ViewFilter untilToday = new ViewFilter(31);
+    private final ExecutorService smokeExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "fumaca-do-mes");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private FireViewer(long window, Landscape landscape, FireSimulation engine, String engineName, int side,
                        RealScenario scenario, Month month, float verticalExaggeration) {
@@ -212,6 +224,7 @@ public final class FireViewer {
         YearMonth loadMonth = null;
         Float exaggeration = null;
         Firebreaks.Roads firebreakRoads = DEFAULT_FIREBREAKS;
+        boolean withSmoke = true;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -255,6 +268,8 @@ public final class FireViewer {
                 withFar = false;
             } else if (arg.equals("--panels=off")) {
                 withPanels = false;
+            } else if (arg.equals("--smoke=off")) {
+                withSmoke = false;
             } else if (arg.equals("--osm=off")) {
                 withOsm = false;
             } else if (arg.startsWith("--filter=")) {
@@ -493,6 +508,21 @@ public final class FireViewer {
                     }
                     viewer.camera.setBounds(-half, half, -half, half);
                 }
+                if (withSmoke && month != null && grid != null) {
+                    // cada camada lê a mesma grade de fumaça, cada uma com a sua transformação
+                    GeoGrid smokeGrid = SmokeRun.mapGrid();
+                    renderer.setSmokeTransform(-1, SmokeVeil.transform(grid, smokeGrid));
+                    if (rings != null) {
+                        renderer.setSmokeTransform(0, SmokeVeil.transform(rings.near().grid, smokeGrid));
+                        if (viewer.farLayer >= 0) {
+                            renderer.setSmokeTransform(viewer.farLayer, SmokeVeil.transform(rings.far().grid,
+                                    smokeGrid));
+                        }
+                    }
+                    renderer.setSmokeVisible(true);
+                    viewer.smoke = new SmokeLayer();
+                    viewer.startSmoke(monthToShow);
+                }
                 viewer.updateHaze();
                 if (startPlace == 9 && viewer.regionalSize > 0) {
                     viewer.camera.setDistance(viewer.regionalSize * 0.7f);
@@ -604,8 +634,10 @@ public final class FireViewer {
                 requestMonth((int) java.time.temporal.ChronoUnit.MONTHS.between(month.scenario().month, loadMonthTarget));
                 loadMonthTarget = null;
             }
-            // a captura espera a troca de mês pedida terminar
-            if (capture != null && captureFrame < 0 && frame >= captureFrames && pending == null && loadMonthTarget == null) {
+            updateSmoke();
+            // a captura espera a troca de mês pedida e a fumaça do mês terminarem
+            if (capture != null && captureFrame < 0 && frame >= captureFrames && pending == null && loadMonthTarget == null
+                    && (smoke == null || !smoke.calculating())) {
                 renderer.captureNextFrame(capture);
                 captureFrame = frame;
             }
@@ -651,8 +683,34 @@ public final class FireViewer {
                 ? String.format(Locale.of("pt", "BR"), "Carregando %02d/%d: focos do INPE, tempo do ERA5 e AQ1km...",
                 pendingMonth.getMonthValue(), pendingMonth.getYear())
                 : loadError != null && System.nanoTime() < loadErrorUntil ? loadError : null;
+        SmokeLayer.Info smokeInfo = smoke == null ? null
+                : smoke.info(filter != null ? filter : untilToday, currentMonthDay(), finished);
         return new ViewerHud.View(seconds, fps, engineName, speedText(), running, finished, day, engine.stepCount(),
-                state, endOfMonth, showLabels, showFoci, showObserved, showPanels, showHelp, selection, filter, loading);
+                state, endOfMonth, showLabels, showFoci, showObserved, showPanels, showHelp, selection, filter, loading,
+                smokeInfo, showSmoke);
+    }
+
+    /** Começa a calcular (ou ler do cache) a fumaça do mês, em segundo plano. */
+    private void startSmoke(YearMonth target) {
+        smoke.start(target, smokeExecutor.submit(() -> SmokeMonth.load(target,
+                java.time.LocalDate.now(java.time.ZoneOffset.UTC))));
+    }
+
+    /** Na linha de desenho: pega a fumaça pronta e troca o véu quando o dia do filtro ou o mês muda. */
+    private void updateSmoke() {
+        if (smoke == null) {
+            return;
+        }
+        smoke.poll();
+        GeoGrid g = SmokeRun.mapGrid();
+        if (smoke.cleared()) {
+            renderer.updateSmoke(new byte[g.width() * g.height()], g.width(), g.height());
+        }
+        boolean finished = month != null && month.playback().finished();
+        byte[] veil = smoke.veilIfChanged(filter != null ? filter : untilToday, currentMonthDay(), finished);
+        if (veil != null) {
+            renderer.updateSmoke(veil, g.width(), g.height());
+        }
     }
 
     /** Teclas de andar e girar, seguradas: a velocidade acompanha a distância da câmera. */
@@ -810,6 +868,12 @@ public final class FireViewer {
                         renderer.setShowObserved(showObserved);
                     }
                 }
+                case GLFW_KEY_P -> {
+                    if (smoke != null) {
+                        showSmoke = !showSmoke;
+                        renderer.setSmokeVisible(showSmoke);
+                    }
+                }
                 case GLFW_KEY_L -> showLabels = !showLabels;
                 case GLFW_KEY_F -> showFoci = !showFoci;
                 case GLFW_KEY_TAB -> showPanels = !showPanels;
@@ -965,6 +1029,9 @@ public final class FireViewer {
         endOfMonth = null;
         selection = null;
         running = true;
+        if (smoke != null) {
+            startSmoke(s.month);
+        }
         System.out.printf(Locale.ROOT, "mes trocado para %s: %d focos VIIRS no quadro%n", s.month, s.detections.size());
     }
 

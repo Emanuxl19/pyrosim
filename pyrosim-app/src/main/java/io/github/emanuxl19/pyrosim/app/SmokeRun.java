@@ -333,6 +333,22 @@ public final class SmokeRun {
      */
     static Simulated simulate(MonthData data, PuffModel.Parameters parameters, boolean windless,
                               List<double[]> maps) {
+        GeoGrid mapGrid = mapGrid();
+        return simulateEachHour(data, parameters, windless, maps == null ? null : (h, model) -> {
+            if (h % 24 == 12 && Arrays.stream(MAP_DAYS).anyMatch(d -> d == h / 24 + 1)) {
+                maps.add(smokeGrid(model, mapGrid));
+            }
+        });
+    }
+
+    /** O que fazer com os puffs em cada hora cheia do mês (0 = a meia-noite UTC do dia 1), antes dos puffs da hora. */
+    interface HourHook {
+        void at(int hour, PuffModel model);
+    }
+
+    /** O mesmo, chamando {@code hook} (se não for nulo) em cada hora cheia do mês, depois de medir Manaus. */
+    static Simulated simulateEachHour(MonthData data, PuffModel.Parameters parameters, boolean windless,
+                                      HourHook hook) {
         WindField wind = windless ? (lat, lon, t, out) -> {
             out[0] = 0;
             out[1] = 0;
@@ -346,7 +362,6 @@ public final class SmokeRun {
         double[] byTag = new double[SmokeSources.TAGS];
         List<SmokeSources.Release> releases = data.releases();
         int next = 0;
-        GeoGrid mapGrid = mapGrid();
         double lat = MapPlaces.MANAUS.latitude();
         double lon = MapPlaces.MANAUS.longitude();
         while (model.time() < end) {
@@ -357,8 +372,8 @@ public final class SmokeRun {
                 for (int k = 0; k < byTag.length; k++) {
                     tagHourly[h][k] = byTag[k] * 1e6;
                 }
-                if (maps != null && h % 24 == 12 && Arrays.stream(MAP_DAYS).anyMatch(d -> d == h / 24 + 1)) {
-                    maps.add(smokeGrid(model, mapGrid));
+                if (hook != null) {
+                    hook.at(h, model);
                 }
             }
             while (next < releases.size() && releases.get(next).seconds() < t + STEP_SECONDS) {

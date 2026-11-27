@@ -1,0 +1,140 @@
+package io.github.emanuxl19.pyrosim.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
+
+import io.github.emanuxl19.pyrosim.core.smoke.PuffModel;
+import io.github.emanuxl19.pyrosim.core.smoke.WindField;
+import io.github.emanuxl19.pyrosim.geo.GeoGrid;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class SmokeMonthTest {
+
+    private static final WindField PARADO = (lat, lon, t, out) -> {
+        out[0] = 0;
+        out[1] = 0;
+    };
+    /** Puff parado que não cresce nem decai: a fumaça é a mesma em toda hora depois de solto. */
+    private static final PuffModel.Parameters FIXO = new PuffModel.Parameters(20_000, 0, Double.POSITIVE_INFINITY,
+            1500, 30 * 86_400);
+
+    @Test
+    void oDiaDoVeuSegueOFiltro() {
+        ViewFilter filtro = new ViewFilter(30);
+
+        // até o dia da simulação: o dia corrente; no fim do mês, o último dia calculado
+        assertThat(SmokeMonth.dayToShow(filtro, 4, false, 25)).isEqualTo(4);
+        assertThat(SmokeMonth.dayToShow(filtro, 4, true, 25)).isEqualTo(24);
+        assertThat(SmokeMonth.dayToShow(filtro, 27, false, 25)).as("além do último dia calculado").isEqualTo(24);
+        filtro.setMode(ViewFilter.Mode.ONE_DAY, 7);
+        assertThat(SmokeMonth.dayToShow(filtro, 2, false, 25)).isEqualTo(7);
+        filtro.setMode(ViewFilter.Mode.ONE_DAY, 28);
+        assertThat(SmokeMonth.dayToShow(filtro, 2, false, 25)).isEqualTo(24);
+        filtro.setMode(ViewFilter.Mode.WHOLE_MONTH, 3);
+        assertThat(SmokeMonth.dayToShow(filtro, 2, false, 25)).as("a média do mês").isEqualTo(SmokeMonth.MONTH_MEAN);
+    }
+
+    @Test
+    void oCampoDoDiaEAMediaDas0612E18HorasEManausAMediaDas24() {
+        GeoGrid grade = SmokeRun.mapGrid();
+        double lat = grade.latitudeOf(62);
+        double lon = grade.longitudeOf(62);
+        double spin = SmokeRun.SPIN_UP_DAYS * 86_400.0;
+        // solto à 1 h do primeiro dia: a grade das 0 h ainda não tem fumaça, as das 6, 12 e 18 h têm
+        var puff = new SmokeSources.Release(spin + 3600, lat, lon, 1e9, 0);
+        var mes = new SmokeRun.MonthData(YearMonth.of(2026, 11), 2, List.of(puff), PARADO,
+                new double[] {Double.NaN, Double.NaN}, new int[2], List.of());
+
+        SmokeMonth fumaca = SmokeMonth.compute(mes, FIXO, LocalDate.of(2026, 11, 2));
+
+        double pico = 1e9 / (2 * Math.PI * 20_000.0 * 20_000.0 * 1500) * 1e6;
+        int centro = 62 * grade.width() + 62;
+        assertThat(fumaca.days()).isEqualTo(2);
+        assertThat(fumaca.field(0)[centro]).isCloseTo((float) (0.75 * pico), within((float) (pico * 1e-5)));
+        assertThat(fumaca.field(1)[centro]).isCloseTo((float) pico, within((float) (pico * 1e-5)));
+        assertThat(fumaca.field(SmokeMonth.MONTH_MEAN)[centro])
+                .isCloseTo((float) (0.875 * pico), within((float) (pico * 1e-5)));
+        // em Manaus, o ponto da cidade: a hora 1 é medida antes de o puff sair, e daí em diante a fumaça é a mesma
+        var sozinho = new PuffModel(PARADO, FIXO);
+        sozinho.release(lat, lon, 1e9, 0);
+        double manaus = sozinho.concentration(MapPlaces.MANAUS.latitude(), MapPlaces.MANAUS.longitude()) * 1e6;
+        assertThat(manaus).as("Manaus fica a uns 12 km do centro da grade").isPositive();
+        assertThat(fumaca.manaus(0)).isCloseTo(22.0 / 24 * manaus, within(manaus * 1e-9));
+        assertThat(fumaca.manaus(1)).isCloseTo(manaus, within(manaus * 1e-9));
+        assertThat(fumaca.manaus(SmokeMonth.MONTH_MEAN)).isCloseTo(46.0 / 48 * manaus, within(manaus * 1e-9));
+    }
+
+    @Test
+    void oCacheDevolveOMesQueGravou(@TempDir Path pasta) throws IOException {
+        float[][] campos = {{0, 1.5f, 2}, {3, 0, 0.25f}};
+        SmokeMonth original = new SmokeMonth(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 2),
+                new GeoGrid(-3.2, -59.94, 3, 1, 16_000f), campos, new double[] {0.5, 1.25});
+        Path arquivo = SmokeMonth.cacheFile(pasta, original.month, original.lastDay);
+
+        original.write(arquivo);
+        SmokeMonth lido = SmokeMonth.read(arquivo, original.grid);
+
+        assertThat(lido.month).isEqualTo(original.month);
+        assertThat(lido.lastDay).isEqualTo(original.lastDay);
+        assertThat(lido.days()).isEqualTo(2);
+        assertThat(lido.field(0)).containsExactly(0, 1.5f, 2);
+        assertThat(lido.field(1)).containsExactly(3, 0, 0.25f);
+        assertThat(lido.manaus(1)).isEqualTo(1.25);
+    }
+
+    @Test
+    void soNoMesFechadoOUltimoDiaSaiSemLerOsFocos() {
+        // o mês fechado vai até o fim; no mês em curso, o último dia depende dos focos já publicados
+        assertThat(SmokeMonth.knownLastDay(YearMonth.of(2026, 10), LocalDate.of(2026, 11, 27)))
+                .isEqualTo(LocalDate.of(2026, 10, 31));
+        assertThat(SmokeMonth.knownLastDay(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 27))).isNull();
+        assertThat(SmokeMonth.knownLastDay(YearMonth.of(2026, 11), LocalDate.of(2026, 12, 1)))
+                .isEqualTo(LocalDate.of(2026, 11, 30));
+        assertThat(SmokeMonth.knownLastDay(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 30))).isNull();
+    }
+
+    @Test
+    void oNomeDoCacheMudaComOUltimoDia(@TempDir Path pasta) {
+        assertThat(SmokeMonth.cacheFile(pasta, YearMonth.of(2026, 11), LocalDate.of(2026, 11, 25)))
+                .isNotEqualTo(SmokeMonth.cacheFile(pasta, YearMonth.of(2026, 11), LocalDate.of(2026, 11, 26)));
+        assertThat(SmokeMonth.cacheFile(pasta, YearMonth.of(2026, 11), LocalDate.of(2026, 11, 25)).getParent())
+                .isEqualTo(pasta);
+    }
+
+    @Test
+    void cacheDeOutraGradeOuEstragadoEErro(@TempDir Path pasta) throws IOException {
+        SmokeMonth original = new SmokeMonth(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 1),
+                new GeoGrid(-3.2, -59.94, 2, 1, 16_000f), new float[][] {{1, 2}}, new double[] {0.5});
+        Path arquivo = SmokeMonth.cacheFile(pasta, original.month, original.lastDay);
+        original.write(arquivo);
+
+        assertThatThrownBy(() -> SmokeMonth.read(arquivo, new GeoGrid(-3.2, -59.94, 3, 1, 16_000f)))
+                .isInstanceOf(IOException.class);
+        Files.write(arquivo, new byte[] {1, 2, 3, 4, 5, 6, 7, 8});
+        assertThatThrownBy(() -> SmokeMonth.read(arquivo, original.grid)).isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void cacheFeitoComOutrasHorasPorDiaEErro(@TempDir Path pasta) throws IOException {
+        SmokeMonth original = new SmokeMonth(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 1),
+                new GeoGrid(-3.2, -59.94, 2, 1, 16_000f), new float[][] {{1, 2}}, new double[] {0.5});
+        Path arquivo = SmokeMonth.cacheFile(pasta, original.month, original.lastDay);
+        original.write(arquivo);
+        assertThat(SmokeMonth.read(arquivo, original.grid).days()).isEqualTo(1);
+        // o número de horas por dia vem logo depois da grade: 6 inteiros de 4 bytes
+        byte[] bytes = Files.readAllBytes(arquivo);
+        java.nio.ByteBuffer.wrap(bytes).putInt(24, SmokeMonth.SNAPSHOT_HOURS.length + 1);
+        Files.write(arquivo, bytes);
+
+        assertThatThrownBy(() -> SmokeMonth.read(arquivo, original.grid)).isInstanceOf(IOException.class)
+                .hasMessageContaining("horas");
+    }
+}
