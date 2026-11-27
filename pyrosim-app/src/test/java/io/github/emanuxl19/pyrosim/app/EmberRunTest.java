@@ -96,8 +96,10 @@ class EmberRunTest {
         Weather[] leste = {new Weather(3, 0)};
         int foco = 40 * N + 40;
 
-        ArrivalTime.Season sem = EmberRun.season(t, c, seco, new double[] {35}, leste, d -> new int[] {foco}, 0, 1);
-        ArrivalTime.Season com = EmberRun.season(t, c, seco, new double[] {35}, leste, d -> new int[] {foco}, 16, 1);
+        ArrivalTime.Season sem = EmberRun.season(t, c, seco, new double[] {35}, leste, d -> new int[] {foco},
+                EmberRun.BURN_HOURS, 0, 1);
+        ArrivalTime.Season com = EmberRun.season(t, c, seco, new double[] {35}, leste, d -> new int[] {foco},
+                EmberRun.BURN_HOURS, 16, 1);
 
         assertThat(eastOf(sem.burned(), 45)).isZero();
         assertThat(eastOf(com.burned(), 45)).isPositive();
@@ -107,6 +109,30 @@ class EmberRunTest {
             pulou |= EmberRun.crosses(com.spotSources()[k], com.spotTargets()[k], N, via);
         }
         assertThat(pulou).isTrue();
+    }
+
+    @Test
+    void aTemporadaAndaAsHorasDeQueimaRecebidas() {
+        // capim seco e vento fraco para leste: a cabeça anda velocidade × B, e o fogo para na coluna que ela alcança
+        Landscape plano = Landscape.flat(N, N, CELL, 1, 0);
+        byte[] classes = new byte[N * N];
+        Arrays.fill(classes, (byte) 30);
+        RothermelRun.Terrain t = RothermelRun.terrain(plano, classes, RothermelRun.Fuels.BASE, null);
+        EmberRun.Cover c = EmberRun.cover(classes);
+        DeadMoisture[] seco = {new DeadMoisture(0.10, 0.11, 0.12)};
+        Weather[] leste = {new Weather(1, 0)};
+        int foco = 40 * N + 10;
+        double cabeca = new RothermelRun.DayRates(t, seco[0], leste[0]).rate(foco, Math.PI / 2);
+
+        for (double b : new double[] {0.5, 1}) {
+            ArrivalTime.Season s = EmberRun.season(t, c, seco, new double[] {35}, leste, d -> new int[] {foco}, b, 0,
+                    1);
+            int alcance = 0;
+            while (s.burned()[foco + alcance + 1]) {
+                alcance++;
+            }
+            assertThat(alcance).isEqualTo((int) (cabeca * b * 3600 / CELL));
+        }
     }
 
     private static int eastOf(boolean[] burned, int column) {
