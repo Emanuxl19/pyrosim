@@ -159,6 +159,15 @@ tasks.register<JavaExec>("rothermel") {
     jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("embers") {
+    group = "application"
+    description = "Acrescenta as brasas do fogo de superfície ao Rothermel de Careiro e conta os saltos de vias e rios."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.EmberRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("firebreak") {
     group = "application"
     description = "Mede o efeito das estradas do OpenStreetMap como aceiro na área queimada de Careiro."

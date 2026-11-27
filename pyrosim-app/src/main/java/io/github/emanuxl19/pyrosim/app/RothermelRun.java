@@ -173,6 +173,7 @@ public final class RothermelRun {
         private float[] head;
         private float[] headAzimuth;
         private float[] eccentricity;
+        private float[] flameLength;
         private boolean[] done;
 
         DayRates(Terrain terrain, DeadMoisture moisture, Weather wind) {
@@ -190,11 +191,36 @@ public final class RothermelRun {
             if (terrain.blocked[cell]) {
                 return 0;
             }
+            compute(cell);
+            return head[cell] <= 0 ? 0 : FireEllipse.rateAt(head[cell], headAzimuth[cell], eccentricity[cell], azimuth);
+        }
+
+        /** O comprimento de chama (m) do fogo de cabeça na célula, no dia; zero na célula bloqueada. */
+        double flameLength(int cell) {
+            if (terrain.blocked[cell]) {
+                return 0;
+            }
+            compute(cell);
+            return flameLength[cell];
+        }
+
+        /** O vento do dia a 20 pés, m/s. */
+        double windTwentyFoot() {
+            return windTwentyFoot;
+        }
+
+        /** Para onde o vento do dia sopra, em radianos do norte no sentido horário. */
+        double windAzimuth() {
+            return windAzimuth;
+        }
+
+        private void compute(int cell) {
             if (done == null) {
                 int n = terrain.model.length;
                 head = new float[n];
                 headAzimuth = new float[n];
                 eccentricity = new float[n];
+                flameLength = new float[n];
                 done = new boolean[n];
             }
             if (!done[cell]) {
@@ -204,8 +230,8 @@ public final class RothermelRun {
                 head[cell] = (float) s.headRate();
                 headAzimuth[cell] = (float) s.headAzimuth();
                 eccentricity[cell] = (float) s.eccentricity();
+                flameLength[cell] = (float) s.flameLength();
             }
-            return head[cell] <= 0 ? 0 : FireEllipse.rateAt(head[cell], headAzimuth[cell], eccentricity[cell], azimuth);
         }
     }
 
@@ -475,6 +501,11 @@ public final class RothermelRun {
 
     /** PNG em dobro: o terreno, e por cima o queimado nos dois, só na simulação e só no AQ1km. */
     private static void writeComparison(Path file, MonthScenario s, byte[] state) throws IOException {
+        writeDoubled(file, comparisonImage(s, state));
+    }
+
+    /** O terreno, e por cima o queimado nos dois, só na simulação e só no AQ1km, um pixel por célula, norte em cima. */
+    static BufferedImage comparisonImage(MonthScenario s, byte[] state) {
         BufferedImage image = StatePng.render(s.landscape, new byte[state.length]);
         GeoGrid grid = s.grid;
         int width = grid.width();
@@ -491,6 +522,13 @@ public final class RothermelRun {
                 }
             }
         }
+        return image;
+    }
+
+    /** Grava a imagem em PNG, em dobro (2 pixels por célula). */
+    static void writeDoubled(Path file, BufferedImage image) throws IOException {
+        int width = image.getWidth();
+        int height = image.getHeight();
         BufferedImage doubled = new BufferedImage(width * 2, height * 2, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = doubled.createGraphics();
         g.drawImage(image, 0, 0, width * 2, height * 2, null);
