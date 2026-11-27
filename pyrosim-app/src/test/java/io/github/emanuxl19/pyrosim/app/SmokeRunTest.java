@@ -49,6 +49,9 @@ class SmokeRunTest {
         var comO26 = List.of(new FireDetection(lat, -55, LocalDateTime.of(2026, 11, 26, 5, 0), "NOAA-20", "", 1f));
         assertThat(SmokeRun.lastDay(novembro, java.time.LocalDate.of(2026, 11, 27), comO26))
                 .isEqualTo(java.time.LocalDate.of(2026, 11, 26));
+        // no dia 2, com o dia 1 ainda sem focos: o último dia fica antes do mês, e a rodada pula o mês
+        assertThat(SmokeRun.lastDay(novembro, java.time.LocalDate.of(2026, 11, 2), List.of()))
+                .isEqualTo(java.time.LocalDate.of(2026, 10, 31));
         // mês fechado: até o fim
         assertThat(SmokeRun.lastDay(YearMonth.of(2026, 10), java.time.LocalDate.of(2026, 11, 27), List.of()))
                 .isEqualTo(java.time.LocalDate.of(2026, 10, 31));

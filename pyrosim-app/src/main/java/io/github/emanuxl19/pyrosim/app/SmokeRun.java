@@ -154,6 +154,10 @@ public final class SmokeRun {
                 continue;
             }
             MonthData data = load(month, today);
+            if (data == null) {
+                out.println(month + ": nenhum dia com focos publicados ainda, fica de fora");
+                continue;
+            }
             Map<LocalDate, Double> sensorDays = Map.of();
             if (key != null) {
                 try {
@@ -274,7 +278,10 @@ public final class SmokeRun {
                 rmse(select(x, test), select(obs, test), fit), fit[0], fit[1]));
     }
 
-    /** Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês. */
+    /**
+     * Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês; {@code null} se ainda não houver dia com
+     * focos publicados.
+     */
     static MonthData load(YearMonth month, LocalDate today) throws IOException {
         LocalDate spin = month.atDay(1).minusDays(SPIN_UP_DAYS);
         GeoGrid box = RegionalMap.Ring.FAR.grid;
@@ -283,6 +290,10 @@ public final class SmokeRun {
             detections.addAll(InpeFocos.read(InpeFocos.monthlySouthAmerica(m, box), box, InpeFocos.viirs()));
         }
         LocalDate last = lastDay(month, today, detections);
+        if (last.isBefore(month.atDay(1))) {
+            // mês aberto sem nenhum dia com focos publicados (o dia 2, com o dia 1 ainda a sair): nada a simular
+            return null;
+        }
         LocalDateTime from = spin.atStartOfDay();
         LocalDateTime to = last.plusDays(1).atStartOfDay();
         detections.removeIf(f -> f.timeUtc().isBefore(from) || !f.timeUtc().isBefore(to));

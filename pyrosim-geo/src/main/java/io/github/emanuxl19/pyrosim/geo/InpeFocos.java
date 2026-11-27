@@ -93,9 +93,10 @@ public final class InpeFocos {
     }
 
     /**
-     * Só as linhas do mês da América do Sul dentro da caixa, num CSV pequeno do cache (o quadrado de 2.000 km da fase
-     * 22 fica com uns 15 MB de 110 a 180 MB). O arquivo inteiro de um mês passado sai do cache depois do recorte; o do
-     * mês corrente fica, porque é baixado de novo a cada 6 horas, e o recorte acompanha.
+     * Só as linhas do mês da América do Sul dentro da caixa, num CSV menor do cache (no quadrado de 2.000 km da fase
+     * 22, de 3,5 a 185 MB nos 20 meses da fase 23, contra 110 a 180 MB do arquivo inteiro em 2026). O arquivo
+     * inteiro de um mês passado sai do cache depois do recorte; o do mês corrente fica, porque é baixado de novo a cada
+     * 6 horas.
      */
     public static Path monthlySouthAmerica(YearMonth month, GeoGrid box) throws IOException {
         Path directory = Downloads.cacheRoot().resolve("inpe");
