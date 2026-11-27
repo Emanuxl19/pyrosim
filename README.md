@@ -204,6 +204,19 @@ SpotBugs, revisor independente e o `CLAUDE.md`. [Transporte, sensores e limites]
 
 ![A fumaça simulada em 25/11/2026](docs/img/fumaca-2026-11-25.png)
 
+**Fase 24 — Rothermel (concluída).** A frente passa a andar pela física do combustível: o modelo de Rothermel (1972)
+com as correções de Albini, conferido contra um teste da biblioteca behave do Serviço Florestal dos EUA (46,631688
+cadeias/h, reproduzido até a quinta casa). O combustível vem dos modelos de Anderson pela classe do WorldCover. A
+umidade do morto vem da tarde do ERA5, o vento é levado a meia chama, e a encosta sai do relevo. O fogo anda pelo
+tempo mínimo de chegada com 16 vizinhos, num relógio só das horas de queima de cada dia, e as horas de queima `B` são
+o único ajuste. A rodada `:pyrosim-app:rothermel` escolhe `B` = 2 h em ago–nov/2023 e compara com o autômato das
+fases 5 a 21, rodado na mesma sessão com 5 sementes. Em 2026, o Rothermel tem IoU de 0,354, pouco acima do autômato
+de tempo diário (0,323 a 0,348) e abaixo da umidade constante (0,419 a 0,471) e da chuva efetiva (0,414 a 0,444). Ele
+queima 31% a mais que o observado em 2023 e 73% a menos em 2026: com o tempo médio do dia, um `B` só não acerta os
+dois anos. [A física, a escolha de `B` e as sensibilidades](docs/fase-24.md).
+
+![O Rothermel em set/2026 contra o AQ1km](docs/img/rothermel-2026-09.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -226,7 +239,7 @@ se chama `pyrosim-gpu`, e não `pyrosim-cuda`.
 
 | Módulo | Responsabilidade | Fase |
 |---|---|---|
-| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation` | 1 |
+| `pyrosim-core` | Estado das células, ambiente, regra de ignição, métricas, interface `FireSimulation`; fumaça (`smoke`); Rothermel e tempo mínimo de chegada (`rothermel`) | 1, 23, 24 |
 | `pyrosim-cpu` | Motor em Java puro (1 thread e paralelo) — referência e baseline | 1 |
 | `pyrosim-export` | PNG do estado (norte para cima, relevo sombreado) e CSV de métricas por passo | 1 |
 | `pyrosim-app` | Demonstração sem janela, na CPU ou na GPU; aplicação com janela e controles (fase 3) | 1, 2, 3 |
@@ -323,4 +336,5 @@ e roda na CPU.
 21. Estradas como aceiro: as vias do OpenStreetMap barram o fogo, com uma rodada nova para medir o efeito (concluída).
 22. O mapa até 1.000 km de Manaus (2.000 km de lado), com os focos da América do Sul: alcança os focos da fumaça de agora (concluída).
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
-24. Modelo físico avançado, incluindo Rothermel e brasas, com validação contra dados históricos.
+24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
+25. Brasas: focos novos à frente do fogo, que pulam estradas e rios.
