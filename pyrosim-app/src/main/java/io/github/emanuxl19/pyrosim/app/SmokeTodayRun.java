@@ -34,10 +34,21 @@ public final class SmokeTodayRun {
     private SmokeTodayRun() {
     }
 
-    /** O vento cujo instante 0 é a meia-noite UTC de {@code windStart}, no relógio do modelo (0 em {@code modelStart}). */
+    /**
+     * O vento cujo instante 0 é a meia-noite UTC de {@code windStart}, no relógio do modelo (0 em
+     * {@code modelStart}).
+     */
     static WindField shifted(WindField wind, LocalDate modelStart, LocalDate windStart) {
         double offset = ChronoUnit.DAYS.between(modelStart, windStart) * 86_400.0;
         return (lat, lon, t, out) -> wind.at(lat, lon, t - offset, out);
+    }
+
+    /**
+     * Se o vento ao vivo (desde {@link ForecastWind#liveStart}) cobre o galho que começa no dia seguinte a
+     * {@code last}.
+     */
+    static boolean windCovers(LocalDate last, LocalDate today) {
+        return !last.plusDays(1).isBefore(ForecastWind.liveStart(today));
     }
 
     /** A parte de cada setor visto de Manaus ({@link FociCompass#SECTORS}) na fumaça somada dos dias. */
@@ -85,7 +96,17 @@ public final class SmokeTodayRun {
             month = month.minusMonths(1);
             data = SmokeRun.load(month, today);
         }
+        if (data == null) {
+            System.out.println("nenhum dia com focos publicados no INPE em " + month.plusMonths(1) + " nem em " + month
+                    + ": sem previsao");
+            return;
+        }
         LocalDate last = month.atDay(data.days());
+        if (!windCovers(last, today)) {
+            System.out.println("os focos do INPE vao so ate " + last + ", antes do vento previsto (desde "
+                    + ForecastWind.liveStart(today) + "): sem previsao");
+            return;
+        }
         LocalDate spin = month.atDay(1).minusDays(SmokeRun.SPIN_UP_DAYS);
         LatticeWind live = ForecastWind.live(SmokeRun.LATTICE, today);
         WindField wind = shifted(live, spin, ForecastWind.liveStart(today));
@@ -116,16 +137,19 @@ public final class SmokeTodayRun {
                 : String.format(Locale.ROOT, "%s: mediana dos sensores %.0f ug/m3; modelo %.0f ug/m3", last.format(DAY),
                 measured, SmokeVeil.pm25(nowcast)));
         report.add("");
-        report.add("dia | PM2.5 previsto (focos de ontem repetidos) | sem focos novos | hibrida (sensores + mudanca)");
+        report.add(String.format(Locale.ROOT, "dia (antecedencia) | PM2.5 previsto (focos de %s repetidos) | sem focos"
+                + " novos | hibrida (sensores de %s + mudanca)", last.format(DAY), last.format(DAY)));
         for (int k = 0; k < SmokeForecast.LEADS; k++) {
             String hybrid = measured == null ? "-" : String.format(Locale.ROOT, "%.0f",
-                    measured + SmokeVeil.SENSOR_SCALE * (com.daily()[k] - nowcast));
-            report.add(String.format(Locale.ROOT, "%s | %.0f ug/m3 | %.0f | %s", last.plusDays(k + 1).format(DAY),
-                    SmokeVeil.pm25(com.daily()[k]), SmokeVeil.pm25(sem.daily()[k]), hybrid));
+                    SmokeSkill.hybridValue(measured, com.daily()[k], nowcast));
+            report.add(String.format(Locale.ROOT, "%s (%d dia%s) | %.0f ug/m3 | %.0f | %s",
+                    last.plusDays(k + 1).format(DAY), k + 1, k == 0 ? "" : "s", SmokeVeil.pm25(com.daily()[k]),
+                    SmokeVeil.pm25(sem.daily()[k]), hybrid));
         }
         double[] sectors = sectorShares(com.byTag());
         double[] bands = bandShares(com.byTag());
-        StringBuilder from = new StringBuilder("de onde vem a fumaca prevista (3 dias):");
+        StringBuilder from = new StringBuilder(String.format(Locale.ROOT, "de onde viria a fumaca prevista (3 dias),"
+                + " supondo que os focos de %s se repitam:", last.format(DAY)));
         for (int s = 0; s < sectors.length; s++) {
             if (sectors[s] >= 0.05) {
                 from.append(String.format(Locale.ROOT, " %s %.0f%%", FociCompass.SECTORS[s], 100 * sectors[s]));

@@ -20,7 +20,8 @@ class SmokeForecastTest {
     /** Um foco por dia, à 1 h UTC, 100 km a oeste de Manaus, com a mesma massa: o fogo de fato se repete. */
     private static SmokeRun.MonthData mesComFogoQueSeRepete(int days) {
         double lat = MapPlaces.MANAUS.latitude();
-        double west = MapPlaces.MANAUS.longitude() - 100_000 / (PuffModel.METERS_PER_DEGREE * Math.cos(Math.toRadians(lat)));
+        double west = MapPlaces.MANAUS.longitude()
+                - 100_000 / (PuffModel.METERS_PER_DEGREE * Math.cos(Math.toRadians(lat)));
         double spin = SmokeRun.SPIN_UP_DAYS * 86_400.0;
         List<SmokeSources.Release> focos = new ArrayList<>();
         for (int d = 0; d < days; d++) {
@@ -56,7 +57,8 @@ class SmokeForecastTest {
 
         SmokeForecast.Result r = SmokeForecast.run(mes, PuffModel.Parameters.DEFAULT, (variante, emissao) -> LESTE);
 
-        assertThat(r.nowcast()).containsExactly(SmokeRun.simulate(mes, PuffModel.Parameters.DEFAULT, false, null).daily());
+        assertThat(r.nowcast())
+                .containsExactly(SmokeRun.simulate(mes, PuffModel.Parameters.DEFAULT, false, null).daily());
     }
 
     @Test
@@ -116,6 +118,23 @@ class SmokeForecastTest {
         SmokeForecast.Branch sem = SmokeForecast.fromLastDay(quatro, PuffModel.Parameters.DEFAULT, LESTE, false);
 
         assertThat(sem.daily()[1]).isLessThan(com.daily()[1] / 10);
+    }
+
+    @Test
+    void cadaGalhoRecebeAEmissaoDoFimDoDiaDele() {
+        SmokeRun.MonthData mes = mesComFogoQueSeRepete(4);
+        List<Double> emissoes = new ArrayList<>();
+
+        SmokeForecast.run(mes, PuffModel.Parameters.DEFAULT, (variante, emissao) -> {
+            if (variante == SmokeForecast.Variant.FORECAST) {
+                emissoes.add(emissao);
+            }
+            return LESTE;
+        });
+
+        // um galho no fim de cada dia D de 0 a 2 (o do dia 3 sairia do mês): os 10 dias de aquecimento e D + 1 dias
+        double spin = SmokeRun.SPIN_UP_DAYS * 86_400.0;
+        assertThat(emissoes).containsExactly(spin + 86_400.0, spin + 2 * 86_400.0, spin + 3 * 86_400.0);
     }
 
     @Test

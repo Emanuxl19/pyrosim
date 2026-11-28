@@ -55,10 +55,15 @@ final class SmokeSkill {
     static double[] hybrid(double[] observed, double[] nowcast, double[][] byIssue, int lead) {
         double[] f = new double[observed.length];
         for (int i = 0; i < f.length; i++) {
-            f[i] = i >= lead ? observed[i - lead] + SmokeVeil.SENSOR_SCALE * (byIssue[i - lead][lead - 1]
-                    - nowcast[i - lead]) : Double.NaN;
+            f[i] = i >= lead ? hybridValue(observed[i - lead], byIssue[i - lead][lead - 1], nowcast[i - lead])
+                    : Double.NaN;
         }
         return f;
+    }
+
+    /** A híbrida de um dia: o medido mais a escala × (a fumaça prevista − a do modelo no dia da medição). */
+    static double hybridValue(double measured, double forecastSmoke, double nowcastSmoke) {
+        return measured + SmokeVeil.SENSOR_SCALE * (forecastSmoke - nowcastSmoke);
     }
 
     /** As medidas nos dias em que previsão e medição existem. */

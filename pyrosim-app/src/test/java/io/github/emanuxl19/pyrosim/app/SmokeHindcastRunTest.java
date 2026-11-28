@@ -39,9 +39,9 @@ class SmokeHindcastRunTest {
         SmokeSkill.Scores persistencia = linhas.get(0).scores();
         assertThat(persistencia.days()).isEqualTo(2);
         assertThat(persistencia.rmse()).isCloseTo(Math.sqrt((400 + 100) / 2.0), within(1e-9));
-        // climatologia: 25 nos 3 dias
-        assertThat(linhas.get(1).scores().days()).isEqualTo(3);
-        assertThat(linhas.get(1).scores().bias()).isCloseTo(25 - 30, within(1e-9));
+        // climatologia: 25 nos mesmos 2 dias das previsões (o dia 0 não tem previsão com 1 dia), medido 40 e 30
+        assertThat(linhas.get(1).scores().days()).isEqualTo(2);
+        assertThat(linhas.get(1).scores().bias()).isCloseTo(25 - 35, within(1e-9));
         // a previsão: dia 1 vem do galho de D = 0 (1,5), dia 2 do galho de D = 1 (1,0)
         SmokeSkill.Scores previsao = linhas.get(3).scores();
         double dia1 = SmokeVeil.pm25(1.5);
@@ -63,6 +63,20 @@ class SmokeHindcastRunTest {
         assertThat(linhas.get(0).scores().days()).isEqualTo(1);
         assertThat(linhas.get(3).scores().days()).isEqualTo(1);
         assertThat(linhas.get(3).scores().bias()).isCloseTo(SmokeVeil.pm25(1.0) - 30, within(1e-9));
+    }
+
+    @Test
+    void todasAsLinhasUsamOsMesmosDias() {
+        // o "agora" e a climatologia existem nos 3 dias, mas as previsões com 1 dia só em 2: todas contam 2
+        for (SmokeHindcastRun.Row linha : SmokeHindcastRun.evaluate(List.of(mes()), 25, 1)) {
+            assertThat(linha.scores().days()).as(linha.name()).isEqualTo(2);
+        }
+        // um dia sem medição no dia D tira a persistência daquele dia, e com ela todas as linhas
+        SmokeHindcastRun.Month buraco = new SmokeHindcastRun.Month(new double[] {NA, 40, 30}, mes().nowcast(),
+                mes().forecast());
+        for (SmokeHindcastRun.Row linha : SmokeHindcastRun.evaluate(List.of(buraco), 25, 1)) {
+            assertThat(linha.scores().days()).as(linha.name()).isEqualTo(1);
+        }
     }
 
     @Test

@@ -44,6 +44,16 @@ class SmokeTodayRunTest {
     }
 
     @Test
+    void oVentoAoVivoPrecisaCobrirOComecoDoGalho() {
+        LocalDate hoje = LocalDate.of(2026, 11, 28);
+
+        // o vento ao vivo começa em 26/11: o galho de quem tem focos até 25/11 começa em 26/11 e ainda cabe
+        assertThat(SmokeTodayRun.windCovers(LocalDate.of(2026, 11, 26), hoje)).isTrue();
+        assertThat(SmokeTodayRun.windCovers(LocalDate.of(2026, 11, 25), hoje)).isTrue();
+        assertThat(SmokeTodayRun.windCovers(LocalDate.of(2026, 11, 24), hoje)).isFalse();
+    }
+
+    @Test
     void semFumacaNenhumaAsPartesFicamZeradas() {
         assertThat(SmokeTodayRun.sectorShares(new double[1][SmokeSources.TAGS])).containsOnly(0);
     }

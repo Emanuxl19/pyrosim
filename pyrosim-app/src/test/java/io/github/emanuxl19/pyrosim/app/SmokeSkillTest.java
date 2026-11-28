@@ -46,6 +46,12 @@ class SmokeSkillTest {
     }
 
     @Test
+    void aHibridaDeUmDiaSoEOMedidoMaisAMudancaNaEscala() {
+        // 124 medidos, o modelo de hoje 1,0 e o previsto 1,5: 124 + 15,04 × 0,5
+        assertThat(SmokeSkill.hybridValue(124, 1.5, 1.0)).isCloseTo(131.52, within(1e-9));
+    }
+
+    @Test
     void asMedidasSoContamOsDiasComPrevisaoEMedicao() {
         double[] previsto = {40, 30, 36, 10, NA};
         double[] medido = {50, 20, 30, NA, 60};

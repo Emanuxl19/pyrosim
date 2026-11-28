@@ -79,17 +79,30 @@ public final class SmokeHindcastRun {
                     m.forecast()[SmokeForecast.Variant.FORECAST.ordinal()], lead));
         }
         double[] obs = SmokeSkill.concat(observed);
-        List<Row> rows = new ArrayList<>();
-        rows.add(new Row("persistencia (medido no dia D)", SmokeSkill.score(SmokeSkill.concat(persistence), obs)));
-        rows.add(new Row("climatologia (media dos sensores, 2023-2025)", SmokeSkill.score(SmokeSkill.concat(climate),
-                obs)));
-        rows.add(new Row("agora (o modelo com os focos e o vento reais, fase 23)",
-                SmokeSkill.score(SmokeSkill.concat(nowcast), obs)));
+        List<String> names = new ArrayList<>(List.of("persistencia (medido no dia D)",
+                "climatologia (media dos sensores, 2023-2025)",
+                "agora (o modelo com os focos e o vento reais, fase 23)"));
+        List<double[]> predictions = new ArrayList<>(List.of(SmokeSkill.concat(persistence),
+                SmokeSkill.concat(climate), SmokeSkill.concat(nowcast)));
         for (int v = 0; v < variants.length; v++) {
-            rows.add(new Row(variants[v].label, SmokeSkill.score(SmokeSkill.concat(byVariant.get(v)), obs)));
+            names.add(variants[v].label);
+            predictions.add(SmokeSkill.concat(byVariant.get(v)));
         }
-        rows.add(new Row("hibrida (medido no dia D + mudanca prevista)", SmokeSkill.score(SmokeSkill.concat(hybrid),
-                obs)));
+        names.add("hibrida (medido no dia D + mudanca prevista)");
+        predictions.add(SmokeSkill.concat(hybrid));
+        // a mesma amostra em todas as linhas: só os dias em que todas as previsões existem
+        double[] common = obs.clone();
+        for (double[] p : predictions) {
+            for (int i = 0; i < common.length; i++) {
+                if (Double.isNaN(p[i])) {
+                    common[i] = Double.NaN;
+                }
+            }
+        }
+        List<Row> rows = new ArrayList<>();
+        for (int k = 0; k < names.size(); k++) {
+            rows.add(new Row(names.get(k), SmokeSkill.score(predictions.get(k), common)));
+        }
         return rows;
     }
 
