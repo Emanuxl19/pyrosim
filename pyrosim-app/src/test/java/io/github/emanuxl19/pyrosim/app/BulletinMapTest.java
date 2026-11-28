@@ -68,7 +68,7 @@ class BulletinMapTest {
 
     @Test
     void aFumacaPintaOVeuComAOpacidadeDaFase27() {
-        float modelo = 2;
+        float modelo = 20;
         double a = SmokeVeil.opacity(SmokeVeil.micrograms(modelo)) / 255.0;
 
         BufferedImage mapa = BulletinMap.render(fundo(), GRADE, campo(modelo), List.of());
@@ -92,7 +92,7 @@ class BulletinMapTest {
         // fumaça só na metade norte da grade (as linhas de y maior)
         float[] f = new float[GRADE.width() * GRADE.height()];
         for (int y = GRADE.height() / 2 + 2; y < GRADE.height(); y++) {
-            Arrays.fill(f, y * GRADE.width(), (y + 1) * GRADE.width(), 2f);
+            Arrays.fill(f, y * GRADE.width(), (y + 1) * GRADE.width(), 20f);
         }
 
         BufferedImage mapa = BulletinMap.render(fundo(), GRADE, f, List.of());

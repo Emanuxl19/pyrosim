@@ -23,19 +23,20 @@ class SmokeVeilTest {
     }
 
     @Test
-    void aFumacaEOPm25SaemDaEscalaEDoFundoDaFase23() {
-        // ajuste contra os sensores PurpleAir em 2023–2025: fundo 15,6 µg/m³, escala 15,04
-        assertThat(SmokeVeil.micrograms(2)).isCloseTo(30.08, within(1e-12));
-        assertThat(SmokeVeil.pm25(2)).isCloseTo(15.6 + 30.08, within(1e-12));
+    void aFumacaEOPm25SaemDaEscalaEDoFundoDaFase30() {
+        // ajuste da fase 30 contra os sensores PurpleAir em 2023–2025: fundo 16,87 µg/m³, escala 0,699
+        assertThat(SmokeVeil.micrograms(2)).isCloseTo(1.398, within(1e-12));
+        assertThat(SmokeVeil.pm25(2)).isCloseTo(16.87 + 1.398, within(1e-12));
     }
 
     @Test
     void codificaCadaCelulaComAOpacidadeDaFumacaDela() {
-        byte[] veu = SmokeVeil.encode(new float[] {0, 0.1f, 20});
+        // com a escala da fase 30 (0,699), 500 dá mais de 300 µg/m³ de fumaça: o véu no máximo
+        byte[] veu = SmokeVeil.encode(new float[] {0, 2f, 500});
 
         assertThat(veu).hasSize(3);
         assertThat(veu[0] & 0xFF).isZero();
-        assertThat(veu[1] & 0xFF).isEqualTo(SmokeVeil.opacity(SmokeVeil.micrograms(0.1f)));
+        assertThat(veu[1] & 0xFF).isEqualTo(SmokeVeil.opacity(SmokeVeil.micrograms(2f))).isPositive();
         assertThat(veu[2] & 0xFF).isEqualTo(Math.round(255 * 0.85f));
     }
 

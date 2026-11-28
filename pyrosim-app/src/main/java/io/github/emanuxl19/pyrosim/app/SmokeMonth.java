@@ -31,7 +31,8 @@ final class SmokeMonth {
     static final int[] SNAPSHOT_HOURS = {0, 6, 12, 18};
     /** O "dia" da média do mês, no {@link #field} e no {@link #manaus}. */
     static final int MONTH_MEAN = -1;
-    private static final int MAGIC = 0x46554D31;
+    // 2 desde a fase 30 (a queima pelo ciclo do dia): os campos de antes ficam velhos e são refeitos
+    private static final int MAGIC = 0x46554D32;
 
     final YearMonth month;
     /** O último dia com fumaça: o fim do mês, ou o último dia com focos publicados no mês em curso. */

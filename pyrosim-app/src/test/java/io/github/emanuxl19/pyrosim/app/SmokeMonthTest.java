@@ -137,6 +137,20 @@ class SmokeMonthTest {
     }
 
     @Test
+    void cacheDaFase27ComOModeloAntigoEErro(@TempDir Path pasta) throws IOException {
+        SmokeMonth original = new SmokeMonth(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 1),
+                new GeoGrid(-3.2, -59.94, 2, 1, 16_000f), new float[][] {{1, 2}}, new double[] {0.5});
+        Path arquivo = SmokeMonth.cacheFile(pasta, original.month, original.lastDay);
+        original.write(arquivo);
+        // o número mágico da fase 27, antes da queima pelo ciclo do dia (fase 30)
+        byte[] bytes = Files.readAllBytes(arquivo);
+        java.nio.ByteBuffer.wrap(bytes).putInt(0, 0x46554D31);
+        Files.write(arquivo, bytes);
+
+        assertThatThrownBy(() -> SmokeMonth.read(arquivo, original.grid)).isInstanceOf(IOException.class);
+    }
+
+    @Test
     void cacheFeitoComOutrasHorasPorDiaEErro(@TempDir Path pasta) throws IOException {
         SmokeMonth original = new SmokeMonth(YearMonth.of(2026, 11), LocalDate.of(2026, 11, 1),
                 new GeoGrid(-3.2, -59.94, 2, 1, 16_000f), new float[][] {{1, 2}}, new double[] {0.5});

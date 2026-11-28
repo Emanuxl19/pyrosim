@@ -3,19 +3,19 @@ package io.github.emanuxl19.pyrosim.app;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 
 /**
- * O véu de fumaça da janela: a concentração do modelo da fase 23 em µg/m³ e em opacidade, e onde cada célula de uma
- * camada da janela cai na grade da fumaça.
+ * O véu de fumaça da janela: a concentração do modelo em µg/m³ e em opacidade, e onde cada célula de uma camada da
+ * janela cai na grade da fumaça.
  * <p>
- * A concentração do modelo é a de uma hora de queima por detecção; a escala e o fundo são os do ajuste contra os
- * sensores PurpleAir de Manaus em 2023–2025 (relatório da rodada {@code :pyrosim-app:smoke}). A escala é um fator
- * efetivo, não horas de queima de verdade.
+ * O modelo é o da fase 23 com a queima pelo ciclo do dia (fase 30, {@link SmokeSources#diurnal}); a escala e o fundo
+ * são os dos mínimos quadrados contra os sensores PurpleAir de Manaus em 2023–2025 (relatório da rodada
+ * {@code :pyrosim-app:episodes}). A escala é um fator efetivo, não horas de queima de verdade.
  */
 final class SmokeVeil {
 
-    /** Escala da fase 23 contra os sensores: µg/m³ de fumaça por µg/m³ do modelo. */
-    static final double SENSOR_SCALE = 15.04;
-    /** Fundo da fase 23 contra os sensores, em µg/m³: o PM2.5 sem a fumaça dos focos. */
-    static final double SENSOR_BACKGROUND = 15.6;
+    /** Escala da fase 30 contra os sensores: µg/m³ de fumaça por µg/m³ do modelo (na fase 23, 15,04). */
+    static final double SENSOR_SCALE = 0.699;
+    /** Fundo da fase 30 contra os sensores, em µg/m³: o PM2.5 sem a fumaça dos focos (na fase 23, 15,6). */
+    static final double SENSOR_BACKGROUND = 16.87;
     /** Abaixo disso, nada aparece. */
     static final double FAINT_MICROGRAMS = 1;
     /** Daí em diante, a opacidade para no máximo. */

@@ -28,8 +28,8 @@ class SmokeSkillTest {
     }
 
     @Test
-    void oPm25PrevistoUsaOFundoEAEscalaDaFase23() {
-        assertThat(SmokeSkill.pm25(new double[] {0, 2, NA})).containsExactly(15.6, 15.6 + 30.08, NA);
+    void oPm25PrevistoUsaOFundoEAEscalaDaFase30() {
+        assertThat(SmokeSkill.pm25(new double[] {0, 2, NA})).containsExactly(16.87, 16.87 + 1.398, NA);
     }
 
     @Test
@@ -38,17 +38,17 @@ class SmokeSkillTest {
         double[] agora = {1.0, 0.5};
         double[][] galhos = {{1.5, NA, NA}, {NA, NA, NA}};
 
-        // dia 1 com 1 dia de antecedência: 40 + 15,04 × (1,5 − 1,0) = 47,52
+        // dia 1 com 1 dia de antecedência: 40 + 0,699 × (1,5 − 1,0) = 40,3495
         double[] hibrida = SmokeSkill.hybrid(medido, agora, galhos, 1);
 
         assertThat(hibrida[0]).isNaN();
-        assertThat(hibrida[1]).isCloseTo(47.52, within(1e-9));
+        assertThat(hibrida[1]).isCloseTo(40.3495, within(1e-9));
     }
 
     @Test
     void aHibridaDeUmDiaSoEOMedidoMaisAMudancaNaEscala() {
-        // 124 medidos, o modelo de hoje 1,0 e o previsto 1,5: 124 + 15,04 × 0,5
-        assertThat(SmokeSkill.hybridValue(124, 1.5, 1.0)).isCloseTo(131.52, within(1e-9));
+        // 124 medidos, o modelo de hoje 1,0 e o previsto 1,5: 124 + 0,699 × 0,5
+        assertThat(SmokeSkill.hybridValue(124, 1.5, 1.0)).isCloseTo(124.3495, within(1e-9));
     }
 
     @Test

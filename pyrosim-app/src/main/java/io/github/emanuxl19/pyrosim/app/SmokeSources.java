@@ -41,6 +41,38 @@ final class SmokeSources {
         return releases;
     }
 
+    /**
+     * O peso do ciclo do dia na hora local de Manaus (UTC − 4): pico às 15 h, largura de 3 h e piso de 0,1. A forma foi
+     * fixada antes de rodar, sem ajuste aos dados (fase 30, candidato c).
+     */
+    static double diurnalWeight(double localHour) {
+        return 0.1 + Math.exp(-(localHour - 15) * (localHour - 15) / 18);
+    }
+
+    /**
+     * A queima pelo ciclo do dia: cada puff de {@link #of} (1 hora de queima no FRP da passagem do satélite) vira 4
+     * puffs, na hora dele e 6, 12 e 18 h depois, cada um com 6 horas de queima vezes w(hora do puff) / w(hora da
+     * passagem). Os segundos contam da meia-noite UTC, como em {@link #of}. Sai em ordem de hora.
+     */
+    static List<Release> diurnal(List<Release> releases) {
+        List<Release> spread = new ArrayList<>(releases.size() * 4);
+        for (Release r : releases) {
+            double atPass = diurnalWeight(localHour(r.seconds()));
+            for (int k = 0; k < 4; k++) {
+                double t = r.seconds() + k * 6 * 3600.0;
+                spread.add(new Release(t, r.latitude(), r.longitude(),
+                        r.grams() * 6 * diurnalWeight(localHour(t)) / atPass, r.tag()));
+            }
+        }
+        spread.sort(Comparator.comparingDouble(Release::seconds));
+        return spread;
+    }
+
+    private static double localHour(double secondsFromUtcMidnight) {
+        double utc = secondsFromUtcMidnight / 3600 % 24;
+        return ((utc - 4) % 24 + 24) % 24;
+    }
+
     private static double median(List<FireDetection> detections) {
         double[] frp = detections.stream().filter(f -> f.frp() != null).mapToDouble(FireDetection::frp).sorted()
                 .toArray();

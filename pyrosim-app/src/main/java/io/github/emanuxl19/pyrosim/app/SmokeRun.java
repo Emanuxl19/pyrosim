@@ -153,7 +153,7 @@ public final class SmokeRun {
             if (month.atDay(1).isAfter(today.minusDays(1))) {
                 continue;
             }
-            MonthData data = load(month, today);
+            MonthData data = loadBase(month, today);
             if (data == null) {
                 out.println(month + ": nenhum dia com focos publicados ainda, fica de fora");
                 continue;
@@ -279,10 +279,25 @@ public final class SmokeRun {
     }
 
     /**
-     * Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês; {@code null} se ainda não houver dia com
-     * focos publicados.
+     * O mês do modelo em uso: o da fase 23 com a queima pelo ciclo do dia (fase 30), o que a previsão, o boletim e a
+     * janela usam; {@code null} se ainda não houver dia com focos publicados.
      */
     static MonthData load(YearMonth month, LocalDate today) throws IOException {
+        MonthData base = loadBase(month, today);
+        return base == null ? null : spread(base);
+    }
+
+    /** O mesmo mês com cada puff espalhado pelo ciclo do dia ({@link SmokeSources#diurnal}). */
+    static MonthData spread(MonthData base) {
+        return new MonthData(base.month(), base.days(), SmokeSources.diurnal(base.releases()), base.wind(),
+                base.cams(), base.near(), base.detections());
+    }
+
+    /**
+     * Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês, com os puffs da fase 23 (1 hora de queima
+     * por foco); {@code null} se ainda não houver dia com focos publicados.
+     */
+    static MonthData loadBase(YearMonth month, LocalDate today) throws IOException {
         LocalDate spin = month.atDay(1).minusDays(SPIN_UP_DAYS);
         GeoGrid box = RegionalMap.Ring.FAR.grid;
         List<FireDetection> detections = new ArrayList<>();

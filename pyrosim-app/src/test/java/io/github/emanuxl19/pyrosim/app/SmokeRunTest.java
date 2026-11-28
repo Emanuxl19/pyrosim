@@ -169,4 +169,22 @@ class SmokeRunTest {
             eastNorth[1] = 0;
         }
     }
+
+    @Test
+    void oMesEspalhadoTemAQueimaPeloCicloDoDiaEOResto() {
+        List<SmokeSources.Release> base = List.of(new SmokeSources.Release(3600, -3, -58, 10, 2),
+                new SmokeSources.Release(20 * 3600, -4, -57, 5, 3));
+        SmokeRun.MonthData mes = new SmokeRun.MonthData(YearMonth.of(2026, 11), 3, base, (lat, lon, t, out) -> {
+        }, new double[] {1, 2, 3}, new int[] {4, 5, 6}, List.of());
+
+        SmokeRun.MonthData espalhado = SmokeRun.spread(mes);
+
+        assertThat(espalhado.releases()).containsExactlyElementsOf(SmokeSources.diurnal(base));
+        assertThat(espalhado.month()).isEqualTo(mes.month());
+        assertThat(espalhado.days()).isEqualTo(3);
+        assertThat(espalhado.wind()).isSameAs(mes.wind());
+        assertThat(espalhado.cams()).isSameAs(mes.cams());
+        assertThat(espalhado.near()).isSameAs(mes.near());
+        assertThat(espalhado.detections()).isSameAs(mes.detections());
+    }
 }

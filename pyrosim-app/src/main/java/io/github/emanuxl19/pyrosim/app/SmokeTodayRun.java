@@ -24,7 +24,8 @@ import java.util.Map;
  * A previsão de fumaça em Manaus para os 3 dias depois do último dia com focos publicados (em geral, hoje, amanhã e
  * depois). Uso: {@code ./gradlew :pyrosim-app:smokeforecast}.
  * <p>
- * O modelo da fase 23 anda até o fim do último dia com focos, com o vento analisado; daí em diante, com o vento
+ * O modelo (o da fase 23 com a queima pelo ciclo do dia da fase 30) anda até o fim do último dia com focos, com o
+ * vento analisado; daí em diante, com o vento
  * previsto do GFS em 925/850 hPa e os focos do último dia repetidos ({@link SmokeForecast#fromLastDay}). Com a chave
  * do PurpleAir, entra a mediana dos sensores do último dia e a previsão híbrida.
  */
@@ -165,7 +166,7 @@ public final class SmokeTodayRun {
         List<String> report = new ArrayList<>();
         report.add(String.format(Locale.ROOT, "Previsao de fumaca em Manaus, emitida em %s com os focos VIIRS ate %s (o"
                 + " ultimo dia publicado) e o vento previsto do GFS (925/850 hPa)", today, last.format(DAY)));
-        report.add(String.format(Locale.ROOT, "PM2.5 = %.1f + %.2f x fumaca do modelo (ajuste da fase 23 contra os"
+        report.add(String.format(Locale.ROOT, "PM2.5 = %.2f + %.3f x fumaca do modelo (ajuste da fase 30 contra os"
                 + " sensores); o erro tipico de cada antecedencia esta no teste do passado (docs/fase-28.md)",
                 SmokeVeil.SENSOR_BACKGROUND, SmokeVeil.SENSOR_SCALE));
         report.add(measured == null ? String.format(Locale.ROOT, "%s: sem a mediana dos sensores", last.format(DAY))

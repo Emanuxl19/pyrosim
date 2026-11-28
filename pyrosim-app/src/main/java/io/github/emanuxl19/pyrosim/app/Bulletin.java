@@ -129,7 +129,7 @@ final class Bulletin {
         h.append("<h2>O que se mediu</h2>\n<div class=\"tiles\">\n");
         tile(h, last + " · sensores", d.measured(), String.format(PT, "mediana de %d sensores PurpleAir em Manaus",
                 d.sensors()));
-        tile(h, last + " · modelo", d.model(), "o modelo com os focos e o vento reais (fase 23)");
+        tile(h, last + " · modelo", d.model(), "o modelo com os focos e o vento reais (fases 23 e 30)");
         h.append("</div>\n<div class=\"card\">\n<p class=\"keys\"><span class=\"key\"><b class=\"k sensors\"></b>")
                 .append("Sensores (mediana)</span><span class=\"key\"><b class=\"k model\"></b>Modelo</span></p>\n")
                 .append(chart(d.recent())).append("\n<details><summary>Os números dos últimos dias</summary>\n")
@@ -221,10 +221,11 @@ final class Bulletin {
 
     private static void appendMethod(StringBuilder h) {
         h.append("<h2>Como é feito e os limites</h2>\n<ul class=\"note\">\n")
-                .append("<li>O modelo de puffs da fase 23 anda com os focos VIIRS do INPE e o vento do GFS. PM2.5 = ")
-                .append(dec(SmokeVeil.SENSOR_BACKGROUND)).append(" + ").append(String.format(PT, "%.2f",
-                        SmokeVeil.SENSOR_SCALE)).append(" × a fumaça do modelo, do ajuste contra os sensores em ")
-                .append("2023–2025.</li>\n")
+                .append("<li>O modelo de puffs da fase 23 anda com os focos VIIRS do INPE e o vento do GFS; desde a ")
+                .append("fase 30, a queima de cada foco se espalha pelo ciclo do dia. PM2.5 = ")
+                .append(String.format(PT, "%.2f", SmokeVeil.SENSOR_BACKGROUND)).append(" + ")
+                .append(String.format(PT, "%.3f", SmokeVeil.SENSOR_SCALE)).append(" × a fumaça do modelo, do ")
+                .append("ajuste por mínimos quadrados contra os sensores em 2023–2025.</li>\n")
                 .append("<li>Para prever, repete os focos do último dia publicado nos 3 dias seguintes, com o vento ")
                 .append("previsto em 925/850 hPa.</li>\n")
                 .append("<li>Nos episódios fortes, o modelo fica bem abaixo dos sensores; a persistência e a ")

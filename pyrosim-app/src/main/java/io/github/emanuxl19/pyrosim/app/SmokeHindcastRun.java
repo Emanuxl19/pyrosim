@@ -24,7 +24,7 @@ import java.util.Map;
  * Para cada dia D de agosto a novembro de 2024, 2025 e 2026, a previsão emitida no fim de D ({@link SmokeForecast})
  * para D+1, D+2 e D+3, nas quatro variantes de vento e focos, contra a mediana diária dos sensores PurpleAir de Manaus
  * (chave do usuário, fora do repositório), e contra a persistência ("amanhã igual a hoje"), a climatologia e a
- * híbrida. 2026 é o teste: o fundo e a escala da fase 23 foram ajustados em 2023–2025.
+ * híbrida. 2026 é o teste: o fundo e a escala (fase 30) foram ajustados em 2023–2025.
  */
 public final class SmokeHindcastRun {
 
@@ -163,7 +163,7 @@ public final class SmokeHindcastRun {
         List<PurpleAir.Sensor> sensors = PurpleAir.sensors(key, lat - box, lat + box, lon - box, lon + box);
         List<String> report = new ArrayList<>();
         report.add(String.format(Locale.ROOT, "Previsao de fumaca em Manaus (fase 28): galho no fim de cada dia D, %d"
-                + " dias a frente; PM2.5 = %.1f + %.2f x fumaca; %d sensores PurpleAir; dia de fumaca: mediana >= %.1f"
+                + " dias a frente; PM2.5 = %.2f + %.3f x fumaca; %d sensores PurpleAir; dia de fumaca: mediana >= %.1f"
                 + " ug/m3; hoje %s", SmokeForecast.LEADS, SmokeVeil.SENSOR_BACKGROUND, SmokeVeil.SENSOR_SCALE,
                 sensors.size(), SmokeSkill.SMOKY, today));
 
