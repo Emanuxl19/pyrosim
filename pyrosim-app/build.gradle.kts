@@ -168,6 +168,24 @@ tasks.register<JavaExec>("embers") {
     jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("smokehindcast") {
+    group = "application"
+    description = "Testa no passado (2024-2026) a previsao de fumaca em Manaus para 1 a 3 dias, contra os sensores."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeHindcastRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
+tasks.register<JavaExec>("smokeforecast") {
+    group = "application"
+    description = "A previsao de fumaca em Manaus para hoje, amanha e depois, com os focos de ontem e o vento previsto."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeTodayRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("smokeview") {
     group = "application"
     description = "Calcula a fumaça da janela 3D (novembro e setembro de 2026) e confere com a da fase 23."

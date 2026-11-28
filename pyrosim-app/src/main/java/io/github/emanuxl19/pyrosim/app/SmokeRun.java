@@ -50,7 +50,7 @@ public final class SmokeRun {
     /** Os focos a até 500 km de Manaus: a base ingênua. */
     static final double NEAR_KM = 500;
     /** Caixa dos sensores PurpleAir de Manaus: uns 28 km para cada lado do centro. */
-    private static final double SENSOR_BOX_DEGREES = 0.25;
+    static final double SENSOR_BOX_DEGREES = 0.25;
 
     /**
      * Uma configuração dos puffs. Com {@code windless}, o vento é zero: as mesmas fontes, a mesma difusão e o mesmo
@@ -433,7 +433,7 @@ public final class SmokeRun {
     }
 
     /** A mediana, dia a dia, do PM2.5 corrigido dos sensores que têm dado naquele dia. */
-    private static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
+    static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
                                                        int days) throws IOException {
         Map<LocalDate, List<Double>> values = new TreeMap<>();
         // um sensor que falha não derruba o mês; só falha o mês se todos falharem
