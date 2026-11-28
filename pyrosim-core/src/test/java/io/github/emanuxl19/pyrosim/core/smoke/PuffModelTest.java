@@ -242,6 +242,39 @@ class PuffModelTest {
     }
 
     @Test
+    void aCopiaComOMesmoVentoAndaIgualAoOriginalSemMexerNele() {
+        PuffModel original = doisPuffs();
+        double antes = original.concentration(-3, -60);
+        double tempo = original.time();
+
+        PuffModel copia = original.copy(uniform(5, 0));
+        PuffModel gemea = original.copy(uniform(0, 0));
+        copia.step(3600);
+        gemea.step(3600);
+        original.step(3600);
+
+        // o original segue com o vento dele (parado), igual à cópia de vento parado; a outra cópia andou para leste
+        assertThat(gemea.concentration(-3, -60)).isEqualTo(original.concentration(-3, -60));
+        assertThat(gemea.size()).isEqualTo(original.size());
+        assertThat(copia.longitude(0)).isCloseTo(original.longitude(0) + 5 * 3600 / (M * Math.cos(Math.toRadians(-3))),
+                within(1e-6));
+        assertThat(copia.time()).isEqualTo(tempo + 3600);
+        assertThat(copia.mass(0)).isEqualTo(original.mass(0));
+        assertThat(antes).isPositive();
+    }
+
+    @Test
+    void soltarNaCopiaNaoApareceNoOriginal() {
+        PuffModel original = doisPuffs();
+        PuffModel copia = original.copy(uniform(0, 0));
+
+        copia.release(-3, -58, 1e9, 1);
+
+        assertThat(copia.size()).isEqualTo(original.size() + 1);
+        assertThat(original.concentration(-3, -58)).isLessThan(copia.concentration(-3, -58));
+    }
+
+    @Test
     void puffVelhoSaiEContagemPorEtiquetaSomaOTotal() {
         var p = new PuffModel.Parameters(2000, 0, Double.POSITIVE_INFINITY, 1500, 7200);
         var model = new PuffModel(uniform(0, 0), p);

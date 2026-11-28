@@ -57,6 +57,22 @@ public final class PuffModel {
         this.parameters = parameters;
     }
 
+    /**
+     * Os mesmos puffs, no mesmo instante, andando daqui em diante com {@code otherWind}: o galho de uma previsão. A
+     * cópia e o original não compartilham nada.
+     */
+    public PuffModel copy(WindField otherWind) {
+        PuffModel c = new PuffModel(otherWind, parameters);
+        c.time = time;
+        c.size = size;
+        c.latitude = Arrays.copyOf(latitude, latitude.length);
+        c.longitude = Arrays.copyOf(longitude, longitude.length);
+        c.mass0 = Arrays.copyOf(mass0, mass0.length);
+        c.age = Arrays.copyOf(age, age.length);
+        c.tag = Arrays.copyOf(tag, tag.length);
+        return c;
+    }
+
     /** Segundos desde o início do campo de vento. */
     public double time() {
         return time;
