@@ -116,6 +116,16 @@ Na fase 28, o gate barrou uma vez, e nenhum limite foi baixado:
 
 Depois, a catraca subiu: app 26% e 27%.
 
+Na fase 29, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | não terminou: o Claude Code parou a tarefa por falta de memória na máquina | com o OK do usuário, os daemons do Gradle foram parados e o gate rodou de novo |
+| 2 | SpotBugs no app: 8 achados (limite 7), um `getParent()` sem checagem de nulo em `ForecastErrors.write`, o mesmo da fase 27 | checagem do nulo |
+| 3 | `PASSED` (584 testes, 3 min 40 s) | — |
+
+Depois, a catraca subiu: app 31% de linhas e 30% de branches (medidos 31,2% e 30,7%).
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
