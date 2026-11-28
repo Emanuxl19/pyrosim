@@ -107,6 +107,15 @@ então a lógica nova do véu foi para o `LayerConstants`, testado, e o renderiz
 catraca subiu: app 24% de linhas e 24% de branches, branches do vulkan 42%; depois da correção da revisão, os branches do
 app foram para 25%.
 
+Na fase 28, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de linhas do geo em 81% (limite 82%): as funções do `ForecastWind` que leem o cache, sem teste | teste com o cache apontado para uma pasta temporária (`pyrosim.cache`), sem rede |
+| 2 | `PASSED` | — |
+
+Depois, a catraca subiu: app 26% e 27%.
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
