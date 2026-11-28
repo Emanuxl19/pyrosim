@@ -86,6 +86,46 @@ Na fase 25, o gate rodou três vezes:
 
 Depois, a catraca subiu: core 98% e 95%.
 
+Na fase 26, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de branches do app em 22% (limite 23%): o `main` da `AfternoonWindRun` sem teste | as contas do relatório (escolha de `B`, soma dos saltos, meses em que a brasa passa a via, média das sementes, colunas de `B` e busca na grade) saíram do `main` para funções testadas; a rodada repetida deu o relatório idêntico |
+| 2 | `PASSED` | — |
+
+Depois, a catraca subiu: geo 82% e 76%.
+
+Na fase 27, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | SpotBugs no app: 8 achados (limite 7), um `getParent()` sem checagem de nulo em `SmokeMonth.write` | checagem do nulo, e o arquivo temporário sem `getFileName()` |
+| 2 | `PASSED` | — |
+
+O módulo vulkan entrou na fase com 29,05% de linhas para um limite de 29%: o `TerrainRenderer` não tem teste com GPU,
+então a lógica nova do véu foi para o `LayerConstants`, testado, e o renderizador ficou só com a ligação. Depois, a
+catraca subiu: app 24% de linhas e 24% de branches, branches do vulkan 42%; depois da correção da revisão, os branches do
+app foram para 25%.
+
+Na fase 28, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de linhas do geo em 81% (limite 82%): as funções do `ForecastWind` que leem o cache, sem teste | teste com o cache apontado para uma pasta temporária (`pyrosim.cache`), sem rede |
+| 2 | `PASSED` | — |
+
+Depois, a catraca subiu: app 26% e 27%.
+
+Na fase 29, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | não terminou: o Claude Code parou a tarefa por falta de memória na máquina | com o OK do usuário, os daemons do Gradle foram parados e o gate rodou de novo |
+| 2 | SpotBugs no app: 8 achados (limite 7), um `getParent()` sem checagem de nulo em `ForecastErrors.write`, o mesmo da fase 27 | checagem do nulo |
+| 3 | `PASSED` (584 testes, 3 min 40 s) | — |
+
+Depois, a catraca subiu: app 31% de linhas e 30% de branches (medidos 31,2% e 30,7%).
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
@@ -126,3 +166,7 @@ declaram hooks nem configuram MCP.
 | PIT (mutação automática) | os mutantes são escolhidos a mão em cada fase, pelos testes que passaram de primeira; o PIT com o JUnit 6 e o TornadoVM não foi testado |
 | Testes de integração (Failsafe) | as rodadas com dados reais são as integrações; são longas demais para o build |
 | OWASP Dependency-Check | baixa a base do NVD (centenas de MB); fica pendente de decisão |
+
+Na fase 30, o gate passou de primeira (612 testes, 2 min 19 s), e nenhum limite foi baixado. Depois, a catraca subiu:
+app 32% de linhas e 31% de branches (medidos 32,1% e 32,0%), geo 83% de linhas (medido 83,1%; branches 76,9%, o
+limite fica em 76%).

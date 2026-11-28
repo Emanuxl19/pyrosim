@@ -139,6 +139,141 @@ class PuffModelTest {
         assertThat(new PuffModel.Parameters(1, 0, 1, 1, 1).diffusivity()).as("difusão zero vale").isZero();
     }
 
+    /** Dois puffs de idades diferentes em volta de (−3°, −60°), com decaimento, e uma grade de 41 × 31 pontos. */
+    private static PuffModel doisPuffs() {
+        var model = new PuffModel(uniform(0, 0), new PuffModel.Parameters(2000, 5e4, 4 * 86_400, 1500, 10 * 86_400));
+        model.release(-3, -60, 1e9, 0);
+        model.step(6 * 3600);
+        model.release(-3.4, -59.5, 4e8, 0);
+        model.step(3600);
+        return model;
+    }
+
+    private static double[] faixa(double inicio, double passo, int n) {
+        double[] v = new double[n];
+        for (int i = 0; i < n; i++) {
+            v[i] = inicio + i * passo;
+        }
+        return v;
+    }
+
+    @Test
+    void aGradeDeUmaVezBateComAConcentracaoPontoAPontoNaLatitudeDoPuff() {
+        var model = new PuffModel(uniform(0, 0), semDecaimento(5e4));
+        model.release(-3, -60, 1e9, 0);
+        model.step(3 * 3600);
+        double[] longitudes = faixa(-61, 0.05, 41);
+        double[] grade = new double[41];
+
+        model.addConcentrationGrid(new double[] {-3}, longitudes, grade);
+
+        // na linha do puff, o cosseno da linha é o do puff: a conta é a mesma
+        for (int x = 0; x < 41; x++) {
+            double ponto = model.concentration(-3, longitudes[x]);
+            assertThat(grade[x]).as("x = " + x).isCloseTo(ponto, within(ponto * 1e-9 + 1e-30));
+        }
+    }
+
+    @Test
+    void foraDaLatitudeDoPuffAGradeFicaPertoDaConcentracaoPontoAPonto() {
+        PuffModel model = doisPuffs();
+        double[] latitudes = faixa(-4.5, 0.1, 31);
+        double[] longitudes = faixa(-61.5, 0.1, 41);
+        double[] grade = new double[31 * 41];
+
+        model.addConcentrationGrid(latitudes, longitudes, grade);
+
+        double pico = 0;
+        for (double c : grade) {
+            pico = Math.max(pico, c);
+        }
+        for (int y = 0; y < 31; y++) {
+            for (int x = 0; x < 41; x++) {
+                double ponto = model.concentration(latitudes[y], longitudes[x]);
+                // a grade usa o cosseno da latitude do puff na distância em longitude; o ponto, a média dos dois: a
+                // 1,5° do puff, o cosseno muda 0,1% e a exponencial, até 1% a 3σ; além de 6σ, o ponto corta e a grade não
+                assertThat(grade[y * 41 + x]).as(y + ", " + x).isCloseTo(ponto, within(ponto * 1e-2 + pico * 1e-6));
+            }
+        }
+    }
+
+    @Test
+    void aGradeSomaNoQueJaEstavaNela() {
+        PuffModel model = doisPuffs();
+        double[] latitudes = {-3.2, -3};
+        double[] longitudes = {-60, -59.8, -59.6};
+        double[] uma = new double[6];
+        model.addConcentrationGrid(latitudes, longitudes, uma);
+        double[] duas = new double[6];
+        java.util.Arrays.fill(duas, 1);
+
+        model.addConcentrationGrid(latitudes, longitudes, duas);
+
+        for (int i = 0; i < 6; i++) {
+            assertThat(duas[i]).isCloseTo(1 + uma[i], within(1e-12));
+        }
+    }
+
+    @Test
+    void gradeComMilharesDePuffsNaoDependeDaOrdemDosNucleos() {
+        var model = new PuffModel(uniform(0, 0), semDecaimento(5e4));
+        for (int i = 0; i < 10_000; i++) {
+            model.release(-3 + (i % 100) * 0.01, -60 + (i / 100) * 0.01, 1e6 + i, 0);
+        }
+        model.step(3600);
+        double[] latitudes = faixa(-3.5, 0.1, 11);
+        double[] longitudes = faixa(-60.5, 0.1, 11);
+        double[] a = new double[121];
+        double[] b = new double[121];
+
+        model.addConcentrationGrid(latitudes, longitudes, a);
+        model.addConcentrationGrid(latitudes, longitudes, b);
+
+        assertThat(b).containsExactly(a);
+        assertThat(a[60]).isPositive();
+    }
+
+    @Test
+    void gradeDeTamanhoErradoERecusada() {
+        PuffModel model = doisPuffs();
+
+        assertThatThrownBy(() -> model.addConcentrationGrid(new double[2], new double[3], new double[5]))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void aCopiaComOMesmoVentoAndaIgualAoOriginalSemMexerNele() {
+        PuffModel original = doisPuffs();
+        double antes = original.concentration(-3, -60);
+        double tempo = original.time();
+
+        PuffModel copia = original.copy(uniform(5, 0));
+        PuffModel gemea = original.copy(uniform(0, 0));
+        copia.step(3600);
+        gemea.step(3600);
+        original.step(3600);
+
+        // o original segue com o vento dele (parado), igual à cópia de vento parado; a outra cópia andou para leste
+        assertThat(gemea.concentration(-3, -60)).isEqualTo(original.concentration(-3, -60));
+        assertThat(gemea.size()).isEqualTo(original.size());
+        assertThat(copia.longitude(0)).isCloseTo(original.longitude(0) + 5 * 3600 / (M * Math.cos(Math.toRadians(-3))),
+                within(1e-6));
+        assertThat(copia.time()).isEqualTo(tempo + 3600);
+        assertThat(copia.mass(0)).isEqualTo(original.mass(0));
+        assertThat(antes).isPositive();
+    }
+
+    @Test
+    void soltarNaCopiaNaoApareceNoOriginal() {
+        PuffModel original = doisPuffs();
+        PuffModel copia = original.copy(uniform(0, 0));
+
+        copia.release(-3, -58, 1e9, 1);
+
+        assertThat(copia.size()).isEqualTo(original.size() + 1);
+        assertThat(original.concentration(-3, -58)).isLessThan(copia.concentration(-3, -58));
+    }
+
     @Test
     void puffVelhoSaiEContagemPorEtiquetaSomaOTotal() {
         var p = new PuffModel.Parameters(2000, 0, Double.POSITIVE_INFINITY, 1500, 7200);
