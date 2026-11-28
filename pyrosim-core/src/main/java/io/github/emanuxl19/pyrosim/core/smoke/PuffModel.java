@@ -57,6 +57,22 @@ public final class PuffModel {
         this.parameters = parameters;
     }
 
+    /**
+     * Os mesmos puffs, no mesmo instante, andando daqui em diante com {@code otherWind}: o galho de uma previsão. A
+     * cópia e o original não compartilham nada.
+     */
+    public PuffModel copy(WindField otherWind) {
+        PuffModel c = new PuffModel(otherWind, parameters);
+        c.time = time;
+        c.size = size;
+        c.latitude = Arrays.copyOf(latitude, latitude.length);
+        c.longitude = Arrays.copyOf(longitude, longitude.length);
+        c.mass0 = Arrays.copyOf(mass0, mass0.length);
+        c.age = Arrays.copyOf(age, age.length);
+        c.tag = Arrays.copyOf(tag, tag.length);
+        return c;
+    }
+
     /** Segundos desde o início do campo de vento. */
     public double time() {
         return time;
@@ -147,6 +163,62 @@ public final class PuffModel {
     private double sigmaSquared(int i) {
         double s0 = parameters.sigma0Meters();
         return s0 * s0 + 2 * parameters.diffusivity() * age[i];
+    }
+
+    /**
+     * Soma em {@code out} ({@code y * longitudes.length + x}) a concentração de PM2.5, em g/m³, em cada ponto da grade
+     * de {@code latitudes} × {@code longitudes}.
+     * <p>
+     * A gaussiana de cada puff se separa num fator por linha e outro por coluna: são 250 exponenciais por puff numa
+     * grade de 125 × 125, no lugar de 15.625. Para separar, a distância em longitude usa o cosseno da latitude do
+     * puff, e não a média dos cossenos do puff e do ponto como {@link #concentration(double, double)}: na linha do
+     * puff as duas contas são iguais, e longe dela a diferença cresce com a distância. Sem o corte em 6σ. Os puffs vão
+     * em blocos fixos, somados na ordem dos blocos: o resultado não depende do número de núcleos.
+     */
+    public void addConcentrationGrid(double[] latitudes, double[] longitudes, double[] out) {
+        int width = longitudes.length;
+        int height = latitudes.length;
+        if (out.length != width * height) {
+            throw new IllegalArgumentException("a grade tem " + width + " x " + height + " pontos, não " + out.length);
+        }
+        int n = size;
+        int blocks = (n + BLOCK - 1) / BLOCK;
+        double[][] partial = new double[blocks][];
+        IntStream.range(0, blocks).parallel().forEach(block -> {
+            double[] sum = new double[out.length];
+            double[] gx = new double[width];
+            double[] gy = new double[height];
+            for (int i = block * BLOCK; i < Math.min(n, (block + 1) * BLOCK); i++) {
+                double s2 = sigmaSquared(i);
+                double amplitude = mass(i) / (2 * Math.PI * s2 * parameters.mixingHeightMeters());
+                double metersPerLon = METERS_PER_DEGREE * Math.cos(Math.toRadians(latitude[i]));
+                for (int x = 0; x < width; x++) {
+                    double dx = (longitudes[x] - longitude[i]) * metersPerLon;
+                    gx[x] = Math.exp(-dx * dx / (2 * s2));
+                }
+                for (int y = 0; y < height; y++) {
+                    double dy = (latitudes[y] - latitude[i]) * METERS_PER_DEGREE;
+                    gy[y] = amplitude * Math.exp(-dy * dy / (2 * s2));
+                }
+                for (int y = 0; y < height; y++) {
+                    double row = gy[y];
+                    if (row <= 0) {
+                        // longe do puff a exponencial vira zero: a linha não soma nada
+                        continue;
+                    }
+                    int offset = y * width;
+                    for (int x = 0; x < width; x++) {
+                        sum[offset + x] += row * gx[x];
+                    }
+                }
+            }
+            partial[block] = sum;
+        });
+        for (double[] sum : partial) {
+            for (int k = 0; k < out.length; k++) {
+                out[k] += sum[k];
+            }
+        }
     }
 
     /** Concentração de PM2.5 no ponto, em g/m³. */

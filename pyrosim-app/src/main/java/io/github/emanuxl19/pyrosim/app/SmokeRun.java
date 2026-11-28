@@ -50,7 +50,7 @@ public final class SmokeRun {
     /** Os focos a até 500 km de Manaus: a base ingênua. */
     static final double NEAR_KM = 500;
     /** Caixa dos sensores PurpleAir de Manaus: uns 28 km para cada lado do centro. */
-    private static final double SENSOR_BOX_DEGREES = 0.25;
+    static final double SENSOR_BOX_DEGREES = 0.25;
 
     /**
      * Uma configuração dos puffs. Com {@code windless}, o vento é zero: as mesmas fontes, a mesma difusão e o mesmo
@@ -333,6 +333,22 @@ public final class SmokeRun {
      */
     static Simulated simulate(MonthData data, PuffModel.Parameters parameters, boolean windless,
                               List<double[]> maps) {
+        GeoGrid mapGrid = mapGrid();
+        return simulateEachHour(data, parameters, windless, maps == null ? null : (h, model) -> {
+            if (h % 24 == 12 && Arrays.stream(MAP_DAYS).anyMatch(d -> d == h / 24 + 1)) {
+                maps.add(smokeGrid(model, mapGrid));
+            }
+        });
+    }
+
+    /** O que fazer com os puffs em cada hora cheia do mês (0 = a meia-noite UTC do dia 1), antes dos puffs da hora. */
+    interface HourHook {
+        void at(int hour, PuffModel model);
+    }
+
+    /** O mesmo, chamando {@code hook} (se não for nulo) em cada hora cheia do mês, depois de medir Manaus. */
+    static Simulated simulateEachHour(MonthData data, PuffModel.Parameters parameters, boolean windless,
+                                      HourHook hook) {
         WindField wind = windless ? (lat, lon, t, out) -> {
             out[0] = 0;
             out[1] = 0;
@@ -346,7 +362,6 @@ public final class SmokeRun {
         double[] byTag = new double[SmokeSources.TAGS];
         List<SmokeSources.Release> releases = data.releases();
         int next = 0;
-        GeoGrid mapGrid = mapGrid();
         double lat = MapPlaces.MANAUS.latitude();
         double lon = MapPlaces.MANAUS.longitude();
         while (model.time() < end) {
@@ -357,8 +372,8 @@ public final class SmokeRun {
                 for (int k = 0; k < byTag.length; k++) {
                     tagHourly[h][k] = byTag[k] * 1e6;
                 }
-                if (maps != null && h % 24 == 12 && Arrays.stream(MAP_DAYS).anyMatch(d -> d == h / 24 + 1)) {
-                    maps.add(smokeGrid(model, mapGrid));
+                if (hook != null) {
+                    hook.at(h, model);
                 }
             }
             while (next < releases.size() && releases.get(next).seconds() < t + STEP_SECONDS) {
@@ -418,7 +433,7 @@ public final class SmokeRun {
     }
 
     /** A mediana, dia a dia, do PM2.5 corrigido dos sensores que têm dado naquele dia. */
-    private static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
+    static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
                                                        int days) throws IOException {
         Map<LocalDate, List<Double>> values = new TreeMap<>();
         // um sensor que falha não derruba o mês; só falha o mês se todos falharem
