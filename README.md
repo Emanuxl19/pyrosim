@@ -254,6 +254,26 @@ locais e escolhe de novo, em 2023, as horas de queima por dia (`B`) e as brasas 
 
 ![Set/2026 com o vento da tarde e meia hora de queima por dia](docs/img/vento-tarde-2026-09.png)
 
+**Fase 27 — Fumaça na janela 3D (concluída).** A fumaça do modelo da fase 23 aparece na janela como um véu sobre o
+terreno, nos três quadros (Manaus, 300 km e 2.000 km), no dia do filtro:
+- **O modelo é o mesmo da fase 23:** focos VIIRS do quadrado de 2.000 km, vento do GFS e puffs da base. O campo do
+  dia é a média de 4 grades (0, 6, 12 e 18 h UTC) de 125 × 125 células de 16 km. A escala e o fundo da fase 23
+  passam a concentração para µg/m³. O valor de Manaus continua o exato da fase 23. Contra a tabela de 20 a 26/11/2026
+  dela, seis dias batem, e 24/11 fica na beira do arredondamento.
+- **A conta da grade:** feita ponto a ponto, levava de 775 a 1.082 s por mês. A gaussiana de cada puff, separada em
+  linha e coluna (`PuffModel.addConcentrationGrid`), dá o mesmo campo em 39 a 43 s (novembro) e 46 a 57 s (setembro).
+  Com 4 grades por dia, o véu do mês
+  inteiro fica a menos de 1% da média exata em Manaus. O véu de um dia erra em média de 10% a 15%, e até 54%.
+- **Na janela:**
+  - o cálculo corre em segundo plano, com cache por mês;
+  - a tecla P liga e desliga o véu, e `--smoke=off` abre sem ele;
+  - o painel do fogo mostra a fumaça e o PM2.5 previsto em Manaus, e o cartão de uma célula de 4 km mostra a dela.
+  - Com o cache, o véu fica 2 MB acima no heap (três rodadas de cada).
+
+[O véu, a conta da grade e a memória](docs/fase-27.md).
+
+![A janela em 24/11/2026, com o véu de fumaça](docs/img/fumaca-janela-2026-11-24.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -376,5 +396,5 @@ e roda na CPU.
 24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
 25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).
 26. Vento da tarde: o Rothermel e as brasas com o vento das 12–18 h no lugar da média do dia (concluída).
-27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa.
+27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa (concluída).
 28. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
