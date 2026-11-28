@@ -32,6 +32,28 @@ class SmokeHindcastRunTest {
     }
 
     @Test
+    void cadaLinhaSabeQualPrevisaoEla() {
+        List<SmokeHindcastRun.Row> linhas = SmokeHindcastRun.evaluate(List.of(mes()), 25, 1);
+
+        assertThat(linhas).extracting(SmokeHindcastRun.Row::predictor).containsExactly(
+                ForecastErrors.Predictor.PERSISTENCE, ForecastErrors.Predictor.CLIMATOLOGY,
+                ForecastErrors.Predictor.NOWCAST, ForecastErrors.Predictor.FORECAST_100M,
+                ForecastErrors.Predictor.NO_NEW_FIRES, ForecastErrors.Predictor.ANALYSIS_100M,
+                ForecastErrors.Predictor.ANALYSIS_925, ForecastErrors.Predictor.HYBRID);
+    }
+
+    @Test
+    void osErrosDoTesteSaemComAAntecedencia() {
+        List<SmokeHindcastRun.Row> linhas = SmokeHindcastRun.evaluate(List.of(mes()), 25, 2);
+
+        List<ForecastErrors.Row> erros = SmokeHindcastRun.errors(linhas, 2);
+
+        assertThat(erros).hasSize(linhas.size());
+        assertThat(erros.get(3)).isEqualTo(ForecastErrors.Row.of(2, ForecastErrors.Predictor.FORECAST_100M,
+                linhas.get(3).scores()));
+    }
+
+    @Test
     void cadaLinhaComparaComOMedidoDosDiasComPrevisao() {
         List<SmokeHindcastRun.Row> linhas = SmokeHindcastRun.evaluate(List.of(mes()), 25, 1);
 

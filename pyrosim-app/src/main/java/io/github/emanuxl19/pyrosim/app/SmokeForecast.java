@@ -2,6 +2,7 @@ package io.github.emanuxl19.pyrosim.app;
 
 import io.github.emanuxl19.pyrosim.core.smoke.PuffModel;
 import io.github.emanuxl19.pyrosim.core.smoke.WindField;
+import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -43,8 +44,12 @@ final class SmokeForecast {
     record Result(double[] nowcast, double[][][] forecast) {
     }
 
-    /** Um galho: a fumaça média de cada dia em Manaus e a de cada etiqueta de origem ({@code byTag[dia][etiqueta]}). */
-    record Branch(double[] daily, double[][] byTag) {
+    /**
+     * Um galho: a fumaça média de cada dia em Manaus, a de cada etiqueta de origem ({@code byTag[dia][etiqueta]}) e,
+     * se pedida, a grade de cada dia ({@code fields[dia]}, a média das horas de {@link SmokeMonth#SNAPSHOT_HOURS},
+     * como a janela da fase 27; vazia sem grade).
+     */
+    record Branch(double[] daily, double[][] byTag, float[][] fields) {
     }
 
     private SmokeForecast() {
@@ -78,7 +83,8 @@ final class SmokeForecast {
             int leads = Math.min(LEADS, data.days() - 1 - day);
             for (Variant v : variants) {
                 PuffModel branch = model.copy(winds.of(v, issue));
-                double[] daily = branch(branch, v == Variant.NO_NEW_FIRES ? List.of() : persistent, leads).daily();
+                double[] daily = branch(branch, v == Variant.NO_NEW_FIRES ? List.of() : persistent, leads, null)
+                        .daily();
                 System.arraycopy(daily, 0, forecast[v.ordinal()][day], 0, leads);
             }
         });
@@ -91,6 +97,12 @@ final class SmokeForecast {
      */
     static Branch fromLastDay(SmokeRun.MonthData data, PuffModel.Parameters parameters, WindField forecastWind,
                               boolean newFires) {
+        return fromLastDay(data, parameters, forecastWind, newFires, null);
+    }
+
+    /** O mesmo, com a grade de cada dia previsto em {@code grid} ({@code null}: sem grade). */
+    static Branch fromLastDay(SmokeRun.MonthData data, PuffModel.Parameters parameters, WindField forecastWind,
+                              boolean newFires, GeoGrid grid) {
         int days = data.days();
         // um dia a mais, sem focos: o gancho da meia-noite depois do último dia pega os puffs do fim dele
         SmokeRun.MonthData extended = new SmokeRun.MonthData(data.month(), days + 1, data.releases(), data.wind(),
@@ -101,7 +113,7 @@ final class SmokeForecast {
             if (h == days * 24) {
                 List<SmokeSources.Release> persistent = newFires ? persistentReleases(data.releases(), lastDayStart)
                         : List.of();
-                result[0] = branch(model.copy(forecastWind), persistent, LEADS);
+                result[0] = branch(model.copy(forecastWind), persistent, LEADS, grid);
             }
         });
         return result[0];
@@ -127,13 +139,19 @@ final class SmokeForecast {
 
     /**
      * Anda o galho {@code leads} dias, com o mesmo passo e a mesma ordem do {@link SmokeRun#simulateEachHour} (mede
-     * Manaus no começo de cada hora, depois solta os puffs do passo), e devolve a média de cada dia.
+     * Manaus no começo de cada hora, depois solta os puffs do passo), e devolve a média de cada dia. Com
+     * {@code grid}, a grade das horas de {@link SmokeMonth#SNAPSHOT_HOURS} sai logo depois de medir Manaus, como no
+     * {@link SmokeMonth#compute}; o galho começa à meia-noite UTC, então a hora do galho é a hora UTC.
      */
-    private static Branch branch(PuffModel model, List<SmokeSources.Release> releases, int leads) {
+    private static Branch branch(PuffModel model, List<SmokeSources.Release> releases, int leads, GeoGrid grid) {
         double issue = model.time();
         double[] hourly = new double[leads * 24];
         double[][] byTag = new double[leads][SmokeSources.TAGS];
         double[] tags = new double[SmokeSources.TAGS];
+        float[][] fields = grid == null ? new float[0][] : new float[leads][grid.width() * grid.height()];
+        double[] latitudes = grid == null ? null : SmokeMonth.latitudes(grid);
+        double[] longitudes = grid == null ? null : SmokeMonth.longitudes(grid);
+        double[] c = grid == null ? null : new double[grid.width() * grid.height()];
         double lat = MapPlaces.MANAUS.latitude();
         double lon = MapPlaces.MANAUS.longitude();
         int next = 0;
@@ -146,6 +164,14 @@ final class SmokeForecast {
                 for (int k = 0; k < tags.length; k++) {
                     byTag[hour / 24][k] += tags[k] * 1e6 / 24;
                 }
+                if (grid != null && Arrays.stream(SmokeMonth.SNAPSHOT_HOURS).anyMatch(s -> s == hour % 24)) {
+                    Arrays.fill(c, 0);
+                    model.addConcentrationGrid(latitudes, longitudes, c);
+                    float[] f = fields[hour / 24];
+                    for (int i = 0; i < f.length; i++) {
+                        f[i] += (float) (c[i] * 1e6 / SmokeMonth.SNAPSHOT_HOURS.length);
+                    }
+                }
             }
             while (next < releases.size() && releases.get(next).seconds() < t + SmokeRun.STEP_SECONDS) {
                 SmokeSources.Release r = releases.get(next++);
@@ -156,6 +182,6 @@ final class SmokeForecast {
         if (Math.abs(model.time() - issue - leads * DAY) > 1e-3) {
             throw new IllegalStateException("o galho andou " + (model.time() - issue) + " s");
         }
-        return new Branch(SmokeRun.dailyMeans(hourly), byTag);
+        return new Branch(SmokeRun.dailyMeans(hourly), byTag, fields);
     }
 }

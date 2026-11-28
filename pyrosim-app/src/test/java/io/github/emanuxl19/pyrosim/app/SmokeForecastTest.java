@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.within;
 
 import io.github.emanuxl19.pyrosim.core.smoke.PuffModel;
 import io.github.emanuxl19.pyrosim.core.smoke.WindField;
+import io.github.emanuxl19.pyrosim.geo.GeoGrid;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
@@ -108,6 +110,38 @@ class SmokeForecastTest {
         }
         // toda a fumaça vem da etiqueta do foco
         assertThat(b.byTag()[1][0]).isCloseTo(b.daily()[1], within(b.daily()[1] * 1e-9));
+    }
+
+    @Test
+    void aGradeDeCadaDiaPrevistoEAMediaDasQuatroHorasComoNaJanela() {
+        SmokeRun.MonthData quatro = mesComFogoQueSeRepete(4);
+        GeoGrid grade = SmokeRun.mapGrid();
+        // o fogo se repete e o vento é o mesmo: a grade prevista do dia 5 é a do dia 5 de verdade, na fase 27
+        SmokeMonth real = SmokeMonth.compute(mesComFogoQueSeRepete(5), PuffModel.Parameters.DEFAULT,
+                LocalDate.of(2026, 11, 5));
+
+        SmokeForecast.Branch b = SmokeForecast.fromLastDay(quatro, PuffModel.Parameters.DEFAULT, LESTE, true, grade);
+
+        assertThat(b.fields()).hasNumberOfRows(SmokeForecast.LEADS);
+        float[] esperado = real.field(4);
+        float maximo = 0;
+        for (int i = 0; i < esperado.length; i++) {
+            assertThat(b.fields()[0][i]).as("célula %d", i).isCloseTo(esperado[i], within(esperado[i] * 1e-5f));
+            maximo = Math.max(maximo, esperado[i]);
+        }
+        assertThat(maximo).isPositive();
+    }
+
+    @Test
+    void comAGradeAFumacaEmManausEAMesma() {
+        SmokeRun.MonthData quatro = mesComFogoQueSeRepete(4);
+
+        SmokeForecast.Branch sem = SmokeForecast.fromLastDay(quatro, PuffModel.Parameters.DEFAULT, LESTE, true);
+        SmokeForecast.Branch com = SmokeForecast.fromLastDay(quatro, PuffModel.Parameters.DEFAULT, LESTE, true,
+                SmokeRun.mapGrid());
+
+        assertThat(com.daily()).containsExactly(sem.daily());
+        assertThat(sem.fields()).as("sem grade, nenhum campo").isEmpty();
     }
 
     @Test

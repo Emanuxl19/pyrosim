@@ -123,17 +123,29 @@ final class SmokeMonth {
         };
     }
 
-    /** O mês calculado: os puffs de {@code data} com {@code parameters}, até {@code lastDay}. */
-    static SmokeMonth compute(SmokeRun.MonthData data, PuffModel.Parameters parameters, LocalDate lastDay) {
-        GeoGrid grid = SmokeRun.mapGrid();
+    /** A latitude do centro de cada linha da grade. */
+    static double[] latitudes(GeoGrid grid) {
         double[] latitudes = new double[grid.height()];
         for (int y = 0; y < latitudes.length; y++) {
             latitudes[y] = grid.latitudeOf(y);
         }
+        return latitudes;
+    }
+
+    /** A longitude do centro de cada coluna da grade. */
+    static double[] longitudes(GeoGrid grid) {
         double[] longitudes = new double[grid.width()];
         for (int x = 0; x < longitudes.length; x++) {
             longitudes[x] = grid.longitudeOf(x);
         }
+        return longitudes;
+    }
+
+    /** O mês calculado: os puffs de {@code data} com {@code parameters}, até {@code lastDay}. */
+    static SmokeMonth compute(SmokeRun.MonthData data, PuffModel.Parameters parameters, LocalDate lastDay) {
+        GeoGrid grid = SmokeRun.mapGrid();
+        double[] latitudes = latitudes(grid);
+        double[] longitudes = longitudes(grid);
         float[][] fields = new float[data.days()][grid.width() * grid.height()];
         double[] c = new double[grid.width() * grid.height()];
         SmokeRun.Simulated s = SmokeRun.simulateEachHour(data, parameters, false, (h, model) -> {

@@ -31,13 +31,17 @@ public final class SmokeHindcastRun {
     static final List<YearMonth> MONTHS = months(2024, 2025, 2026);
     /** Os meses do ajuste da fase 23, para a climatologia. */
     static final List<YearMonth> TRAINING = months(2023, 2024, 2025);
+    /** Os erros do ano de teste, na pasta da rodada. */
+    static final String ERRORS_FILE = "previsao-fumaca-erros.csv";
+    /** A pasta padrão da rodada. */
+    static final String OUTPUT = "results/previsao-fumaca";
 
     /** Um mês avaliado: o medido, o agora e os galhos ({@link SmokeForecast.Result#forecast}). */
     record Month(double[] observed, double[] nowcast, double[][][] forecast) {
     }
 
-    /** Uma linha da tabela: o nome da previsão e as medidas. */
-    record Row(String name, SmokeSkill.Scores scores) {
+    /** Uma linha da tabela: o nome da previsão, qual previsão ela é e as medidas. */
+    record Row(String name, ForecastErrors.Predictor predictor, SmokeSkill.Scores scores) {
     }
 
     private SmokeHindcastRun() {
@@ -82,13 +86,17 @@ public final class SmokeHindcastRun {
         List<String> names = new ArrayList<>(List.of("persistencia (medido no dia D)",
                 "climatologia (media dos sensores, 2023-2025)",
                 "agora (o modelo com os focos e o vento reais, fase 23)"));
+        List<ForecastErrors.Predictor> kinds = new ArrayList<>(List.of(ForecastErrors.Predictor.PERSISTENCE,
+                ForecastErrors.Predictor.CLIMATOLOGY, ForecastErrors.Predictor.NOWCAST));
         List<double[]> predictions = new ArrayList<>(List.of(SmokeSkill.concat(persistence),
                 SmokeSkill.concat(climate), SmokeSkill.concat(nowcast)));
         for (int v = 0; v < variants.length; v++) {
             names.add(variants[v].label);
+            kinds.add(predictor(variants[v]));
             predictions.add(SmokeSkill.concat(byVariant.get(v)));
         }
         names.add("hibrida (medido no dia D + mudanca prevista)");
+        kinds.add(ForecastErrors.Predictor.HYBRID);
         predictions.add(SmokeSkill.concat(hybrid));
         // a mesma amostra em todas as linhas: só os dias em que todas as previsões existem
         double[] common = obs.clone();
@@ -101,9 +109,23 @@ public final class SmokeHindcastRun {
         }
         List<Row> rows = new ArrayList<>();
         for (int k = 0; k < names.size(); k++) {
-            rows.add(new Row(names.get(k), SmokeSkill.score(predictions.get(k), common)));
+            rows.add(new Row(names.get(k), kinds.get(k), SmokeSkill.score(predictions.get(k), common)));
         }
         return rows;
+    }
+
+    private static ForecastErrors.Predictor predictor(SmokeForecast.Variant variant) {
+        return switch (variant) {
+            case FORECAST -> ForecastErrors.Predictor.FORECAST_100M;
+            case NO_NEW_FIRES -> ForecastErrors.Predictor.NO_NEW_FIRES;
+            case ANALYSIS_100M -> ForecastErrors.Predictor.ANALYSIS_100M;
+            case PERFECT_WIND -> ForecastErrors.Predictor.ANALYSIS_925;
+        };
+    }
+
+    /** As linhas de uma antecedência como erros para o boletim ({@link ForecastErrors}). */
+    static List<ForecastErrors.Row> errors(List<Row> rows, int lead) {
+        return rows.stream().map(r -> ForecastErrors.Row.of(lead, r.predictor(), r.scores())).toList();
     }
 
     /** A média dos dias com medição. */
@@ -130,7 +152,7 @@ public final class SmokeHindcastRun {
     }
 
     public static void main(String[] args) throws IOException {
-        Path output = Path.of(args.length > 0 ? args[0] : "results/previsao-fumaca");
+        Path output = Path.of(args.length > 0 ? args[0] : OUTPUT);
         Files.createDirectories(output);
         long t0 = System.nanoTime();
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
@@ -184,13 +206,18 @@ public final class SmokeHindcastRun {
 
         record Period(String name, List<Month> months) {
         }
+        List<ForecastErrors.Row> testErrors = new ArrayList<>();
         for (Period period : List.of(new Period("2026 (teste)", test), new Period("2024-2025 (dentro do ajuste)",
                 inSample))) {
             for (int lead = 1; lead <= SmokeForecast.LEADS; lead++) {
                 report.add("");
                 report.add(String.format(Locale.ROOT, "%s, %d dia(s) de antecedencia: dias | erro | vies | r | dias de"
                         + " fumaca medidos | acertos | alarmes falsos", period.name(), lead));
-                for (Row row : evaluate(period.months(), climatology, lead)) {
+                List<Row> rows = evaluate(period.months(), climatology, lead);
+                if (period.months() == test) {
+                    testErrors.addAll(errors(rows, lead));
+                }
+                for (Row row : rows) {
                     SmokeSkill.Scores s = row.scores();
                     report.add(String.format(Locale.ROOT, "  %-55s | %3d | %5.1f | %+5.1f | %5.2f | %2d | %2d | %2d",
                             row.name(), s.days(), s.rmse(), s.bias(), s.r(), s.smokyDays(), s.hits(), s.falseAlarms()));
@@ -201,5 +228,7 @@ public final class SmokeHindcastRun {
         report.add(String.format(Locale.ROOT, "tempo total: %.0f s", (System.nanoTime() - t0) / 1e9));
         report.forEach(System.out::println);
         Files.write(output.resolve("previsao-fumaca.txt"), report, StandardCharsets.UTF_8);
+        // os erros do ano de teste, para o boletim (BulletinRun)
+        ForecastErrors.write(output.resolve(ERRORS_FILE), testErrors);
     }
 }
