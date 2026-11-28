@@ -274,6 +274,25 @@ terreno, nos três quadros (Manaus, 300 km e 2.000 km), no dia do filtro:
 
 ![A janela em 24/11/2026, com o véu de fumaça](docs/img/fumaca-janela-2026-11-24.png)
 
+**Fase 28 — Previsão de fumaça em Manaus (concluída).** A primeira fase da linha de uso prático: o PM2.5 de Manaus
+para os próximos 3 dias, com os focos até ontem e o vento previsto.
+- **O galho:** no fim de cada dia, o modelo de puffs da fase 23 é copiado e anda 3 dias com o vento previsto e com os
+  focos de ontem repetidos. A rodada `:pyrosim-app:smokeforecast` faz a previsão de hoje.
+- **O teste no passado:** `:pyrosim-app:smokehindcast` usa as previsões antigas do GFS, que a Open-Meteo só guarda a
+  100 m, em 2024–2026, e compara com os 16 sensores PurpleAir de Manaus. Em 2026, o ano de teste:
+  - **Para amanhã,** repetir o medido de hoje é quase imbatível (erro de 17,4 µg/m³).
+  - **Para 2 e 3 dias,** o modelo erra menos: 18,8 e 21,6 com o vento previsto a 100 m, contra 24,2 e 27,4 da
+    persistência. Esse vento também acerta mais dias de fumaça (20 e 22 de 32, contra 17 e 15), com mais alarmes
+    falsos (19 contra 13). Com o vento analisado em 925/850 hPa (o melhor caso para os níveis da previsão ao vivo,
+    cujo vento previsto não foi testado), o erro continua menor (21,6 e 23,4), mas os dias de fumaça acertados caem
+    para 9 e 11.
+- **A previsão emitida em 28/11/2026,** com os focos até 26/11 (para 27, 28 e 29/11):
+  - supondo que os focos de 26/11 se repitam, a fumaça viria do leste (97%, de 500 a 1.000 km);
+  - o modelo fica 4 vezes abaixo do medido em 26/11 (30 contra 124 µg/m³), então, para o nível, vale o medido em
+    26/11.
+
+[O teste no passado, os ventos e como ler a previsão](docs/fase-28.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -397,4 +416,6 @@ e roda na CPU.
 25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).
 26. Vento da tarde: o Rothermel e as brasas com o vento das 12–18 h no lugar da média do dia (concluída).
 27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa (concluída).
-28. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
+28. Previsão de fumaça em Manaus para hoje, amanhã e depois: o vento previsto e os focos de ontem, testada no passado contra os sensores e contra "amanhã igual a hoje" (concluída).
+29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça num relatório gerado todo dia.
+30. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
