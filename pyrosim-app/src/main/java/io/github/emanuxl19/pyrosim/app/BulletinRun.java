@@ -120,7 +120,14 @@ public final class BulletinRun {
         for (float[] field : t.withFires().fields()) {
             maps.add(BulletinMap.png(BulletinMap.render(background, grid, field, fires)));
         }
-        List<ForecastErrors.Row> errors = ForecastErrors.read(errorsFile);
+        List<ForecastErrors.Row> errors;
+        try {
+            errors = ForecastErrors.read(errorsFile);
+        } catch (IOException e) {
+            // sem os erros, a página sai sem destaque pelo teste e diz por quê
+            errors = List.of();
+            notes.add("o arquivo dos erros do teste do passado não se lê: " + e.getMessage());
+        }
         Bulletin.Data d = data(t, errors, maps, notes.isEmpty() ? null : String.join("; ", notes));
         String html = Bulletin.html(d);
         Files.createDirectories(output);
@@ -151,7 +158,7 @@ public final class BulletinRun {
                     ForecastErrors.error(errors, l.lead(), p), l.model(), l.noNewFires(), l.hybrid());
         }
         System.out.printf(Locale.ROOT, "%d focos em %s; pagina: %s (%.0f KB); tempo %.0f s%n", d.fires(),
-                t.last().format(DAY), daily.toAbsolutePath(), html.length() / 1024.0,
+                t.last().format(DAY), daily.toAbsolutePath(), Files.size(daily) / 1024.0,
                 (System.nanoTime() - t0) / 1e9);
     }
 }

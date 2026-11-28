@@ -94,20 +94,29 @@ final class ForecastErrors {
         Files.write(file, lines, StandardCharsets.UTF_8);
     }
 
-    /** As linhas do arquivo; nenhuma se ele não existe (o teste do passado ainda não rodou). */
+    /**
+     * As linhas do arquivo; nenhuma se ele não existe (o teste do passado ainda não rodou). Uma linha que não se lê (o
+     * arquivo estragado ou de outra versão) vira {@link IOException} com o número e o texto dela.
+     */
     static List<Row> read(Path file) throws IOException {
         if (!Files.exists(file)) {
             return List.of();
         }
         List<Row> rows = new ArrayList<>();
-        for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
             if (line.isBlank() || line.equals(HEADER)) {
                 continue;
             }
             String[] f = line.split(",");
-            rows.add(new Row(Integer.parseInt(f[0]), Predictor.valueOf(f[1]), Double.parseDouble(f[2]),
-                    Double.parseDouble(f[3]), Double.parseDouble(f[4]), Integer.parseInt(f[5]),
-                    Integer.parseInt(f[6]), Integer.parseInt(f[7]), Integer.parseInt(f[8])));
+            try {
+                rows.add(new Row(Integer.parseInt(f[0]), Predictor.valueOf(f[1]), Double.parseDouble(f[2]),
+                        Double.parseDouble(f[3]), Double.parseDouble(f[4]), Integer.parseInt(f[5]),
+                        Integer.parseInt(f[6]), Integer.parseInt(f[7]), Integer.parseInt(f[8])));
+            } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {
+                throw new IOException("linha " + (i + 1) + " de " + file + " não se lê: " + line, e);
+            }
         }
         return rows;
     }

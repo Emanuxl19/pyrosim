@@ -116,20 +116,23 @@ class SmokeForecastTest {
     void aGradeDeCadaDiaPrevistoEAMediaDasQuatroHorasComoNaJanela() {
         SmokeRun.MonthData quatro = mesComFogoQueSeRepete(4);
         GeoGrid grade = SmokeRun.mapGrid();
-        // o fogo se repete e o vento é o mesmo: a grade prevista do dia 5 é a do dia 5 de verdade, na fase 27
-        SmokeMonth real = SmokeMonth.compute(mesComFogoQueSeRepete(5), PuffModel.Parameters.DEFAULT,
-                LocalDate.of(2026, 11, 5));
+        // o fogo se repete e o vento é o mesmo: a grade prevista dos dias 5, 6 e 7 é a deles de verdade, na fase 27
+        SmokeMonth real = SmokeMonth.compute(mesComFogoQueSeRepete(7), PuffModel.Parameters.DEFAULT,
+                LocalDate.of(2026, 11, 7));
 
         SmokeForecast.Branch b = SmokeForecast.fromLastDay(quatro, PuffModel.Parameters.DEFAULT, LESTE, true, grade);
 
         assertThat(b.fields()).hasNumberOfRows(SmokeForecast.LEADS);
-        float[] esperado = real.field(4);
-        float maximo = 0;
-        for (int i = 0; i < esperado.length; i++) {
-            assertThat(b.fields()[0][i]).as("célula %d", i).isCloseTo(esperado[i], within(esperado[i] * 1e-5f));
-            maximo = Math.max(maximo, esperado[i]);
+        for (int k = 0; k < SmokeForecast.LEADS; k++) {
+            float[] esperado = real.field(4 + k);
+            float maximo = 0;
+            for (int i = 0; i < esperado.length; i++) {
+                assertThat(b.fields()[k][i]).as("dia %d, célula %d", k + 1, i)
+                        .isCloseTo(esperado[i], within(esperado[i] * 1e-5f));
+                maximo = Math.max(maximo, esperado[i]);
+            }
+            assertThat(maximo).as("dia %d", k + 1).isPositive();
         }
-        assertThat(maximo).isPositive();
     }
 
     @Test

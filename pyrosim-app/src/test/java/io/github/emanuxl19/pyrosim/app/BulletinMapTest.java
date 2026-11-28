@@ -121,6 +121,36 @@ class BulletinMapTest {
     }
 
     @Test
+    void aOpacidadeEBilinearEntreOsCentrosComoNoSombreador() {
+        // coluna 10 com 200 e coluna 11 com 100, em todas as linhas
+        byte[] veu = new byte[GRADE.width() * GRADE.height()];
+        for (int y = 0; y < GRADE.height(); y++) {
+            veu[y * GRADE.width() + 10] = (byte) 200;
+            veu[y * GRADE.width() + 11] = (byte) 100;
+        }
+        double lat = GRADE.latitudeOf(50);
+
+        assertThat(BulletinMap.opacityAt(GRADE, veu, lat, GRADE.longitudeOf(10.5)))
+                .as("no meio dos dois centros, a média").isCloseTo(150 / 255.0, within(1e-9));
+        assertThat(BulletinMap.opacityAt(GRADE, veu, lat, GRADE.longitudeOf(10.25)))
+                .isCloseTo(175 / 255.0, within(1e-9));
+        assertThat(BulletinMap.opacityAt(GRADE, veu, lat, GRADE.longitudeOf(10)))
+                .as("no centro, o valor da célula").isCloseTo(200 / 255.0, within(1e-9));
+    }
+
+    @Test
+    void foraDaGradeAOpacidadeEZeroEMeiaCelulaParaDentroFicaAPrimeira() {
+        byte[] veu = new byte[GRADE.width() * GRADE.height()];
+        Arrays.fill(veu, (byte) 255);
+        double lat = GRADE.latitudeOf(50);
+
+        assertThat(BulletinMap.opacityAt(GRADE, veu, lat, GRADE.longitudeOf(-0.6))).isZero();
+        assertThat(BulletinMap.opacityAt(GRADE, veu, lat, GRADE.longitudeOf(-0.4))).isEqualTo(1);
+        assertThat(BulletinMap.opacityAt(GRADE, veu, GRADE.latitudeOf(GRADE.height() - 0.4), GRADE.longitudeOf(3)))
+                .isZero();
+    }
+
+    @Test
     void oNomePertoDaBordaDaDireitaVaiDoOutroLadoDoPonto() {
         MapPlaces.Place altamira = BulletinMap.CITIES.stream().filter(p -> p.name().equals("Altamira")).findFirst()
                 .orElseThrow();

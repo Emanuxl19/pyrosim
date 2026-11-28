@@ -1,6 +1,7 @@
 package io.github.emanuxl19.pyrosim.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.github.emanuxl19.pyrosim.app.ForecastErrors.Pick;
 import io.github.emanuxl19.pyrosim.app.ForecastErrors.Predictor;
@@ -73,6 +74,17 @@ class ForecastErrorsTest {
         ForecastErrors.write(arquivo, TESTE);
 
         assertThat(ForecastErrors.read(arquivo)).containsExactlyElementsOf(TESTE);
+    }
+
+    @Test
+    void umArquivoEstragadoDizALinha(@TempDir Path pasta) throws IOException {
+        Path arquivo = pasta.resolve("erros.csv");
+        ForecastErrors.write(arquivo, TESTE.subList(0, 2));
+        java.nio.file.Files.writeString(arquivo, "1,VENTO_VELHO,1,2,3,4,5,6,7\n",
+                java.nio.file.StandardOpenOption.APPEND);
+
+        assertThatThrownBy(() -> ForecastErrors.read(arquivo)).isInstanceOf(IOException.class)
+                .hasMessageContaining("linha 4").hasMessageContaining("VENTO_VELHO");
     }
 
     @Test

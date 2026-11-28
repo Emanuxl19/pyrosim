@@ -161,7 +161,8 @@ final class Bulletin {
                 .append(" repetido), o modelo e a híbrida (o medido mais a mudança que o modelo prevê). O erro é a ")
                 .append("raiz do erro quadrático médio. O do modelo é o maior entre os dois ventos testados, o ")
                 .append("previsto a 100 m e o analisado em 925/850 hPa: o vento previsto em 925/850 hPa, usado ")
-                .append("aqui, não tem previsão antiga para testar.</p>\n");
+                .append("aqui, não tem previsão antiga para testar. O da híbrida é o do teste com o vento previsto a ")
+                .append("100 m.</p>\n");
         h.append("<div class=\"card scroll\"><table><thead><tr><th>dia</th><th>modelo (focos de ").append(last)
                 .append(" repetidos)</th><th>sem focos novos</th><th>híbrida</th><th>persistência</th></tr>")
                 .append("</thead><tbody>\n");
@@ -332,12 +333,18 @@ final class Bulletin {
         }
         double[] refs = {SmokeSkill.SMOKY, AirQuality.BRAZIL_STANDARD};
         String[] refLabels = {"35,5 · ruim para grupos sensíveis", "50 · padrão brasileiro de 24 h"};
+        double[] refYs = new double[refs.length];
         for (int k = 0; k < refs.length; k++) {
-            double y = top + plotH * (1 - refs[k] / yMax);
+            refYs[k] = top + plotH * (1 - refs[k] / yMax);
+        }
+        // com a escala alta, as duas linhas ficam perto: o rótulo do 35,5 desce para baixo da linha dele
+        boolean below = refYs[0] - refYs[1] < 18;
+        for (int k = 0; k < refs.length; k++) {
+            double y = refYs[k];
             s.append(String.format(Locale.ROOT, "<line class=\"ref\" x1=\"%d\" x2=\"%.1f\" y1=\"%.1f\" y2=\"%.1f\"/>",
                     left, left + plotW, y, y));
             s.append(String.format(Locale.ROOT, "<text class=\"reflabel\" x=\"%d\" y=\"%.1f\">%s</text>", left + 4,
-                    y - 4, refLabels[k]));
+                    k == 0 && below ? y + 15 : y - 4, refLabels[k]));
         }
         for (int i = 0; i < n; i++) {
             s.append(String.format(Locale.ROOT, "<text x=\"%.1f\" y=\"%d\" text-anchor=\"middle\">%s</text>", xs[i],

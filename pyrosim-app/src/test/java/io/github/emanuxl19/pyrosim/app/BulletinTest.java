@@ -129,6 +129,36 @@ class BulletinTest {
         assertThat(html).contains(Bulletin.NO_ERRORS);
     }
 
+    /** A altura (y) dos números achados por {@code regex} no SVG, na ordem. */
+    private static List<Double> alturas(String svg, String regex) {
+        List<Double> ys = new ArrayList<>();
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(regex).matcher(svg);
+        while (m.find()) {
+            ys.add(Double.parseDouble(m.group(1)));
+        }
+        return ys;
+    }
+
+    @Test
+    void comFumacaForteOsRotulosDe35E50NaoSeEncostam() {
+        String forte = Bulletin.chart(List.of(new Bulletin.Recent(ULTIMO.minusDays(1), 380, 30),
+                new Bulletin.Recent(ULTIMO, 400, 40)));
+        String normal = Bulletin.chart(dados(124, 30, ERROS, null).recent());
+
+        for (String svg : List.of(forte, normal)) {
+            List<Double> linhas = alturas(svg, "<line class=\"ref\" x1=\"\\d+\" x2=\"[\\d.]+\" y1=\"([\\d.]+)\"");
+            List<Double> rotulos = alturas(svg, "<text class=\"reflabel\" x=\"\\d+\" y=\"([\\d.]+)\">");
+            assertThat(linhas).hasSize(2);
+            assertThat(rotulos).hasSize(2);
+            assertThat(rotulos.get(0) - rotulos.get(1)).as("35,5 abaixo do 50, com folga").isGreaterThanOrEqualTo(18);
+            assertThat(rotulos.get(1)).as("o do 50 fica em cima da linha").isLessThan(linhas.get(1));
+        }
+        // com as linhas longe (escala até 150), o rótulo do 35,5 também fica em cima da linha dele
+        List<Double> linhas = alturas(normal, "<line class=\"ref\" x1=\"\\d+\" x2=\"[\\d.]+\" y1=\"([\\d.]+)\"");
+        assertThat(alturas(normal, "<text class=\"reflabel\" x=\"\\d+\" y=\"([\\d.]+)\">").get(0))
+                .isLessThan(linhas.get(0));
+    }
+
     @Test
     void oGraficoTemAsDuasSeriesEAsMarcas() {
         String svg = Bulletin.chart(dados(124, 30, ERROS, null).recent());
