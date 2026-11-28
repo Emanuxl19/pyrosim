@@ -44,6 +44,12 @@ public final class UpperWind {
 
     /** O pedido de todos os pontos da grade, do sul para o norte e do oeste para o leste, num período. */
     static String url(Lattice lattice, LocalDate start, LocalDate end) {
+        String[] coordinates = coordinates(lattice);
+        return String.format(Locale.ROOT, URL, coordinates[0], coordinates[1], start, end);
+    }
+
+    /** As latitudes e as longitudes dos pontos, separadas por vírgula, na ordem da resposta. */
+    static String[] coordinates(Lattice lattice) {
         StringJoiner lats = new StringJoiner(",");
         StringJoiner lons = new StringJoiner(",");
         for (int r = 0; r < lattice.rows(); r++) {
@@ -52,7 +58,7 @@ public final class UpperWind {
                 lons.add(String.format(Locale.ROOT, "%.2f", lattice.longitude(c)));
             }
         }
-        return String.format(Locale.ROOT, URL, lats, lons, start, end);
+        return new String[] {lats.toString(), lons.toString()};
     }
 
     /**
@@ -69,6 +75,14 @@ public final class UpperWind {
 
     /** Monta o campo a partir da resposta: um objeto por ponto, na ordem do {@link #url}. */
     static LatticeWind parse(String json, Lattice lattice) {
+        return parse(json, lattice, LEVELS);
+    }
+
+    /**
+     * O mesmo com outras variáveis: o campo é a média de {@code wind_speed_<nível>} e {@code wind_direction_<nível>}
+     * dos níveis com dado em cada hora ("850hPa", "100m_previous_day2"...).
+     */
+    static LatticeWind parse(String json, Lattice lattice, String[] levelNames) {
         List<String> points = OpenMeteoJson.locations(json);
         if (points.size() != lattice.points()) {
             throw new IllegalArgumentException("a resposta tem " + points.size() + " pontos, e a grade pede "
@@ -81,7 +95,7 @@ public final class UpperWind {
             double[] e = new double[hours];
             double[] n = new double[hours];
             int[] levels = new int[hours];
-            for (String level : LEVELS) {
+            for (String level : levelNames) {
                 List<String> speed = OpenMeteoJson.array(points.get(p), "hourly", "wind_speed_" + level);
                 List<String> from = OpenMeteoJson.array(points.get(p), "hourly", "wind_direction_" + level);
                 for (int h = 0; h < hours; h++) {
