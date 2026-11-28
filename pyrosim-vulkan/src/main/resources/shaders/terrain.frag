@@ -7,10 +7,14 @@ layout(set = 0, binding = 0) uniform Frame {
     vec4 eye;
 } frame;
 
-// camada desenhada: x, y = largura e altura da grade; z = opções (bit 0: pode mostrar o observado; bit 1: sem fogo;
-// bit 2: superfície com as ruas do OpenStreetMap; bit 3: estado com os focos como calor, 128 + 64 hoje + contagem)
+// camada desenhada (LayerConstants): grid.x, y = largura e altura da grade; grid.z = opções (bit 0: pode mostrar o
+// observado; bit 1: sem fogo; bit 2: superfície com as ruas do OpenStreetMap; bit 3: estado com os focos como calor,
+// 128 + 64 hoje + contagem; bit 4: véu de fumaça); smokeMap = onde a célula cai na grade da fumaça (x = ax·x + bx,
+// y = ay·y + by); smokeGrid.x, y = largura e altura da grade da fumaça
 layout(push_constant) uniform Layer {
     vec4 grid;
+    vec4 smokeMap;
+    vec4 smokeGrid;
 } layer;
 
 // estado da simulação: um byte por célula, quatro células por uint (little-endian)
@@ -23,6 +27,12 @@ layout(std430, set = 0, binding = 1) readonly buffer State {
 layout(std430, set = 0, binding = 2) readonly buffer Surface {
     uint words[];
 } surface;
+
+// véu de fumaça do modelo da fase 23 (SmokeVeil): opacidade de 0 a 255 por célula da grade da fumaça, a mesma para
+// todas as camadas, quatro células por uint
+layout(std430, set = 0, binding = 3) readonly buffer Smoke {
+    uint words[];
+} smoke;
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec2 vCell;
@@ -56,6 +66,9 @@ const vec3 ROOFS[4] = vec3[4](
     vec3(0.62, 0.38, 0.30),
     vec3(0.80, 0.78, 0.74));
 const uint OBSERVED_BIT = 128u;
+// cinza acastanhado da fumaça de queimada
+const vec3 SMOKE = vec3(0.66, 0.63, 0.58);
+const uint SMOKE_OPTION = 16u;
 
 // cores próximas das naturais para as classes do WorldCover (índice = classe / 10; 10 = mangue, 11 = musgo)
 const vec3 COVER[12] = vec3[12](
@@ -83,6 +96,34 @@ float cellNoise(ivec2 cell) {
     uint h = uint(cell.x) * 374761393u + uint(cell.y) * 668265263u;
     h = (h ^ (h >> 13u)) * 1274126177u;
     return float(h & 0xFFFFu) / 65535.0;
+}
+
+float smokeByte(ivec2 cell) {
+    uint index = uint(cell.y * int(layer.smokeGrid.x) + cell.x);
+    return float((smoke.words[index >> 2] >> ((index & 3u) * 8u)) & 0xFFu) / 255.0;
+}
+
+// opacidade do véu no fragmento: bilinear entre os centros das células da grade da fumaça; fora dela, nada
+float smokeOpacity() {
+    if ((uint(layer.grid.z) & SMOKE_OPTION) == 0u) {
+        return 0.0;
+    }
+    vec2 p = vec2(vCell.x * layer.smokeMap.x + layer.smokeMap.y, vCell.y * layer.smokeMap.z + layer.smokeMap.w);
+    vec2 last = layer.smokeGrid.xy - 1.0;
+    if (any(lessThan(p, vec2(-0.5))) || any(greaterThan(p, last + 0.5))) {
+        return 0.0;
+    }
+    p = clamp(p, vec2(0.0), last);
+    ivec2 c0 = ivec2(floor(p));
+    ivec2 c1 = min(c0 + 1, ivec2(last));
+    vec2 f = p - vec2(c0);
+    float south = mix(smokeByte(c0), smokeByte(ivec2(c1.x, c0.y)), f.x);
+    float north = mix(smokeByte(ivec2(c0.x, c1.y)), smokeByte(c1), f.x);
+    return mix(south, north, f.y);
+}
+
+vec3 withSmoke(vec3 color) {
+    return mix(color, SMOKE, smokeOpacity());
 }
 
 vec3 withHaze(vec3 color) {
@@ -117,7 +158,7 @@ void main() {
         vec3 toEye = normalize(frame.eye.xyz - vWorld);
         float sparkle = pow(max(dot(reflect(-light, vec3(0.0, 1.0, 0.0)), toEye), 0.0), 40.0);
         vec3 water = COVER[WATER] * (0.95 + 0.1 * noise) + vec3(0.55, 0.60, 0.62) * sparkle * 0.6;
-        outColor = vec4(withHaze(water), 1.0);
+        outColor = vec4(withHaze(withSmoke(water)), 1.0);
         return;
     }
 
@@ -167,18 +208,20 @@ void main() {
 
     if ((options & 8u) != 0u && s >= 128u) {
         // focos do filtro numa célula do anel de 2.000 km (FociHeat): do vermelho escuro (1 foco) ao amarelo (63 ou
-        // mais), por cima do terreno; os de hoje puxam para a cor do fogo e tremulam
+        // mais), por cima do terreno e do véu de fumaça; os de hoje puxam para a cor do fogo e tremulam
         float t = log(1.0 + float(s & 63u)) / log(64.0);
         vec3 heat = mix(vec3(0.55, 0.08, 0.04), vec3(1.0, 0.86, 0.25), t);
         if ((s & 64u) != 0u) {
             float flicker = 0.85 + 0.15 * sin(frame.params.x * 7.0 + float(cell.x) * 1.3 + float(cell.y) * 2.1);
             heat = mix(heat, FIRE, 0.4) * flicker * 1.15;
         }
-        outColor = vec4(withHaze(mix(color, clamp(heat, 0.0, 1.0), 0.6 + 0.35 * t)), 1.0);
+        outColor = vec4(withHaze(mix(withSmoke(color), clamp(heat, 0.0, 1.0), 0.6 + 0.35 * t)), 1.0);
         return;
     }
+    color = withSmoke(color);
 
-    // só visual: o calor da frente avermelha as células vizinhas, senão a frente (uma célula) some de longe
+    // só visual: o calor da frente avermelha as células vizinhas, senão a frente (uma célula) some de longe; vai por
+    // cima do véu, como o fogo
     bool nearFire = false;
     for (int dy = (options & 2u) != 0u ? 2 : -1; dy <= 1; dy++) {
         for (int dx = -1; dx <= 1; dx++) {

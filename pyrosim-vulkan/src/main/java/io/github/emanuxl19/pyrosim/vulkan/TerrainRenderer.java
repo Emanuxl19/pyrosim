@@ -52,6 +52,8 @@ public final class TerrainRenderer implements AutoCloseable {
     private final DeviceBuffer vertexBuffer;
     private final DeviceBuffer indexBuffer;
     private final DeviceBuffer surfaceBuffer;
+    /** O véu de fumaça (binding 3): um byte de opacidade por célula da grade da fumaça, o mesmo em todas as camadas. */
+    private final DeviceBuffer smokeBuffer;
     private final OverlayRenderer overlay;
     private final long descriptorSetLayout;
     private final long pipelineLayout;
@@ -92,6 +94,11 @@ public final class TerrainRenderer implements AutoCloseable {
     /** Bit 3: o estado da camada tem os focos como calor (byte 128, mais 64 se for de hoje, mais a contagem). */
     private static final int LAYER_HEAT = 8;
     private int osmOption;
+    private boolean smokeVisible;
+    private int smokeWidth;
+    private int smokeHeight;
+    /** Onde as células de cada camada caem na grade da fumaça: a principal e as de contexto, na ordem. */
+    private final float[][] smokeTransforms = new float[1 + MAX_CONTEXT_LAYERS][];
 
     private final List<ContextLayer> contexts = new ArrayList<>();
 
@@ -126,6 +133,9 @@ public final class TerrainRenderer implements AutoCloseable {
         ByteBuffer surfaceBytes = BufferUtils.createByteBuffer((cellCount + 3) / 4 * 4);
         surfaceBytes.put(0, surface);
         this.surfaceBuffer = ctx.createDeviceLocalBuffer(surfaceBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        // sem fumaça até o primeiro updateSmoke: tudo zero
+        this.smokeBuffer = ctx.createDeviceLocalBuffer(BufferUtils.createByteBuffer(LayerConstants.SMOKE_CAPACITY),
+                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 
         this.descriptorSetLayout = createDescriptorSetLayout();
         this.pipelineLayout = createPipelineLayout();
@@ -193,6 +203,38 @@ public final class TerrainRenderer implements AutoCloseable {
             throw new IllegalArgumentException("o estado precisa de um byte por célula: " + state.length);
         }
         copyToDevice(paddedBytes(state), c.state());
+    }
+
+    /**
+     * Troca o véu de fumaça: um byte de opacidade (0 a 255) por célula da grade da fumaça, {@code y * largura + x}.
+     * Espera a GPU terminar os quadros em andamento antes de copiar.
+     */
+    public void updateSmoke(byte[] opacity, int width, int height) {
+        LayerConstants.checkSmoke(opacity, width, height);
+        copyToDevice(paddedBytes(opacity), smokeBuffer);
+        smokeWidth = width;
+        smokeHeight = height;
+    }
+
+    /** Mostra ou esconde o véu de fumaça em todas as camadas que têm transformação. */
+    public void setSmokeVisible(boolean visible) {
+        smokeVisible = visible;
+    }
+
+    /**
+     * Onde as células de uma camada caem na grade da fumaça: {ax, bx, ay, by}, com x da fumaça = ax · x + bx. A camada
+     * −1 é a principal; de 0 em diante, as de contexto, na ordem do {@link #addContextLayer}.
+     */
+    public void setSmokeTransform(int layer, float[] transform) {
+        smokeTransforms[layer + 1] = transform.clone();
+    }
+
+    /** O push constant de uma camada, com o véu só se ele estiver ligado e a camada tiver transformação. */
+    private float[] layerConstants(int layer, int width, int height, int options) {
+        float[] transform = smokeTransforms[layer + 1];
+        boolean smoke = smokeVisible && transform != null && smokeWidth > 0;
+        return LayerConstants.of(width, height, options | (smoke ? LayerConstants.SMOKE : 0), transform, smokeWidth,
+                smokeHeight);
     }
 
     /** Os bytes com o tamanho arredondado para palavras de 4 bytes, como o shader lê. */
@@ -397,11 +439,13 @@ public final class TerrainRenderer implements AutoCloseable {
         vkCmdSetScissor(cmd, 0, scissor);
 
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-        for (ContextLayer context : contexts) {
+        for (int layer = 0; layer < contexts.size(); layer++) {
+            ContextLayer context = contexts.get(layer);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
                     stack.longs(context.descriptorSets()[currentFrame]), null);
             vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                    stack.floats(context.width(), context.height(), context.options() | osmOption, 0f));
+                    stack.floats(layerConstants(layer, context.width(), context.height(),
+                            context.options() | osmOption)));
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(context.vertices().handle()), stack.longs(0));
             vkCmdBindIndexBuffer(cmd, context.indices().handle(), 0, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(cmd, context.indexCount(), 1, 0, 0, 0);
@@ -409,7 +453,7 @@ public final class TerrainRenderer implements AutoCloseable {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
                 stack.longs(frame.descriptorSet), null);
         vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-                stack.floats(gridWidth, gridHeight, LAYER_OBSERVED | osmOption, 0f));
+                stack.floats(layerConstants(-1, gridWidth, gridHeight, LAYER_OBSERVED | osmOption)));
         vkCmdBindVertexBuffers(cmd, 0, stack.longs(vertexBuffer.handle()), stack.longs(0));
         vkCmdBindIndexBuffer(cmd, indexBuffer.handle(), 0, VK_INDEX_TYPE_UINT32);
         vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
@@ -585,7 +629,7 @@ public final class TerrainRenderer implements AutoCloseable {
 
     private long createDescriptorSetLayout() {
         try (MemoryStack stack = stackPush()) {
-            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(3, stack);
+            VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(4, stack);
             bindings.get(0).binding(0)
                     .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
                     .descriptorCount(1)
@@ -595,6 +639,10 @@ public final class TerrainRenderer implements AutoCloseable {
                     .descriptorCount(1)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             bindings.get(2).binding(2)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
+                    .descriptorCount(1)
+                    .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+            bindings.get(3).binding(3)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
                     .descriptorCount(1)
                     .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
@@ -608,9 +656,10 @@ public final class TerrainRenderer implements AutoCloseable {
 
     private long createPipelineLayout() {
         try (MemoryStack stack = stackPush()) {
-            // tamanho da grade e opções da camada: a principal e a de contexto usam o mesmo pipeline
+            // tamanho da grade, opções e fumaça da camada (LayerConstants): a principal e as de contexto usam o mesmo
+            // pipeline
             VkPushConstantRange.Buffer push = VkPushConstantRange.calloc(1, stack);
-            push.get(0).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(0).size(4 * Float.BYTES);
+            push.get(0).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(0).size(LayerConstants.FLOATS * Float.BYTES);
             VkPipelineLayoutCreateInfo info = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                     .pSetLayouts(stack.longs(descriptorSetLayout))
                     .pPushConstantRanges(push);
@@ -626,7 +675,8 @@ public final class TerrainRenderer implements AutoCloseable {
             // um conjunto por quadro para cada camada (a principal e as de contexto)
             int layers = 1 + MAX_CONTEXT_LAYERS;
             sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(layers * FRAMES_IN_FLIGHT);
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * layers * FRAMES_IN_FLIGHT);
+            // estado, superfície e fumaça
+            sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(3 * layers * FRAMES_IN_FLIGHT);
             VkDescriptorPoolCreateInfo info = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
                     .maxSets(layers * FRAMES_IN_FLIGHT)
                     .pPoolSizes(sizes);
@@ -780,13 +830,17 @@ public final class TerrainRenderer implements AutoCloseable {
             stateInfo.get(0).buffer(state.handle()).range(VK_WHOLE_SIZE);
             VkDescriptorBufferInfo.Buffer surfaceInfo = VkDescriptorBufferInfo.calloc(1, stack);
             surfaceInfo.get(0).buffer(surface.handle()).range(VK_WHOLE_SIZE);
-            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
+            VkDescriptorBufferInfo.Buffer smokeInfo = VkDescriptorBufferInfo.calloc(1, stack);
+            smokeInfo.get(0).buffer(smokeBuffer.handle()).range(VK_WHOLE_SIZE);
+            VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
             writes.get(0).sType$Default().dstSet(descriptorSet).dstBinding(0).descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).pBufferInfo(uniformInfo);
             writes.get(1).sType$Default().dstSet(descriptorSet).dstBinding(1).descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(stateInfo);
             writes.get(2).sType$Default().dstSet(descriptorSet).dstBinding(2).descriptorCount(1)
                     .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(surfaceInfo);
+            writes.get(3).sType$Default().dstSet(descriptorSet).dstBinding(3).descriptorCount(1)
+                    .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).pBufferInfo(smokeInfo);
             vkUpdateDescriptorSets(ctx.device, writes, null);
             return descriptorSet;
         }
@@ -824,5 +878,6 @@ public final class TerrainRenderer implements AutoCloseable {
         vertexBuffer.destroy(ctx.device);
         indexBuffer.destroy(ctx.device);
         surfaceBuffer.destroy(ctx.device);
+        smokeBuffer.destroy(ctx.device);
     }
 }
