@@ -148,6 +148,24 @@ class SmokeForecastTest {
     }
 
     @Test
+    void comAQueimaPeloCicloDoDiaAPersistenciaRepeteAJanelaDoUltimoDia() {
+        // um foco às 17:30 UTC do dia 0 e outro às 17:30 UTC do dia 1 (o último), espalhados pelo ciclo do dia
+        List<SmokeSources.Release> espalhados = SmokeSources.diurnal(List.of(
+                new SmokeSources.Release(17.5 * 3600, 0, 0, 1, 0),
+                new SmokeSources.Release(86_400 + 17.5 * 3600, 0, 0, 1, 1)));
+
+        List<SmokeSources.Release> repetidos = SmokeForecast.persistentReleases(espalhados, 86_400);
+
+        // a janela do dia 1 tem as caudas do foco do dia 0 (29,5 e 35,5 h) e o começo do foco do dia 1 (41,5 e 47,5 h);
+        // as caudas do foco do dia 1 (53,5 e 59,5 h) caem depois dela e ficam de fora
+        assertThat(repetidos).hasSize(12);
+        assertThat(repetidos.subList(0, 4)).extracting(SmokeSources.Release::seconds).containsExactly(
+                (29.5 + 24) * 3600, (35.5 + 24) * 3600, (41.5 + 24) * 3600, (47.5 + 24) * 3600);
+        assertThat(repetidos.subList(0, 4)).extracting(SmokeSources.Release::tag).containsExactly(0, 0, 1, 1);
+        assertThat(repetidos.get(11).seconds()).isEqualTo((47.5 + 72) * 3600);
+    }
+
+    @Test
     void aPrevisaoDoUltimoDiaSemFocosNovosSoTemAFumacaNoAr() {
         SmokeRun.MonthData quatro = mesComFogoQueSeRepete(4);
 

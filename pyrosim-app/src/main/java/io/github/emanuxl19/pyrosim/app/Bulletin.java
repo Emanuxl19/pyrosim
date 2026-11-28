@@ -23,7 +23,7 @@ final class Bulletin {
     /** Abaixo disso, a parte de um setor ou de uma faixa de distância não aparece. */
     private static final double SHOWN_SHARE = 0.05;
 
-    /** Um dia que passou: a mediana dos sensores e o modelo da fase 23, em PM2.5 (µg/m³); NaN sem medição. */
+    /** Um dia que passou: a mediana dos sensores e o modelo com o que aconteceu, em PM2.5 (µg/m³); NaN sem medição. */
     record Recent(LocalDate date, double measured, double model) {
     }
 
