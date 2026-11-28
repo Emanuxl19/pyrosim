@@ -310,6 +310,23 @@ usuário decidir; o comando está no documento.
 
 [A página, as regras do destaque e do aviso, e os limites](docs/fase-29.md).
 
+**Fase 30 — Episódios fortes (concluída).** Nos dias de muita fumaça, o modelo fica bem abaixo dos sensores. A
+`:pyrosim-app:episodes` testou no passado três causas, cada uma com duas calibrações, com a regra de escolha fixada
+antes. Em 2026, o teste:
+- **(a) A camada de mistura do dia** (a camada limite do ERA5 em Manaus) piorou a correlação (0,63 para 0,43).
+- **(b) Uma calibração que não encolhe os dias fortes** (eixo maior reduzido) quase dobrou os dias de fumaça
+  acertados, com mais alarmes falsos.
+- **(c) A queima pelo ciclo do dia** (cada foco solta 4 puffs ao longo de 24 h) subiu a correlação de 0,63 para 0,75,
+  mas em 2023–2025 quase nada mudou.
+
+A regra escolheu (c) com (b), mas no teste do passado da previsão ela piorou a previsão de 2 e 3 dias (a escala do eixo
+maior dobra o viés da previsão). Por escolha do usuário, testou-se (c) com a calibração de antes: nos mesmos dias, o
+erro do destaque do boletim foi de 22,9 e 24,5 para 22,2 e 24,4 µg/m³, e ela entrou no boletim por não piorar (não é
+a ganhadora da regra, e a diferença é quase nenhuma). Os dias fortes continuam abaixo (em 27/11, 51 contra 127 µg/m³
+dos sensores).
+
+[As três causas, a regra, a previsão com cada modelo e as decisões tomadas depois de ver](docs/fase-30.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -435,4 +452,5 @@ e roda na CPU.
 27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa (concluída).
 28. Previsão de fumaça em Manaus para hoje, amanhã e depois: o vento previsto e os focos de ontem, testada no passado contra os sensores e contra "amanhã igual a hoje" (concluída).
 29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça numa página gerada todo dia (concluída).
-30. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
+30. Episódios fortes: três causas testadas no passado contra os sensores (a camada de mistura do dia, uma calibração que não encolhe os dias fortes e a queima pelo ciclo do dia); entrou a queima pelo ciclo do dia (concluída).
+31. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
