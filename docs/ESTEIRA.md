@@ -166,3 +166,7 @@ declaram hooks nem configuram MCP.
 | PIT (mutação automática) | os mutantes são escolhidos a mão em cada fase, pelos testes que passaram de primeira; o PIT com o JUnit 6 e o TornadoVM não foi testado |
 | Testes de integração (Failsafe) | as rodadas com dados reais são as integrações; são longas demais para o build |
 | OWASP Dependency-Check | baixa a base do NVD (centenas de MB); fica pendente de decisão |
+
+Na fase 30, o gate passou de primeira (612 testes, 2 min 19 s), e nenhum limite foi baixado. Depois, a catraca subiu:
+app 32% de linhas e 31% de branches (medidos 32,1% e 32,0%), geo 83% de linhas (medido 83,1%; branches 76,9%, o
+limite fica em 76%).
