@@ -235,6 +235,45 @@ dois anos. [A física, a escolha de `B` e as sensibilidades](docs/fase-24.md).
 
 ![As brasas em set/2026, com as ruas sem combustível](docs/img/brasas-2026-09.png)
 
+**Fase 26 — Vento da tarde (concluída).** O Rothermel e as brasas usavam a média vetorial do vento das 24 horas do
+dia, mas a umidade do morto é a da tarde. A rodada `:pyrosim-app:afternoon` troca o vento pela média das 12–18 h
+locais e escolhe de novo, em 2023, as horas de queima por dia (`B`) e as brasas por célula (`n`):
+- **O vento:** a média do dia perde força porque a direção muda ao longo do dia, e o vento da tarde é 0,4 a 0,8 m/s
+  mais forte. No dia seco médio, o capim anda de 27% a 64% mais rápido, e as brasas do capim vão a 37–87 m (antes,
+  27–62 m): passam uma via de uma célula em 9 dos 10 meses, contra 4.
+- **A área:** com o mesmo `B` de 2 h, o vento da tarde sobe o teste de 2026 de 0,354 para 0,378, mas recupera só 5% da
+  área que faltava. A rajada e o vento hora a hora não foram testados.
+- **A escolha de `B` fica frágil:** sem aceiro, um fogo pequeno (0,5 h) e um grande (2 h) dão quase o mesmo IoU em 2023
+  (0,271 e 0,252). A escolha cai na ponta da grade, e o teste de 2026 despenca para 0,079. Com as ruas sem combustível,
+  vence 2 h, e 2026 fica em 0,371 (vento do dia: 0,358).
+- **As brasas:** 2023 escolhe `n` = 0 de novo; com as ruas e o mesmo `B`, os saltos de via em 2023 vão de 18–65 para
+  40–210.
+- **Decisão:** as rodadas `rothermel` e `embers` continuam com o vento do dia, e o vento da tarde fica disponível.
+
+[O vento da tarde, a escolha frágil de `B` e os saltos](docs/fase-26.md).
+
+![Set/2026 com o vento da tarde e meia hora de queima por dia](docs/img/vento-tarde-2026-09.png)
+
+**Fase 27 — Fumaça na janela 3D (concluída).** A fumaça do modelo da fase 23 aparece na janela como um véu sobre o
+terreno, nos três quadros (Manaus, 300 km e 2.000 km), no dia do filtro:
+- **O modelo é o mesmo da fase 23:** focos VIIRS do quadrado de 2.000 km, vento do GFS e puffs da base. O campo do
+  dia é a média de 4 grades (0, 6, 12 e 18 h UTC) de 125 × 125 células de 16 km. A escala e o fundo da fase 23
+  passam a concentração para µg/m³. O valor de Manaus continua o exato da fase 23. Contra a tabela de 20 a 26/11/2026
+  dela, seis dias batem, e 24/11 fica na beira do arredondamento.
+- **A conta da grade:** feita ponto a ponto, levava de 775 a 1.082 s por mês. A gaussiana de cada puff, separada em
+  linha e coluna (`PuffModel.addConcentrationGrid`), dá o mesmo campo em 39 a 43 s (novembro) e 46 a 57 s (setembro).
+  Com 4 grades por dia, o véu do mês
+  inteiro fica a menos de 1% da média exata em Manaus. O véu de um dia erra em média de 10% a 15%, e até 54%.
+- **Na janela:**
+  - o cálculo corre em segundo plano, com cache por mês;
+  - a tecla P liga e desliga o véu, e `--smoke=off` abre sem ele;
+  - o painel do fogo mostra a fumaça e o PM2.5 previsto em Manaus, e o cartão de uma célula de 4 km mostra a dela.
+  - Com o cache, o véu fica 2 MB acima no heap (três rodadas de cada).
+
+[O véu, a conta da grade e a memória](docs/fase-27.md).
+
+![A janela em 24/11/2026, com o véu de fumaça](docs/img/fumaca-janela-2026-11-24.png)
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -356,3 +395,6 @@ e roda na CPU.
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
 24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
 25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).
+26. Vento da tarde: o Rothermel e as brasas com o vento das 12–18 h no lugar da média do dia (concluída).
+27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa (concluída).
+28. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).

@@ -149,6 +149,62 @@ public final class PuffModel {
         return s0 * s0 + 2 * parameters.diffusivity() * age[i];
     }
 
+    /**
+     * Soma em {@code out} ({@code y * longitudes.length + x}) a concentração de PM2.5, em g/m³, em cada ponto da grade
+     * de {@code latitudes} × {@code longitudes}.
+     * <p>
+     * A gaussiana de cada puff se separa num fator por linha e outro por coluna: são 250 exponenciais por puff numa
+     * grade de 125 × 125, no lugar de 15.625. Para separar, a distância em longitude usa o cosseno da latitude do
+     * puff, e não a média dos cossenos do puff e do ponto como {@link #concentration(double, double)}: na linha do
+     * puff as duas contas são iguais, e longe dela a diferença cresce com a distância. Sem o corte em 6σ. Os puffs vão
+     * em blocos fixos, somados na ordem dos blocos: o resultado não depende do número de núcleos.
+     */
+    public void addConcentrationGrid(double[] latitudes, double[] longitudes, double[] out) {
+        int width = longitudes.length;
+        int height = latitudes.length;
+        if (out.length != width * height) {
+            throw new IllegalArgumentException("a grade tem " + width + " x " + height + " pontos, não " + out.length);
+        }
+        int n = size;
+        int blocks = (n + BLOCK - 1) / BLOCK;
+        double[][] partial = new double[blocks][];
+        IntStream.range(0, blocks).parallel().forEach(block -> {
+            double[] sum = new double[out.length];
+            double[] gx = new double[width];
+            double[] gy = new double[height];
+            for (int i = block * BLOCK; i < Math.min(n, (block + 1) * BLOCK); i++) {
+                double s2 = sigmaSquared(i);
+                double amplitude = mass(i) / (2 * Math.PI * s2 * parameters.mixingHeightMeters());
+                double metersPerLon = METERS_PER_DEGREE * Math.cos(Math.toRadians(latitude[i]));
+                for (int x = 0; x < width; x++) {
+                    double dx = (longitudes[x] - longitude[i]) * metersPerLon;
+                    gx[x] = Math.exp(-dx * dx / (2 * s2));
+                }
+                for (int y = 0; y < height; y++) {
+                    double dy = (latitudes[y] - latitude[i]) * METERS_PER_DEGREE;
+                    gy[y] = amplitude * Math.exp(-dy * dy / (2 * s2));
+                }
+                for (int y = 0; y < height; y++) {
+                    double row = gy[y];
+                    if (row <= 0) {
+                        // longe do puff a exponencial vira zero: a linha não soma nada
+                        continue;
+                    }
+                    int offset = y * width;
+                    for (int x = 0; x < width; x++) {
+                        sum[offset + x] += row * gx[x];
+                    }
+                }
+            }
+            partial[block] = sum;
+        });
+        for (double[] sum : partial) {
+            for (int k = 0; k < out.length; k++) {
+                out[k] += sum[k];
+            }
+        }
+    }
+
     /** Concentração de PM2.5 no ponto, em g/m³. */
     public double concentration(double lat, double lon) {
         return concentration(lat, lon, null);
