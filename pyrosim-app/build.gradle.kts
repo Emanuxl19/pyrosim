@@ -221,3 +221,12 @@ tasks.register<JavaExec>("localcount") {
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
 }
+
+tasks.register<JavaExec>("bulletin") {
+    group = "application"
+    description = "O boletim diario de fumaca em Manaus: a previsao de 3 dias, os erros, os focos e os mapas em HTML."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.BulletinRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}

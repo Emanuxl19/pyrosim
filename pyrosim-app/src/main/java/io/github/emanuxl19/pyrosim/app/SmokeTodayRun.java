@@ -4,6 +4,7 @@ import io.github.emanuxl19.pyrosim.core.smoke.LatticeWind;
 import io.github.emanuxl19.pyrosim.core.smoke.PuffModel;
 import io.github.emanuxl19.pyrosim.core.smoke.WindField;
 import io.github.emanuxl19.pyrosim.geo.ForecastWind;
+import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.geo.PurpleAir;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -84,11 +85,23 @@ public final class SmokeTodayRun {
         return shares;
     }
 
-    public static void main(String[] args) throws IOException {
-        Path output = Path.of(args.length > 0 ? args[0] : "results/previsao-hoje");
-        Files.createDirectories(output);
-        long t0 = System.nanoTime();
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+    /**
+     * A previsão emitida em {@code issued}: os dados do mês até o último dia com focos ({@code last}), os galhos com e
+     * sem focos novos (o com focos leva a grade {@code grid}, se ela não for nula), o modelo da fase 23 em cada dia e
+     * a mediana dos sensores por dia, de {@code sensors} sensores (vazia sem a chave ou sem a rede, e
+     * {@code sensorProblem} diz por quê). Sem previsão, só {@code problem}, e o resto fica nulo.
+     */
+    record Today(LocalDate issued, SmokeRun.MonthData data, LocalDate last, SmokeForecast.Branch withFires,
+                 SmokeForecast.Branch withoutFires, double[] nowcast, Map<LocalDate, Double> measured, int sensors,
+                 String sensorProblem, String problem) {
+
+        private static Today failed(LocalDate issued, String problem) {
+            return new Today(issued, null, null, null, null, null, Map.of(), 0, null, problem);
+        }
+    }
+
+    /** A previsão de hoje, a mesma da {@code smokeforecast} e do boletim. */
+    static Today forecast(LocalDate today, GeoGrid grid) throws IOException {
         YearMonth month = YearMonth.from(today.minusDays(1));
         SmokeRun.MonthData data = SmokeRun.load(month, today);
         if (data == null) {
@@ -97,35 +110,57 @@ public final class SmokeTodayRun {
             data = SmokeRun.load(month, today);
         }
         if (data == null) {
-            System.out.println("nenhum dia com focos publicados no INPE em " + month.plusMonths(1) + " nem em " + month
-                    + ": sem previsao");
-            return;
+            return Today.failed(today, "nenhum dia com focos publicados no INPE em " + month.plusMonths(1) + " nem em "
+                    + month + ": sem previsao");
         }
         LocalDate last = month.atDay(data.days());
         if (!windCovers(last, today)) {
-            System.out.println("os focos do INPE vao so ate " + last + ", antes do vento previsto (desde "
+            return Today.failed(today, "os focos do INPE vao so ate " + last + ", antes do vento previsto (desde "
                     + ForecastWind.liveStart(today) + "): sem previsao");
-            return;
         }
         LocalDate spin = month.atDay(1).minusDays(SmokeRun.SPIN_UP_DAYS);
         LatticeWind live = ForecastWind.live(SmokeRun.LATTICE, today);
         WindField wind = shifted(live, spin, ForecastWind.liveStart(today));
-        SmokeForecast.Branch com = SmokeForecast.fromLastDay(data, PuffModel.Parameters.DEFAULT, wind, true);
+        SmokeForecast.Branch com = SmokeForecast.fromLastDay(data, PuffModel.Parameters.DEFAULT, wind, true, grid);
         SmokeForecast.Branch sem = SmokeForecast.fromLastDay(data, PuffModel.Parameters.DEFAULT, wind, false);
-        double nowcast = SmokeRun.simulate(data, PuffModel.Parameters.DEFAULT, false, null).daily()[data.days() - 1];
+        double[] nowcast = SmokeRun.simulate(data, PuffModel.Parameters.DEFAULT, false, null).daily();
 
-        Double measured = null;
+        Map<LocalDate, Double> median = Map.of();
+        int count = 0;
+        String sensorProblem = null;
         try {
             String key = PurpleAir.key(System.getenv(), PurpleAir.defaultKeyFile());
             double lat = MapPlaces.MANAUS.latitude();
             double lon = MapPlaces.MANAUS.longitude();
             double box = SmokeRun.SENSOR_BOX_DEGREES;
             List<PurpleAir.Sensor> sensors = PurpleAir.sensors(key, lat - box, lat + box, lon - box, lon + box);
-            Map<LocalDate, Double> median = SmokeRun.sensorMedian(key, sensors, month, data.days());
-            measured = median.get(last);
+            count = sensors.size();
+            median = SmokeRun.sensorMedian(key, sensors, month, data.days());
         } catch (IOException e) {
-            System.out.println("sem os sensores PurpleAir: " + e.getMessage());
+            sensorProblem = "sem os sensores PurpleAir: " + e.getMessage();
         }
+        return new Today(today, data, last, com, sem, nowcast, median, count, sensorProblem, null);
+    }
+
+    public static void main(String[] args) throws IOException {
+        Path output = Path.of(args.length > 0 ? args[0] : "results/previsao-hoje");
+        Files.createDirectories(output);
+        long t0 = System.nanoTime();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        Today t = forecast(today, null);
+        if (t.problem() != null) {
+            System.out.println(t.problem());
+            return;
+        }
+        if (t.sensorProblem() != null) {
+            System.out.println(t.sensorProblem());
+        }
+        SmokeRun.MonthData data = t.data();
+        LocalDate last = t.last();
+        SmokeForecast.Branch com = t.withFires();
+        SmokeForecast.Branch sem = t.withoutFires();
+        double nowcast = t.nowcast()[data.days() - 1];
+        Double measured = t.measured().get(last);
 
         List<String> report = new ArrayList<>();
         report.add(String.format(Locale.ROOT, "Previsao de fumaca em Manaus, emitida em %s com os focos VIIRS ate %s (o"
