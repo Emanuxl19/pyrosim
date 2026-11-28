@@ -293,6 +293,23 @@ para os próximos 3 dias, com os focos até ontem e o vento previsto.
 
 [O teste no passado, os ventos e como ler a previsão](docs/fase-28.md).
 
+**Fase 29 — Boletim diário de fumaça (concluída).** A previsão da fase 28 virou uma página por dia, para quem mora em
+Manaus. `.\scripts\boletim.ps1` (ou `:pyrosim-app:bulletin`) grava `pyrosim-app/results/boletim/boletim.html`, um HTML
+só, sem nada de fora, que se lê no celular. A página traz:
+- **O medido:** a mediana dos sensores e o modelo nos últimos 7 dias, num gráfico.
+- **Os próximos 3 dias:** em destaque, a previsão que errou menos no teste de 2026 naquela antecedência, com o erro
+  típico e a faixa de qualidade do ar (as da EPA, mais a marca de 50 µg/m³ do padrão brasileiro de 24 h). A tabela
+  completa traz o modelo, sem focos novos, a híbrida e a persistência.
+- **Um aviso** quando o modelo fica abaixo do medido por mais que o erro dele.
+- **De onde vem a fumaça,** e três mapas da fumaça prevista com os focos do último dia.
+
+No boletim de 28/11/2026 (focos até 26/11), o destaque é 124 µg/m³ para 27/11 (a persistência, erro 17,4), 43 para
+28/11 e 29 para 29/11 (o modelo, erros 21,6 e 23,4), com o aviso: em 26/11 o modelo ficou em 30 contra 124 dos
+sensores. Os números são os mesmos da `smokeforecast`. Registrar a rodada diária no Agendador de Tarefas fica para o
+usuário decidir; o comando está no documento.
+
+[A página, as regras do destaque e do aviso, e os limites](docs/fase-29.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -417,5 +434,5 @@ e roda na CPU.
 26. Vento da tarde: o Rothermel e as brasas com o vento das 12–18 h no lugar da média do dia (concluída).
 27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa (concluída).
 28. Previsão de fumaça em Manaus para hoje, amanhã e depois: o vento previsto e os focos de ontem, testada no passado contra os sensores e contra "amanhã igual a hoje" (concluída).
-29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça num relatório gerado todo dia.
+29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça numa página gerada todo dia (concluída).
 30. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
