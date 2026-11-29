@@ -172,6 +172,35 @@ class ScarRunTest {
     }
 
     @Test
+    void oIouAoAcasoUsaSoAsAreasDeCadaMes() {
+        // mês 0: 4 células, 2 simuladas e 2 observadas -> em comum esperado 1, união 3; mês 1: 1 e 1 -> 0,25 e 1,75
+        java.util.List<boolean[]> simulado = java.util.List.of(new boolean[] {true, true, false, false},
+                new boolean[] {true, false, false, false});
+        java.util.List<boolean[]> observado = java.util.List.of(new boolean[] {false, false, true, true},
+                new boolean[] {false, false, false, true});
+
+        assertThat(ScarRun.chanceIou(simulado, observado, new int[] {0, 2})).isCloseTo(1.25 / 4.75,
+                org.assertj.core.api.Assertions.within(1e-12));
+        assertThat(ScarRun.chanceIou(simulado, observado, new int[] {0, 1})).isCloseTo(1.0 / 3,
+                org.assertj.core.api.Assertions.within(1e-12));
+    }
+
+    @Test
+    void virarNorteESulTrocaAsLinhas() {
+        // 3 colunas, 2 linhas: a linha y = 0 vira a y = 1
+        boolean[] mascara = {true, false, false, false, true, true};
+
+        assertThat(ScarRun.flipNorthSouth(mascara, 3, 2)).containsExactly(false, true, true, true, false, false);
+    }
+
+    @Test
+    void travessiasPorMilCelulasQueimadas() {
+        assertThat(ScarRun.perThousand(39, 3843 / 0.09)).isCloseTo(39 / (3843 / 0.09) * 1000,
+                org.assertj.core.api.Assertions.within(1e-12));
+        assertThat(ScarRun.perThousand(5, 0)).isNaN();
+    }
+
+    @Test
     void aSimulacaoContaQueimadaEQueimando() {
         byte[] estado = {CellState.UNBURNED, CellState.BURNING, CellState.BURNED, 3};
 

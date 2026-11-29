@@ -154,6 +154,17 @@ class EarthEngineTest {
     }
 
     @Test
+    void npyEmOrdemDeFortranEErro() {
+        // numa grade quadrada, a ordem de Fortran passaria pela forma e pelo tamanho e viria transposta
+        byte[] fortran = npy("|u1", 2, 2, new byte[4]);
+        String texto = new String(fortran, StandardCharsets.ISO_8859_1).replace("'fortran_order': False",
+                "'fortran_order': True ");
+
+        assertThatThrownBy(() -> EarthEngine.npyValues(texto.getBytes(StandardCharsets.ISO_8859_1), 2, 2))
+                .isInstanceOf(IOException.class).hasMessageContaining("Fortran");
+    }
+
+    @Test
     void npyComFormatoOuTamanhoErradoEErro() {
         assertThatThrownBy(() -> EarthEngine.npyValues(npy("<i2", 1, 2, new byte[4]), 2, 1))
                 .isInstanceOf(IOException.class).hasMessageContaining("<i2");

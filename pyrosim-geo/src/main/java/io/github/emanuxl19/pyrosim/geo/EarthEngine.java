@@ -118,7 +118,7 @@ public final class EarthEngine {
         String body = "grant_type=" + URLEncoder.encode("urn:ietf:params:oauth:grant-type:jwt-bearer",
                 StandardCharsets.UTF_8) + "&assertion=" + jwt(account, System.currentTimeMillis() / 1000);
         HttpResponse<String> response = send(HttpRequest.newBuilder(URI.create(account.tokenUri()))
-                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Content-Type", "application/x-www-form-urlencoded").timeout(Duration.ofMinutes(1))
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build(), HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
             throw new IOException("o Google recusou o token da conta " + account + ": HTTP " + response.statusCode()
@@ -193,6 +193,10 @@ public final class EarthEngine {
         Matcher descr = Pattern.compile("'(\\|[ui]1|[<>=|][a-z]\\d+)'").matcher(header);
         if (!descr.find() || !(descr.group(1).equals("|u1") || descr.group(1).equals("|i1"))) {
             throw new IOException("NPY com tipo que não é de um byte: " + (descr.find(0) ? descr.group(1) : header));
+        }
+        if (!header.contains("'fortran_order': False")) {
+            // numa grade quadrada, a ordem de Fortran passaria pela forma e pelo tamanho e viria transposta
+            throw new IOException("NPY em ordem de Fortran ou sem a ordem declarada: " + header.trim());
         }
         String shape = "(" + height + ", " + width + ")";
         if (!header.contains("'shape': " + shape)) {

@@ -153,6 +153,7 @@ public final class ScarRun {
 
         List<boolean[]> monitor = new ArrayList<>();
         List<boolean[]> collection = new ArrayList<>();
+        List<boolean[]> aq1km = new ArrayList<>();
         List<String> report = new ArrayList<>();
         report.add(String.format(Locale.ROOT, "MapBiomas Fogo em 30 m no quadro de Careiro (%d x %d celulas de %.0f m),"
                 + " pelo Earth Engine; temporadas da fase 25", grid.width(), grid.height(),
@@ -170,6 +171,7 @@ public final class ScarRun {
             boolean[] aq = observed(base.get(m).burned, grid);
             monitor.add(mon);
             collection.add(col);
+            aq1km.add(aq);
             report.add(String.format(Locale.ROOT, "  %s: monitor %5.0f ha, %3d | %3d; colecao %s; AQ1km %5.0f ha",
                     month, count(mon) * cellHectares, crossings(mon, roadMask, grid.width(), grid.height(), MAX_RUN),
                     crossings(mon, waterMask, grid.width(), grid.height(), MAX_RUN),
@@ -181,6 +183,12 @@ public final class ScarRun {
         report.add(String.format(Locale.ROOT, "  monitor x colecao 5.1, IoU das celulas somadas: 2023 %.3f |"
                 + " 2024-2025 %.3f", pooledIou(monitor, collection, SPANS[0]), pooledIou(monitor, collection,
                 SPANS[1])));
+        // a orientação com o dado real: o monitor sobre o AQ1km, como veio e de cabeça para baixo
+        List<boolean[]> flipped = monitor.stream().map(mask -> flipNorthSouth(mask, grid.width(), grid.height()))
+                .toList();
+        report.add(String.format(Locale.ROOT, "  monitor x AQ1km em 2023, IoU das celulas somadas: %.3f (ao acaso"
+                + " %.3f); com o monitor de cabeca para baixo: %.3f", pooledIou(monitor, aq1km, SPANS[0]),
+                chanceIou(monitor, aq1km, SPANS[0]), pooledIou(flipped, aq1km, SPANS[0])));
         Files.write(output.resolve("cicatrizes.txt"), report, StandardCharsets.UTF_8);
 
         // [terreno][n][mes][semente]: as células queimadas e as travessias de via e de água
@@ -248,16 +256,17 @@ public final class ScarRun {
         }
 
         report.add("");
-        report.add("IoU DAS CELULAS SOMADAS, media das sementes (menor a maior), contra o monitor | area simulada media"
-                + " (ha): " + String.join(" | ", SPAN_NAMES));
+        report.add("IoU DAS CELULAS SOMADAS, media das sementes (menor a maior), contra o monitor | IoU ao acaso com as"
+                + " mesmas areas | area simulada media (ha): " + String.join(" | ", SPAN_NAMES));
         for (int t = 0; t < 2; t++) {
             for (int e = 0; e < nCount; e++) {
                 StringBuilder line = new StringBuilder(String.format(Locale.ROOT, "  %-14s n %2d %-11s",
                         terrainNames[t], EmberRun.EMBERS[e], e == chosen[t] ? "(escolhido)" : ""));
                 for (int[] span : SPANS) {
                     double[] iou = seedIous(seeds.get(t).get(e), monitor, span);
-                    line.append(String.format(Locale.ROOT, " | %.3f (%.3f a %.3f) %6.0f", mean(iou), min(iou),
-                            max(iou), meanHectares(seeds.get(t).get(e), span) * cellHectares));
+                    line.append(String.format(Locale.ROOT, " | %.3f (%.3f a %.3f) acaso %.3f %6.0f", mean(iou),
+                            min(iou), max(iou), mean(seedChanceIous(seeds.get(t).get(e), monitor, span)),
+                            meanHectares(seeds.get(t).get(e), span) * cellHectares));
                 }
                 report.add(line.toString());
             }
@@ -268,11 +277,15 @@ public final class ScarRun {
         report.add("  contra a colecao 5.1, o mesmo IoU: " + collectionLine(seeds, collection, terrainNames));
 
         report.add("");
-        report.add("TRAVESSIAS (vias | agua) por intervalo: observadas no monitor, e simuladas (media das sementes)");
+        report.add("TRAVESSIAS (vias | agua) por intervalo, e por 1.000 celulas queimadas entre parenteses: observadas no"
+                + " monitor, e simuladas (media das sementes)");
         StringBuilder obs = new StringBuilder("  monitor              ");
         for (int[] span : SPANS) {
-            obs.append(String.format(Locale.ROOT, " | %5d | %4d", sumCrossings(monitor, roadMask, grid, span),
-                    sumCrossings(monitor, waterMask, grid, span)));
+            int r = sumCrossings(monitor, roadMask, grid, span);
+            int w = sumCrossings(monitor, waterMask, grid, span);
+            double burnedCells = hectares(monitor, span, 1);
+            obs.append(String.format(Locale.ROOT, " | %5d (%4.1f) | %4d (%4.1f)", r, perThousand(r, burnedCells), w,
+                    perThousand(w, burnedCells)));
         }
         report.add(obs.toString());
         for (int t = 0; t < 2; t++) {
@@ -286,7 +299,9 @@ public final class ScarRun {
                         r += simCrossings[t][e][m][0];
                         w += simCrossings[t][e][m][1];
                     }
-                    line.append(String.format(Locale.ROOT, " | %5.0f | %4.0f", r, w));
+                    double burnedCells = meanHectares(seeds.get(t).get(e), span);
+                    line.append(String.format(Locale.ROOT, " | %5.0f (%4.1f) | %4.0f (%4.1f)", r,
+                            perThousand(r, burnedCells), w, perThousand(w, burnedCells)));
                 }
                 report.add(line.toString());
             }
@@ -294,6 +309,50 @@ public final class ScarRun {
         report.add(String.format(Locale.ROOT, "tempo total: %.0f s", (System.nanoTime() - t0) / 1e9));
         report.forEach(System.out::println);
         Files.write(output.resolve("cicatrizes.txt"), report, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * O IoU esperado se as duas máscaras de cada mês tivessem as mesmas áreas e posições independentes: em comum
+     * A·B/N e na união A + B − A·B/N, somados nos meses do intervalo.
+     */
+    static double chanceIou(List<boolean[]> a, List<boolean[]> b, int[] span) {
+        double both = 0;
+        double either = 0;
+        for (int m = span[0]; m < span[1]; m++) {
+            double n = a.get(m).length;
+            double ca = count(a.get(m));
+            double cb = count(b.get(m));
+            both += ca * cb / n;
+            either += ca + cb - ca * cb / n;
+        }
+        return either == 0 ? Double.NaN : both / either;
+    }
+
+    /** O IoU ao acaso de cada semente contra a referência. */
+    static double[] seedChanceIous(List<List<boolean[]>> byMonth, List<boolean[]> reference, int[] span) {
+        double[] iou = new double[byMonth.get(span[0]).size()];
+        for (int k = 0; k < iou.length; k++) {
+            List<boolean[]> simulated = new ArrayList<>();
+            for (List<boolean[]> month : byMonth) {
+                simulated.add(month.get(k));
+            }
+            iou[k] = chanceIou(simulated, reference, span);
+        }
+        return iou;
+    }
+
+    /** A máscara com as linhas na ordem inversa (o norte no lugar do sul): a conferência da orientação. */
+    static boolean[] flipNorthSouth(boolean[] mask, int width, int height) {
+        boolean[] flipped = new boolean[mask.length];
+        for (int y = 0; y < height; y++) {
+            System.arraycopy(mask, y * width, flipped, (height - 1 - y) * width, width);
+        }
+        return flipped;
+    }
+
+    /** Travessias por 1.000 células queimadas: a contagem cresce com a área, e as áreas são diferentes. */
+    static double perThousand(double crossings, double burnedCells) {
+        return burnedCells > 0 ? crossings / burnedCells * 1000 : Double.NaN;
     }
 
     /** A regra da fase 25: o índice do maior IoU médio; no empate, o primeiro (o menor {@code n}). */
