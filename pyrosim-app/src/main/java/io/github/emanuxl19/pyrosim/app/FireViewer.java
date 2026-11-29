@@ -30,6 +30,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -167,6 +168,17 @@ public final class FireViewer {
     /** O véu de fumaça do modelo da fase 23 num mês real; {@code null} sem ele ({@code --smoke=off}). */
     private SmokeLayer smoke;
     private boolean showSmoke = true;
+    /** O tempo de cada etapa da abertura, fechado no primeiro quadro desenhado (fase 32); depois, {@code null}. */
+    private LoadTimer loadTimer;
+    /** Os anéis montados em segundo plano depois da abertura (fase 32); {@code null} depois que chegam. */
+    private Future<RingBundle> ringsTask;
+    /** O começo do {@code main}, para dizer quando os anéis apareceram desde o início da abertura. */
+    private long openingStart;
+    /** {@code --place=}: a 9 e a 10 (as vistas dos anéis) esperam os anéis chegarem. */
+    private int startPlace;
+    private boolean measureMemory;
+    private float[] hudFactors;
+    private byte[] hudSurface;
     /** O filtro quando não há HUD: o dia da simulação. */
     private final ViewFilter untilToday = new ViewFilter(31);
     private final ExecutorService smokeExecutor = Executors.newSingleThreadExecutor(r -> {
@@ -200,6 +212,8 @@ public final class FireViewer {
     }
 
     public static void main(String[] args) throws Exception {
+        long openingStart = System.nanoTime();
+        LoadTimer timer = new LoadTimer();
         int side = 512;
         boolean gpu = false;
         Path capture = null;
@@ -225,6 +239,8 @@ public final class FireViewer {
         Float exaggeration = null;
         Firebreaks.Roads firebreakRoads = DEFAULT_FIREBREAKS;
         boolean withSmoke = true;
+        boolean culling = true;
+        boolean ringsSync = false;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -278,6 +294,10 @@ public final class FireViewer {
                 loadMonth = YearMonth.parse(arg.substring(13));
             } else if (arg.startsWith("--exaggeration=")) {
                 exaggeration = Float.parseFloat(arg.substring(15));
+            } else if (arg.equals("--culling=off")) {
+                culling = false;
+            } else if (arg.equals("--rings=sync")) {
+                ringsSync = true;
             } else if (arg.startsWith("--firebreaks=")) {
                 firebreakRoads = Firebreaks.Roads.valueOf(arg.substring(13).toUpperCase(Locale.ROOT));
             } else {
@@ -306,6 +326,7 @@ public final class FireViewer {
         if (window == NULL) {
             throw new IllegalStateException("não foi possível criar a janela");
         }
+        timer.mark("janela");
 
         RealScenario scenario = null;
         Month month = null;
@@ -317,6 +338,8 @@ public final class FireViewer {
         byte[] landCover = null;
         MapArea hudArea = null;
         Surroundings rings = null;
+        Future<RingBundle> ringsTask = null;
+        RingBundle syncRings = null;
         float[] factors = null;
         // ruas, zonas e nomes do OpenStreetMap: no desenho e, num mês real, como aceiro; sem o Overpass, a janela abre
         // sem eles
@@ -327,15 +350,18 @@ public final class FireViewer {
             System.out.println("carregando " + area + " em " + monthToShow + " (relevo, cobertura, focos, tempo e area "
                     + "queimada reais)...");
             MonthScenario s = MonthScenario.load(area, monthToShow);
+            timer.mark("quadro");
             if (withOsm) {
                 osmCity = loadOsm(s.grid);
                 osmLoaded = osmCity != null;
+                timer.mark("ruas");
             }
             if (osmCity != null && firebreakRoads != Firebreaks.Roads.NONE) {
                 firebreaks = Firebreaks.of(s.grid, s.landscape, osmCity, firebreakRoads);
                 s = s.withFirebreaks(firebreaks);
                 System.out.printf(Locale.ROOT, "aceiro: %s do OpenStreetMap, %d celulas de via%n", firebreakRoads.label,
                         firebreaks.cells());
+                timer.mark("aceiro");
             }
             landscape = s.landscape;
             side = s.grid.width();
@@ -352,16 +378,30 @@ public final class FireViewer {
             hudArea = area;
             System.out.printf(Locale.ROOT, "%d focos VIIRS no mes; propagacao com %s%n", s.detections.size(),
                     mode.description);
+            timer.mark("motor");
             if (withRegion && area == MapArea.MANAUS) {
-                System.out.println("carregando o mapa regional de 300 km" + (withFar ? " e o de 2.000 km" : "")
-                        + " (relevo, cobertura e focos em volta)...");
-                rings = Surroundings.load(s.grid, monthToShow, withFar);
-                System.out.printf(Locale.ROOT, "%d focos VIIRS no mapa regional, fora do quadro%n",
-                        rings.near().detections.size());
-                if (rings.far() != null) {
-                    System.out.printf(Locale.ROOT, "%d focos VIIRS no mapa de 2.000 km, fora dos 300 km (%s)%n",
-                            rings.far().detections.size(), rings.southAmerica() ? "America do Sul"
-                                    : "so o Brasil: o INPE publica a America do Sul desde 2023");
+                // a janela abre sem esperar os anéis (fase 32): eles chegam alguns segundos depois
+                System.out.println("o mapa regional de 300 km" + (withFar ? " e o de 2.000 km" : "")
+                        + " carregam em segundo plano (relevo, cobertura e focos em volta)...");
+                GeoGrid detail = s.grid;
+                YearMonth ringMonth = monthToShow;
+                boolean ringFar = withFar;
+                RingBundle.Roads roads = withOsm ? OsmMap::regional : null;
+                float ringExaggeration = exaggeration != null ? exaggeration : REAL_EXAGGERATION;
+                Callable<RingBundle> job = () -> RingBundle.load(detail, ringMonth, ringFar, roads, ringExaggeration);
+                if (ringsSync) {
+                    // como antes da fase 32, para comparar: a janela espera os anéis
+                    syncRings = job.call();
+                    timer.mark("aneis");
+                } else {
+                    ExecutorService ringExecutor = Executors.newSingleThreadExecutor(r -> {
+                        Thread thread = new Thread(r, "aneis-em-volta");
+                        thread.setDaemon(true);
+                        return thread;
+                    });
+                    ringsTask = ringExecutor.submit(job);
+                    // a linha termina depois da tarefa: nada dela (nem o que guardou para si) fica vivo
+                    ringExecutor.shutdown();
                 }
             }
         } else if (real) {
@@ -390,35 +430,7 @@ public final class FireViewer {
         if (osmCity != null) {
             TerrainSurface.overlayOsm(surface, osmCity);
         }
-        byte[] regionalSurface = null;
-        byte[] farSurface = null;
         List<OsmXml.Place> farOsmPlaces = null;
-        if (rings != null) {
-            RegionalMap regional = rings.near();
-            regionalSurface = TerrainSurface.encode(regional.landscape, regional.landCover, null);
-            if (withOsm) {
-                try {
-                    OsmMap.Regional roads = OsmMap.regional(regional.grid);
-                    TerrainSurface.overlayOsm(regionalSurface, roads.roads());
-                    osmPlaces = roads.places();
-                } catch (IOException e) {
-                    System.out.println("sem as estradas do mapa regional: " + e.getMessage());
-                }
-            }
-            RegionalMap far = rings.far();
-            if (far != null) {
-                farSurface = TerrainSurface.encode(far.landscape, far.landCover, null);
-                if (withOsm) {
-                    try {
-                        OsmMap.Regional roads = OsmMap.regional(far.grid);
-                        TerrainSurface.overlayOsm(farSurface, roads.roads());
-                        farOsmPlaces = roads.places();
-                    } catch (IOException e) {
-                        System.out.println("sem as estradas do mapa de 2.000 km: " + e.getMessage());
-                    }
-                }
-            }
-        }
         MemoryProbe.Sample loaded = memory ? MemoryProbe.sample("cenario carregado", true) : null;
         if (loaded != null) {
             System.out.println(MemoryProbe.describe(loaded, null));
@@ -437,6 +449,8 @@ public final class FireViewer {
                         osmPlaces, farOsmPlaces, osmLoaded);
                 viewer.hudGrid = grid;
                 viewer.hudLandCover = landCover;
+                viewer.hudFactors = factors;
+                viewer.hudSurface = month == null ? null : surface;
                 viewer.hudArea = hudArea;
                 viewer.hudOsmPlaces = osmPlaces;
                 viewer.hudFarOsmPlaces = farOsmPlaces;
@@ -457,9 +471,9 @@ public final class FireViewer {
                 for (int i = 0; i < Math.min(8, names.size()); i++) {
                     System.out.println("  tecla " + (i + 1) + ": " + ascii(names.get(i)));
                 }
-                if (rings != null) {
-                    System.out.println("  tecla 9: mapa regional inteiro" + (rings.far() != null
-                            ? " (de novo: o de 2.000 km)" : ""));
+                if (ringsTask != null) {
+                    System.out.println("  tecla 9: mapa regional inteiro" + (withFar ? " (de novo: o de 2.000 km)" : "")
+                            + ", quando os aneis chegarem");
                 }
                 if (startPlace >= 1 && startPlace <= names.size()) {
                     Vector3f place = viewer.hud.placeWorld(startPlace - 1);
@@ -475,6 +489,7 @@ public final class FireViewer {
                     }
                 }
             }
+            timer.mark("vulkan e paineis");
             int stride = Math.max(1, side / MESH_VERTICES_PER_SIDE);
             // no desenho, o relevo da cidade, das ruas e da água sai liso: o SRTM mede o topo dos telhados e da copa
             TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride, null,
@@ -486,50 +501,30 @@ public final class FireViewer {
                 viewer.renderer = renderer;
                 renderer.setShowObserved(observed);
                 renderer.setOsmCity(osmLoaded);
+                renderer.setCulling(culling);
+                timer.mark("malha do quadro");
                 float detailSize = side * landscape.cellSizeMeters();
                 viewer.detailSize = detailSize;
-                if (rings != null) {
-                    // os anéis em volta, cada um com um buraco onde o de dentro fica
-                    RegionalMap regional = rings.near();
-                    GeoGrid g = regional.grid;
-                    renderer.addContextLayer(regional.mesh(grid, viewer.meshExaggeration), g.width(), g.height(),
-                            regionalSurface,
-                            regional.landscape.initialState());
-                    float half = g.width() * g.cellSizeMeters() / 2;
-                    viewer.regionalSize = 2 * half;
-                    RegionalMap far = rings.far();
-                    if (far != null) {
-                        GeoGrid fg = far.grid;
-                        // os focos do anel de 2.000 km vão no estado, como calor: o HUD troca o estado a cada dia
-                        viewer.farLayer = renderer.addContextLayer(far.mesh(g, viewer.meshExaggeration), fg.width(),
-                                fg.height(), farSurface, far.landscape.initialState(), true);
-                        half = fg.width() * fg.cellSizeMeters() / 2;
-                        viewer.farSize = 2 * half;
-                    }
-                    viewer.camera.setBounds(-half, half, -half, half);
-                }
                 if (withSmoke && month != null && grid != null) {
-                    // cada camada lê a mesma grade de fumaça, cada uma com a sua transformação
-                    GeoGrid smokeGrid = SmokeRun.mapGrid();
-                    renderer.setSmokeTransform(-1, SmokeVeil.transform(grid, smokeGrid));
-                    if (rings != null) {
-                        renderer.setSmokeTransform(0, SmokeVeil.transform(rings.near().grid, smokeGrid));
-                        if (viewer.farLayer >= 0) {
-                            renderer.setSmokeTransform(viewer.farLayer, SmokeVeil.transform(rings.far().grid,
-                                    smokeGrid));
-                        }
-                    }
+                    // cada camada lê a mesma grade de fumaça, cada uma com a sua transformação; as dos anéis entram
+                    // quando eles chegam
+                    renderer.setSmokeTransform(-1, SmokeVeil.transform(grid, SmokeRun.mapGrid()));
                     renderer.setSmokeVisible(true);
                     viewer.smoke = new SmokeLayer();
                     viewer.startSmoke(monthToShow);
                 }
                 viewer.updateHaze();
-                if (startPlace == 9 && viewer.regionalSize > 0) {
-                    viewer.camera.setDistance(viewer.regionalSize * 0.7f);
-                    viewer.atRegional = true;
-                } else if (startPlace == 10 && viewer.farSize > 0) {
-                    viewer.camera.setDistance(viewer.farSize * 0.7f);
-                    viewer.lookFromAbove();
+                // as vistas dos anéis (9 e 10) esperam os anéis chegarem
+                viewer.startPlace = startPlace;
+                viewer.ringsTask = ringsTask;
+                // o main fica vivo durante todo o laço: com a tarefa aqui, as malhas dos anéis (28 MB) não iriam embora
+                ringsTask = null;
+                viewer.openingStart = openingStart;
+                viewer.measureMemory = memory;
+                if (syncRings != null) {
+                    viewer.applyRings(syncRings);
+                    syncRings = null;
+                    timer.mark("malhas dos aneis");
                 }
                 viewer.showPanels = withPanels;
                 viewer.installCallbacks();
@@ -538,10 +533,12 @@ public final class FireViewer {
                         + vertexCount + " vertices para " + side + " x " + side + " celulas");
                 // o lixo da carga (recortes do WorldCover, blocos do relevo, CSV do INPE) sai de uma vez, antes do laço
                 System.gc();
+                timer.mark("gc");
                 MemoryProbe.Sample ready = memory ? MemoryProbe.sample("janela pronta", true) : null;
                 if (ready != null) {
                     System.out.println(MemoryProbe.describe(ready, loaded));
                 }
+                viewer.loadTimer = timer;
                 long frames = viewer.loop(capture, captureFrames);
                 if (ready != null) {
                     // primeiro sem GC, para a taxa de alocação; depois com GC, para o que ficou vivo
@@ -613,6 +610,9 @@ public final class FireViewer {
             if (pending != null && pending.isDone()) {
                 finishMonthLoad();
             }
+            if (ringsTask != null && ringsTask.isDone()) {
+                finishRings();
+            }
             if (simulatedClick != null && frame == 1) {
                 igniteAt(simulatedClick[0], simulatedClick[1]);
             }
@@ -630,14 +630,15 @@ public final class FireViewer {
                     advance();
                 }
             }
-            if (loadMonthTarget != null && frame == 2) {
+            // a troca de mês pedida na linha de comando espera os anéis, que também trocam de mês
+            if (loadMonthTarget != null && frame >= 2 && ringsTask == null) {
                 requestMonth((int) java.time.temporal.ChronoUnit.MONTHS.between(month.scenario().month, loadMonthTarget));
                 loadMonthTarget = null;
             }
             updateSmoke();
-            // a captura espera a troca de mês pedida e a fumaça do mês terminarem
+            // a captura espera os anéis, a troca de mês pedida e a fumaça do mês terminarem
             if (capture != null && captureFrame < 0 && frame >= captureFrames && pending == null && loadMonthTarget == null
-                    && (smoke == null || !smoke.calculating())) {
+                    && ringsTask == null && (smoke == null || !smoke.calculating())) {
                 renderer.captureNextFrame(capture);
                 captureFrame = frame;
             }
@@ -660,10 +661,16 @@ public final class FireViewer {
             }
             frame++;
             framesSinceTitle++;
+            if (loadTimer != null) {
+                loadTimer.mark("primeiro quadro");
+                System.out.println(loadTimer.report());
+                loadTimer = null;
+            }
             if (capture != null && captureFrame >= 0 && frame > captureFrame && !renderer.capturePending()) {
                 double mean = frame / ((System.nanoTime() - start) / 1e9);
-                System.out.printf(Locale.ROOT, "quadro %d gravado em %s (media de %.1f quadros por segundo)%n",
-                        captureFrame, capture.toAbsolutePath(), mean);
+                System.out.printf(Locale.ROOT, "quadro %d gravado em %s (media de %.1f quadros por segundo; %d de %d "
+                        + "triangulos na vista)%n", captureFrame, capture.toAbsolutePath(), mean,
+                        renderer.drawnTriangles(), renderer.allTriangles());
                 break;
             }
             if (now - lastTitle > 500_000_000L) {
@@ -682,6 +689,7 @@ public final class FireViewer {
         String loading = pending != null
                 ? String.format(Locale.of("pt", "BR"), "Carregando %02d/%d: focos do INPE, tempo do ERA5 e AQ1km...",
                 pendingMonth.getMonthValue(), pendingMonth.getYear())
+                : ringsTask != null ? "Carregando o mapa em volta: relevo, cobertura e focos até 1.000 km..."
                 : loadError != null && System.nanoTime() < loadErrorUntil ? loadError : null;
         SmokeLayer.Info smokeInfo = smoke == null ? null
                 : smoke.info(filter != null ? filter : untilToday, currentMonthDay(), finished);
@@ -990,7 +998,8 @@ public final class FireViewer {
 
     /** Pede outro mês ({@code months} depois, ou antes), entre 2012 e o mês corrente; carrega em segundo plano. */
     private void requestMonth(int months) {
-        if (loader == null || pending != null) {
+        // com os anéis ainda chegando, a troca espera: o mês novo também troca os focos deles
+        if (loader == null || pending != null || ringsTask != null) {
             return;
         }
         YearMonth target = ViewFilter.step(month.scenario().month, months, YearMonth.now(java.time.ZoneOffset.UTC));
@@ -1018,6 +1027,86 @@ public final class FireViewer {
         }
     }
 
+    /** Na linha de desenho: põe os anéis que chegaram, ou mostra por alguns segundos por que não deu. */
+    private void finishRings() {
+        try {
+            applyRings(ringsTask.get());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            loadError = "Não deu para carregar o mapa em volta: " + cause.getMessage();
+            loadErrorUntil = System.nanoTime() + 8_000_000_000L;
+            System.out.println(ascii(loadError));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            ringsTask = null;
+        }
+    }
+
+    /**
+     * Os anéis montados em segundo plano entram na GPU (cada um com um buraco onde o de dentro fica), nos painéis, na
+     * fumaça e na troca de mês; o filtro de dias e a câmera ficam como estavam.
+     */
+    private void applyRings(RingBundle bundle) {
+        rings = bundle.rings();
+        RegionalMap near = rings.near();
+        GeoGrid g = near.grid;
+        renderer.addContextLayer(bundle.nearMesh(), g.width(), g.height(), bundle.nearSurface(),
+                near.landscape.initialState());
+        float half = g.width() * g.cellSizeMeters() / 2;
+        regionalSize = 2 * half;
+        RegionalMap far = rings.far();
+        if (far != null) {
+            GeoGrid fg = far.grid;
+            // os focos do anel de 2.000 km vão no estado, como calor: o HUD troca o estado a cada dia
+            farLayer = renderer.addContextLayer(bundle.farMesh(), fg.width(), fg.height(), bundle.farSurface(),
+                    far.landscape.initialState(), true);
+            half = fg.width() * fg.cellSizeMeters() / 2;
+            farSize = 2 * half;
+        }
+        camera.setBounds(-half, half, -half, half);
+        if (smoke != null) {
+            GeoGrid smokeGrid = SmokeRun.mapGrid();
+            renderer.setSmokeTransform(0, SmokeVeil.transform(g, smokeGrid));
+            if (farLayer >= 0) {
+                renderer.setSmokeTransform(farLayer, SmokeVeil.transform(far.grid, smokeGrid));
+            }
+        }
+        hudOsmPlaces = bundle.nearPlaces();
+        hudFarOsmPlaces = bundle.farPlaces();
+        if (loader != null) {
+            loader = loader.withRings(rings);
+        }
+        if (hud != null) {
+            hud = new ViewerHud(landscape, hudGrid, hudLandCover, meshExaggeration, hudArea,
+                    month == null ? null : month.scenario(), month == null ? null : month.mode(), hudFactors,
+                    hudSurface, rings, hudOsmPlaces, hudFarOsmPlaces, hudOsm);
+            hud.setExaggeration(exaggeration);
+            // os focos dos anéis entram na lista de marcadores: o número de um marcador escolhido muda
+            if (selection != null && selection.isMarker()) {
+                selection = null;
+            }
+        }
+        updateHaze();
+        System.out.printf(Locale.ROOT, "aneis na tela %.1f s depois do comeco da abertura: %d focos VIIRS no mapa "
+                + "regional, fora do quadro%n", (System.nanoTime() - openingStart) / 1e9, near.detections.size());
+        if (far != null) {
+            System.out.printf(Locale.ROOT, "%d focos VIIRS no mapa de 2.000 km, fora dos 300 km (%s)%n",
+                    far.detections.size(), rings.southAmerica() ? "America do Sul"
+                            : "so o Brasil: o INPE publica a America do Sul desde 2023");
+        }
+        if (measureMemory) {
+            System.out.println(MemoryProbe.describe(MemoryProbe.sample("aneis prontos", true), null));
+        }
+        if (startPlace == 9) {
+            camera.setDistance(regionalSize * 0.7f);
+            atRegional = true;
+        } else if (startPlace == 10 && farSize > 0) {
+            camera.setDistance(farSize * 0.7f);
+            lookFromAbove();
+        }
+    }
+
     /** O mês novo no mesmo motor e na mesma malha: só a superfície, o tempo, os focos e os painéis mudam. */
     private void applyMonth(MonthLoader.Loaded loaded) {
         MonthScenario s = loaded.scenario();
@@ -1026,6 +1115,8 @@ public final class FireViewer {
                 SpreadMode.STEPS_PER_DAY, s::detectionCells));
         renderer.updateSurface(loaded.surface());
         rings = loaded.rings();
+        hudFactors = loaded.factors();
+        hudSurface = loaded.surface();
         hud = new ViewerHud(landscape, hudGrid, hudLandCover, meshExaggeration, hudArea, s, month.mode(),
                 loaded.factors(), loaded.surface(), rings, hudOsmPlaces, hudFarOsmPlaces, hudOsm);
         hud.setExaggeration(exaggeration);
