@@ -43,6 +43,15 @@ final class MonthLoader {
         this.mode = mode;
     }
 
+    /** O mesmo carregador com os anéis que chegaram depois da abertura (fase 32). */
+    MonthLoader withRings(Surroundings other) {
+        return new MonthLoader(area, landscape, landCover, osm, firebreaks, other, mode);
+    }
+
+    Surroundings rings() {
+        return rings;
+    }
+
     Loaded load(YearMonth month) throws IOException {
         MonthScenario s = MonthScenario.load(area, month, landscape, landCover);
         if (firebreaks != null) {

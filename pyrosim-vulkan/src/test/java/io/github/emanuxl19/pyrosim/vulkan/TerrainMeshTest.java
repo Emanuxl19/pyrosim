@@ -149,4 +149,73 @@ class TerrainMeshTest {
         // o sul é +z
         assertThat(vn[centro + 5]).isCloseTo(0.7071f, within(1e-4f));
     }
+
+    @Test
+    void osBlocosCobremTodosOsIndicesUmaVezEmSequencia() {
+        // 200 x 130 vértices: 199 x 129 quadrados, em blocos de 64 x 64 quadrados -> 4 colunas e 3 linhas de blocos
+        var mesh = TerrainMesh.build(Landscape.flat(200, 130, 10f, 1f, 0f), 1f);
+
+        var blocos = mesh.tiles();
+        assertThat(blocos).hasSize(4 * 3);
+        int proximo = 0;
+        for (TerrainMesh.Tile b : blocos) {
+            assertThat(b.firstIndex()).isEqualTo(proximo);
+            proximo += b.indexCount();
+        }
+        assertThat(proximo).isEqualTo(mesh.indexCount());
+        assertThat(blocos.get(0).indexCount()).isEqualTo(TerrainMesh.TILE_QUADS * TerrainMesh.TILE_QUADS * 6);
+        // o último bloco da primeira linha tem as 7 colunas que sobram; o da última linha, a linha que sobra
+        assertThat(blocos.get(3).indexCount()).isEqualTo(7 * TerrainMesh.TILE_QUADS * 6);
+        assertThat(blocos.get(11).indexCount()).isEqualTo(7 * 1 * 6);
+    }
+
+    @Test
+    void cadaTrianguloCabeNaCaixaDoSeuBlocoEACaixaEJusta() {
+        var terreno = Landscape.flat(150, 90, 30f, 1f, 0f);
+        for (int y = 0; y < 90; y++) {
+            for (int x = 0; x < 150; x++) {
+                terreno.setElevation(x, y, (float) (40 * Math.sin(x * 0.1) + 25 * Math.cos(y * 0.07)));
+            }
+        }
+        var mesh = TerrainMesh.build(terreno, 3f);
+        float[] v = mesh.vertices();
+        int[] indices = mesh.indices();
+
+        for (TerrainMesh.Tile b : mesh.tiles()) {
+            float minY = Float.MAX_VALUE;
+            float maxY = -Float.MAX_VALUE;
+            for (int k = b.firstIndex(); k < b.firstIndex() + b.indexCount(); k++) {
+                int o = indices[k] * F;
+                assertThat(v[o]).isBetween(b.minX(), b.maxX());
+                assertThat(v[o + 1]).isBetween(b.minY(), b.maxY());
+                assertThat(v[o + 2]).isBetween(b.minZ(), b.maxZ());
+                minY = Math.min(minY, v[o + 1]);
+                maxY = Math.max(maxY, v[o + 1]);
+            }
+            assertThat(b.minY()).isEqualTo(minY);
+            assertThat(b.maxY()).isEqualTo(maxY);
+        }
+    }
+
+    @Test
+    void aCaixaPegaOCantoQueSoOUltimoQuadradoTem() {
+        // 3 x 3 vértices, um bloco só; o canto nordeste (2, 2) é o único alto e só o último quadrado chega nele
+        var terreno = Landscape.flat(3, 3, 10f, 1f, 0f);
+        terreno.setElevation(2, 2, 50f);
+
+        var bloco = TerrainMesh.build(terreno, 2f).tiles().get(0);
+
+        assertThat(bloco.maxY()).isEqualTo(100f);
+        assertThat(bloco.minY()).isEqualTo(0f);
+    }
+
+    @Test
+    void blocoQueOBuracoEsvaziaNaoEntra() {
+        // o buraco tira todos os quadrados com centro em x < 64: some a primeira coluna de blocos
+        var mesh = TerrainMesh.build(Landscape.flat(129, 65, 10f, 1f, 0f), 1f, 1, (cx, cy) -> cx < 64);
+
+        assertThat(mesh.tiles()).hasSize(1);
+        assertThat(mesh.tiles().get(0).indexCount()).isEqualTo(mesh.indexCount());
+        assertThat(mesh.tiles().get(0).minX()).isEqualTo(0f);
+    }
 }

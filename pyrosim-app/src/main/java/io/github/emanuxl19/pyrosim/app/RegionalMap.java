@@ -83,6 +83,11 @@ final class RegionalMap {
         this.detections = detections;
     }
 
+    /** Um anel com o relevo e a cobertura já prontos (nos testes, sem baixar nada). */
+    static RegionalMap of(Ring ring, Landscape landscape, byte[] landCover, List<FireDetection> detections) {
+        return new RegionalMap(ring, landscape, landCover, detections);
+    }
+
     /** Monta o relevo e a cobertura do anel, com os focos dados. */
     static RegionalMap load(Ring ring, List<FireDetection> detections) throws IOException {
         GeoGrid grid = ring.grid;
