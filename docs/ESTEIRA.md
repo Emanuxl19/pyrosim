@@ -181,3 +181,15 @@ Na fase 31, o gate barrou duas vezes, e nenhum limite foi baixado:
 
 Depois, a catraca subiu: app 32% de branches (medido 32,8%; linhas 32,2%, o limite fica em 32%), geo 77% de branches
 (medido 77,3%; linhas 83,8%, o limite fica em 83%).
+
+Na fase 32, o gate de base passou (sem nada a refazer desde a fase 31), e o gate da fase barrou uma vez, sem nenhum
+limite baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de branches do vulkan em 41% (limite 42%): juntar os blocos vizinhos em trechos ficou no `TerrainRenderer`, que precisa da GPU, sem teste (660 testes, nenhuma falha) | a junção saiu para `TileCulling.visibleRuns`, com teste |
+| 2 | `PASSED` (663 testes, 2 min 45 s) | — |
+| 3 | `PASSED` (664 testes, 2 min 59 s), com o teste que matou o mutante K05 e a catraca nova | — |
+
+Depois, a catraca subiu: vulkan 30% de linhas e 44% de branches (medidos 31,0% e 44,1%). O app ficou em 32% e 32%
+(medidos 32,7% e 32,8%).
