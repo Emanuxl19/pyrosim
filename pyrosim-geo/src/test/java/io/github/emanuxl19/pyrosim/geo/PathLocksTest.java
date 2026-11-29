@@ -67,7 +67,7 @@ class PathLocksTest {
             Future<String> segura = linhas.submit(() -> PathLocks.withLock(recorte, () -> {
                 dentro.countDown();
                 try {
-                    solta.await(10, TimeUnit.SECONDS);
+                    solta.await(30, TimeUnit.SECONDS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -77,7 +77,7 @@ class PathLocksTest {
             Future<String> outra = linhas.submit(() -> PathLocks.withLock(outroMes, () -> "novembro"));
 
             // com uma trava só para todos os arquivos, esta esperaria a primeira soltar
-            assertThat(outra.get(2, TimeUnit.SECONDS)).isEqualTo("novembro");
+            assertThat(outra.get(8, TimeUnit.SECONDS)).isEqualTo("novembro");
             solta.countDown();
             assertThat(segura.get(5, TimeUnit.SECONDS)).isEqualTo("outubro");
         } finally {

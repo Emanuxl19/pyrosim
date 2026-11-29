@@ -388,7 +388,8 @@ public final class FireViewer {
             if (withRegion && area == MapArea.MANAUS) {
                 // a janela abre sem esperar os anéis (fase 32): eles chegam alguns segundos depois
                 System.out.println("o mapa regional de 300 km" + (withFar ? " e o de 2.000 km" : "")
-                        + " carregam em segundo plano (relevo, cobertura e focos em volta)...");
+                        + (ringsSync ? " carregam antes da janela" : " carregam em segundo plano")
+                        + " (relevo, cobertura e focos em volta)...");
                 GeoGrid detail = s.grid;
                 YearMonth ringMonth = monthToShow;
                 boolean ringFar = withFar;
