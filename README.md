@@ -343,6 +343,28 @@ a área queimada do MapBiomas Fogo em 30 m em Careiro (cada célula é quase um 
 
 [As fontes, a escolha de `n`, as travessias e os limites](docs/fase-31.md).
 
+**Fase 32 — Só a parte do mapa em vista (concluída).** A janela passou a abrir sem esperar o mapa em volta e a desenhar
+só os blocos do terreno que a câmera vê.
+- **A medida:** a abertura agora diz o tempo de cada etapa. Com o cache quente, ela levava 11 a 14 s, e os anéis de
+  300 e 2.000 km (relevo, cobertura, focos da América do Sul e estradas) eram 43% a 44% disso nas aberturas com a
+  fumaça (42% a 46% nas sem).
+- **Os anéis em segundo plano:** a janela abre só com o quadro simulado, e os anéis chegam alguns segundos depois. Em
+  oito pares alternados na mesma versão, o primeiro quadro saiu em 7,9 s contra 12,0 s (medianas), mais cedo em todos
+  os pares; os anéis aparecem na mesma hora de antes (mediana da diferença: −0,05 s). A primeira versão disso segurava
+  as malhas dos anéis no `main` (28 MB a mais); corrigido, o heap vivo ficou igual ao de antes (135 MB).
+- **Só os blocos na vista:** as malhas saem em blocos de 64 × 64 quadrados, e cada quadro desenha só os que estão
+  dentro da vista. Perto de Manaus, são 7% dos triângulos. Na vista de abertura, a imagem com e sem o recorte sai igual
+  pixel a pixel. O efeito na velocidade não
+  foi mensurável nesta máquina: com vsync (o padrão), a janela fica no ritmo do monitor; sem (`--vsync=off`, só para
+  medir), as diferenças entre pares (−28% a +39%) são ruído.
+- **Depois da revisão:** o foco escolhido não some mais quando os anéis chegam, e uma trava por arquivo do cache impede
+  que os anéis e a fumaça baixem o mesmo arquivo do INPE ao mesmo tempo. A medida sem vsync achou um defeito da fase 3:
+  a captura podia cair se a swapchain fosse refeita no quadro dela; agora ela é gravada antes de apresentar o quadro.
+- **A máquina tinha ruído:** duas séries de rodadas saíram lentas até nas etapas que não mudaram, e a comparação foi
+  refeita alternando as duas formas na mesma versão (`--rings=sync` e `--culling=off` refazem o jeito antigo).
+
+[A medida, os anéis, o recorte, o vazamento e os limites](docs/fase-32.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -470,3 +492,5 @@ e roda na CPU.
 29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça numa página gerada todo dia (concluída).
 30. Episódios fortes: três causas testadas no passado contra os sensores (a camada de mistura do dia, uma calibração que não encolhe os dias fortes e a queima pelo ciclo do dia); entrou a queima pelo ciclo do dia (concluída).
 31. Saltos das brasas em 30 m com o MapBiomas Fogo: a área queimada em 30 m no lugar do AQ1km, a escolha das brasas de novo e as travessias de vias e rios (concluída).
+32. Só a parte do mapa em vista: a janela abre sem esperar os anéis em volta e desenha só os blocos que a câmera vê; abertura e memória medidas antes e depois (concluída; menos detalhe longe ficou de fora, como possibilidade).
+33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), medidas antes e depois.
