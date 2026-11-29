@@ -20,6 +20,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import javax.imageio.ImageIO;
+import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.BufferUtils;
@@ -48,7 +49,6 @@ public final class TerrainRenderer implements AutoCloseable {
     private final int gridWidth;
     private final int gridHeight;
     private final int cellCount;
-    private final int indexCount;
     private final DeviceBuffer vertexBuffer;
     private final DeviceBuffer indexBuffer;
     private final DeviceBuffer surfaceBuffer;
@@ -70,6 +70,14 @@ public final class TerrainRenderer implements AutoCloseable {
     private boolean showObserved;
     private float hazeMeters;
     private float exaggerationRatio = 1f;
+    /** Os blocos da malha principal; cada quadro desenha só os que estão na vista (fase 32). */
+    private final List<TerrainMesh.Tile> tiles;
+    private final FrustumIntersection frustum = new FrustumIntersection();
+    private boolean culling = true;
+    /** Os trechos do quadro, reaproveitados de camada em camada e de quadro em quadro. */
+    private int[] runs = new int[0];
+    private long drawnTriangles;
+    private long allTriangles;
 
     private record Frame(VkCommandBuffer commands, long imageAvailable, long fence, DeviceBuffer uniforms,
                          DeviceBuffer state, long descriptorSet) {
@@ -79,8 +87,9 @@ public final class TerrainRenderer implements AutoCloseable {
      * Camada de contexto: malha grossa em volta, com superfície fixa e estado que só muda por
      * {@link #updateContextState}, desenhada antes da principal.
      */
-    private record ContextLayer(DeviceBuffer vertices, DeviceBuffer indices, int indexCount, int width, int height,
-                                DeviceBuffer state, DeviceBuffer surface, long[] descriptorSets, int options) {
+    private record ContextLayer(DeviceBuffer vertices, DeviceBuffer indices, List<TerrainMesh.Tile> tiles, int width,
+                                int height, DeviceBuffer state, DeviceBuffer surface, long[] descriptorSets,
+                                int options) {
     }
 
     /** Quantas camadas de contexto cabem no conjunto de descritores: o anel de 300 km e o de 2.000 km. */
@@ -117,7 +126,7 @@ public final class TerrainRenderer implements AutoCloseable {
         this.gridWidth = gridWidth;
         this.gridHeight = gridHeight;
         this.cellCount = gridWidth * gridHeight;
-        this.indexCount = mesh.indexCount();
+        this.tiles = mesh.tiles();
 
         ByteBuffer vertices = BufferUtils.createByteBuffer(mesh.vertices().length * Float.BYTES);
         vertices.asFloatBuffer().put(mesh.vertices());
@@ -188,9 +197,24 @@ public final class TerrainRenderer implements AutoCloseable {
             sets[i] = allocateDescriptorSet(frames[i].uniforms, stateBuffer, surfaceBuffer);
         }
         contexts.add(new ContextLayer(ctx.createDeviceLocalBuffer(vertices, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT),
-                ctx.createDeviceLocalBuffer(indices, VK_BUFFER_USAGE_INDEX_BUFFER_BIT), mesh.indexCount(), width,
+                ctx.createDeviceLocalBuffer(indices, VK_BUFFER_USAGE_INDEX_BUFFER_BIT), mesh.tiles(), width,
                 height, stateBuffer, surfaceBuffer, sets, LAYER_STATIC | (heat ? LAYER_HEAT : 0)));
         return contexts.size() - 1;
+    }
+
+    /** Com {@code false}, desenha todos os blocos de todas as camadas, como antes da fase 32 (para comparar). */
+    public void setCulling(boolean enabled) {
+        culling = enabled;
+    }
+
+    /** Os triângulos do último quadro desenhado, nas camadas todas. */
+    public long drawnTriangles() {
+        return drawnTriangles;
+    }
+
+    /** Os triângulos de todas as camadas, com ou sem vista. */
+    public long allTriangles() {
+        return allTriangles;
     }
 
     /**
@@ -352,6 +376,7 @@ public final class TerrainRenderer implements AutoCloseable {
             check(vkResetFences(ctx.device, stack.longs(frame.fence)), "vkResetFences");
 
             writeUniforms(frame, viewProjection, eye, timeSeconds);
+            frustum.set(viewProjection);
             if (overlay != null) {
                 overlay.upload(currentFrame, batch);
             }
@@ -439,6 +464,8 @@ public final class TerrainRenderer implements AutoCloseable {
         vkCmdSetScissor(cmd, 0, scissor);
 
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        drawnTriangles = 0;
+        allTriangles = 0;
         for (int layer = 0; layer < contexts.size(); layer++) {
             ContextLayer context = contexts.get(layer);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
@@ -448,7 +475,7 @@ public final class TerrainRenderer implements AutoCloseable {
                             context.options() | osmOption)));
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(context.vertices().handle()), stack.longs(0));
             vkCmdBindIndexBuffer(cmd, context.indices().handle(), 0, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(cmd, context.indexCount(), 1, 0, 0, 0);
+            drawVisible(cmd, context.tiles());
         }
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
                 stack.longs(frame.descriptorSet), null);
@@ -456,7 +483,7 @@ public final class TerrainRenderer implements AutoCloseable {
                 stack.floats(layerConstants(-1, gridWidth, gridHeight, LAYER_OBSERVED | osmOption)));
         vkCmdBindVertexBuffers(cmd, 0, stack.longs(vertexBuffer.handle()), stack.longs(0));
         vkCmdBindIndexBuffer(cmd, indexBuffer.handle(), 0, VK_INDEX_TYPE_UINT32);
-        vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
+        drawVisible(cmd, tiles);
         if (overlay != null) {
             overlay.record(stack, cmd, currentFrame, swapchain.width, swapchain.height);
         }
@@ -508,6 +535,25 @@ public final class TerrainRenderer implements AutoCloseable {
         vkCmdPipelineBarrier2(cmd, VkDependencyInfo.calloc(stack).sType$Default()
                 .pImageMemoryBarriers(toPresent)
                 .pBufferMemoryBarriers(toHost));
+    }
+
+    /**
+     * Os blocos na vista, com os vizinhos na sequência dos índices juntos num desenho só; sem o recorte, todos. A
+     * altura da caixa escala pelo mesmo exagero que o shader aplica.
+     */
+    private void drawVisible(VkCommandBuffer cmd, List<TerrainMesh.Tile> layerTiles) {
+        float heightScale = exaggerationRatio > 0 ? exaggerationRatio : 1f;
+        if (runs.length < 2 * layerTiles.size()) {
+            runs = new int[2 * layerTiles.size()];
+        }
+        int count = TileCulling.visibleRuns(frustum, layerTiles, heightScale, culling, runs);
+        for (int r = 0; r < count; r++) {
+            vkCmdDrawIndexed(cmd, runs[2 * r + 1], 1, runs[2 * r], 0, 0);
+            drawnTriangles += runs[2 * r + 1] / 3;
+        }
+        for (TerrainMesh.Tile tile : layerTiles) {
+            allTriangles += tile.indexCount() / 3;
+        }
     }
 
     private static void imageBarrier(VkImageMemoryBarrier2 barrier, long image, int aspect,
