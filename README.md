@@ -327,6 +327,22 @@ dos sensores).
 
 [As três causas, a regra, a previsão com cada modelo e as decisões tomadas depois de ver](docs/fase-30.md).
 
+**Fase 31 — MapBiomas Fogo em 30 m (concluída).** O PyroSim passou a ler o Google Earth Engine com uma conta de
+serviço (a chave fica em `~/.pyrosim`, fora do repositório), e a `:pyrosim-app:scars` mediu as brasas da fase 25 contra
+a área queimada do MapBiomas Fogo em 30 m em Careiro (cada célula é quase um pixel).
+- **As fontes discordam:** em ago–nov/2023, o monitor do MapBiomas viu 11.454 ha, a Coleção 5.1, 5.699 ha, e o AQ1km,
+  9.381 ha.
+- **A escolha das brasas depende da referência:** contra o monitor (fixado antes, por ser o único com 2026), a regra da
+  fase 25 escolhe brasas (16 sem aceiro, 4 com as ruas); contra a Coleção 5.1, nenhuma. As diferenças são do tamanho do
+  ruído das sementes.
+- **As travessias de vias** (queimado dos dois lados de uma via de até 90 m), por 1.000 células queimadas, ficam mais
+  perto das observadas no modelo com as ruas sem combustível e sem brasas: 2,3, 0,6 e 1,3 contra 2,0, 0,2 e 0,9 em
+  2023, 2024–2025 e 2026. As brasas sobem a taxa.
+- **As travessias de água** saem muito acima do observado em todos os modelos (de 1,1 a 2,8 por 1.000 células, contra
+  0,05 em 2023 e 2026): o modelo queima dos dois lados de cursos d'água estreitos, e a realidade quase nunca.
+
+[As fontes, a escolha de `n`, as travessias e os limites](docs/fase-31.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -453,4 +469,4 @@ e roda na CPU.
 28. Previsão de fumaça em Manaus para hoje, amanhã e depois: o vento previsto e os focos de ontem, testada no passado contra os sensores e contra "amanhã igual a hoje" (concluída).
 29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça numa página gerada todo dia (concluída).
 30. Episódios fortes: três causas testadas no passado contra os sensores (a camada de mistura do dia, uma calibração que não encolhe os dias fortes e a queima pelo ciclo do dia); entrou a queima pelo ciclo do dia (concluída).
-31. Saltos das brasas em 30 m com o MapBiomas Fogo (depende de uma conta do usuário no Google Earth Engine).
+31. Saltos das brasas em 30 m com o MapBiomas Fogo: a área queimada em 30 m no lugar do AQ1km, a escolha das brasas de novo e as travessias de vias e rios (concluída).
