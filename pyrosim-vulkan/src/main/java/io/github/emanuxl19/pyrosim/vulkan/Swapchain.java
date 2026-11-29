@@ -51,7 +51,47 @@ final class Swapchain {
         return depth[2];
     }
 
+    /**
+     * Com vsync, FIFO (espera o monitor e existe em todo driver). Sem, para medir quanto o quadro custa sem o teto do
+     * monitor (fase 32): o imediato, se houver; senão o mailbox; senão, o FIFO.
+     */
+    static int choosePresentMode(int[] supported, boolean vsync) {
+        if (vsync) {
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+        int best = VK_PRESENT_MODE_FIFO_KHR;
+        for (int mode : supported) {
+            if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
+                return mode;
+            }
+            if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
+                best = mode;
+            }
+        }
+        return best;
+    }
+
+    private static int presentMode(VulkanContext ctx, MemoryStack stack, boolean vsync) {
+        if (vsync) {
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+        IntBuffer count = stack.mallocInt(1);
+        check(vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physicalDevice, ctx.surface, count, null),
+                "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        IntBuffer modes = stack.mallocInt(count.get(0));
+        check(vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physicalDevice, ctx.surface, count, modes),
+                "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        int[] supported = new int[count.get(0)];
+        modes.get(supported);
+        return choosePresentMode(supported, false);
+    }
+
     static Swapchain create(VulkanContext ctx, int framebufferWidth, int framebufferHeight, long oldSwapchain) {
+        return create(ctx, framebufferWidth, framebufferHeight, oldSwapchain, true);
+    }
+
+    static Swapchain create(VulkanContext ctx, int framebufferWidth, int framebufferHeight, long oldSwapchain,
+                            boolean vsync) {
         try (MemoryStack stack = stackPush()) {
             VkSurfaceCapabilitiesKHR caps = VkSurfaceCapabilitiesKHR.malloc(stack);
             check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physicalDevice, ctx.surface, caps),
@@ -84,8 +124,7 @@ final class Swapchain {
                     .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE)
                     .preTransform(caps.currentTransform())
                     .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
-                    // FIFO: espera o monitor (vsync) e existe em todo driver
-                    .presentMode(VK_PRESENT_MODE_FIFO_KHR)
+                    .presentMode(presentMode(ctx, stack, vsync))
                     .clipped(true)
                     .oldSwapchain(oldSwapchain);
             info.imageExtent().set(width, height);

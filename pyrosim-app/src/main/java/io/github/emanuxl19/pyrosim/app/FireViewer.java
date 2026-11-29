@@ -241,6 +241,7 @@ public final class FireViewer {
         boolean withSmoke = true;
         boolean culling = true;
         boolean ringsSync = false;
+        boolean vsync = true;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -298,6 +299,8 @@ public final class FireViewer {
                 culling = false;
             } else if (arg.equals("--rings=sync")) {
                 ringsSync = true;
+            } else if (arg.equals("--vsync=off")) {
+                vsync = false;
             } else if (arg.startsWith("--firebreaks=")) {
                 firebreakRoads = Firebreaks.Roads.valueOf(arg.substring(13).toUpperCase(Locale.ROOT));
             } else {
@@ -387,7 +390,8 @@ public final class FireViewer {
                 YearMonth ringMonth = monthToShow;
                 boolean ringFar = withFar;
                 RingBundle.Roads roads = withOsm ? OsmMap::regional : null;
-                float ringExaggeration = exaggeration != null ? exaggeration : REAL_EXAGGERATION;
+                // a mesma regra do exagero da malha do quadro (meshExaggeration): o relevo dos anéis casa com o dele
+                float ringExaggeration = exaggeration != null ? exaggeration : defaultExaggeration;
                 Callable<RingBundle> job = () -> RingBundle.load(detail, ringMonth, ringFar, roads, ringExaggeration);
                 if (ringsSync) {
                     // como antes da fase 32, para comparar: a janela espera os anéis
@@ -471,9 +475,9 @@ public final class FireViewer {
                 for (int i = 0; i < Math.min(8, names.size()); i++) {
                     System.out.println("  tecla " + (i + 1) + ": " + ascii(names.get(i)));
                 }
-                if (ringsTask != null) {
+                if (ringsTask != null || syncRings != null) {
                     System.out.println("  tecla 9: mapa regional inteiro" + (withFar ? " (de novo: o de 2.000 km)" : "")
-                            + ", quando os aneis chegarem");
+                            + (ringsTask != null ? ", quando os aneis chegarem" : ""));
                 }
                 if (startPlace >= 1 && startPlace <= names.size()) {
                     Vector3f place = viewer.hud.placeWorld(startPlace - 1);
@@ -495,7 +499,7 @@ public final class FireViewer {
             TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride, null,
                     grid == null ? null : flatCells(surface), FLATTEN_RADIUS_CELLS);
             int vertexCount = mesh.vertexCount();
-            try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface, font)) {
+            try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface, font, vsync)) {
                 // a malha já está na GPU: os arrays dela (15 MB no quadro de Manaus) podem ir embora
                 mesh = null;
                 viewer.renderer = renderer;
@@ -1081,11 +1085,9 @@ public final class FireViewer {
             hud = new ViewerHud(landscape, hudGrid, hudLandCover, meshExaggeration, hudArea,
                     month == null ? null : month.scenario(), month == null ? null : month.mode(), hudFactors,
                     hudSurface, rings, hudOsmPlaces, hudFarOsmPlaces, hudOsm);
+            // a seleção fica: os marcadores do quadro vêm primeiro na lista do HUD, com ou sem os anéis, então o número
+            // de um foco escolhido (um clique, --select=strongest, --select-at) continua apontando o mesmo foco
             hud.setExaggeration(exaggeration);
-            // os focos dos anéis entram na lista de marcadores: o número de um marcador escolhido muda
-            if (selection != null && selection.isMarker()) {
-                selection = null;
-            }
         }
         updateHaze();
         System.out.printf(Locale.ROOT, "aneis na tela %.1f s depois do comeco da abertura: %d focos VIIRS no mapa "

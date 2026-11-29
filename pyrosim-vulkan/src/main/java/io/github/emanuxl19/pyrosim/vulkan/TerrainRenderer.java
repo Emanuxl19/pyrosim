@@ -49,6 +49,7 @@ public final class TerrainRenderer implements AutoCloseable {
     private final int gridWidth;
     private final int gridHeight;
     private final int cellCount;
+    private final boolean vsync;
     private final DeviceBuffer vertexBuffer;
     private final DeviceBuffer indexBuffer;
     private final DeviceBuffer surfaceBuffer;
@@ -122,7 +123,14 @@ public final class TerrainRenderer implements AutoCloseable {
      */
     public TerrainRenderer(VulkanContext ctx, TerrainMesh mesh, int gridWidth, int gridHeight, byte[] surface,
                            FontAtlas font) {
+        this(ctx, mesh, gridWidth, gridHeight, surface, font, true);
+    }
+
+    /** @param vsync {@code false} só para medir o custo do quadro sem o teto do monitor ({@link Swapchain}) */
+    public TerrainRenderer(VulkanContext ctx, TerrainMesh mesh, int gridWidth, int gridHeight, byte[] surface,
+                           FontAtlas font, boolean vsync) {
         this.ctx = ctx;
+        this.vsync = vsync;
         this.gridWidth = gridWidth;
         this.gridHeight = gridHeight;
         this.cellCount = gridWidth * gridHeight;
@@ -151,7 +159,7 @@ public final class TerrainRenderer implements AutoCloseable {
         this.descriptorPool = createDescriptorPool();
 
         int[] size = framebufferSize();
-        this.swapchain = Swapchain.create(ctx, Math.max(size[0], 1), Math.max(size[1], 1), VK_NULL_HANDLE);
+        this.swapchain = Swapchain.create(ctx, Math.max(size[0], 1), Math.max(size[1], 1), VK_NULL_HANDLE, vsync);
         this.pipeline = createPipeline(swapchain.format);
         this.renderFinished = createSemaphores(swapchain.images.length);
         for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
@@ -614,7 +622,7 @@ public final class TerrainRenderer implements AutoCloseable {
         ctx.waitIdle();
         Swapchain old = swapchain;
         old.destroyResources(ctx);
-        swapchain = Swapchain.create(ctx, size[0], size[1], old.handle);
+        swapchain = Swapchain.create(ctx, size[0], size[1], old.handle, vsync);
         vkDestroySwapchainKHR(ctx.device, old.handle, null);
         for (long semaphore : renderFinished) {
             vkDestroySemaphore(ctx.device, semaphore, null);

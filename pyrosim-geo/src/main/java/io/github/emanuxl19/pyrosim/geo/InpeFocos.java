@@ -103,15 +103,18 @@ public final class InpeFocos {
         Path target = directory.resolve(String.format(Locale.ROOT, "focos_mensal_sa_%s_caixa_%.2f_%.2f_%.2f_%.2f.csv",
                 month.format(MONTH), box.south(), box.north(), box.west(), box.east()));
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
-        if (Files.exists(target) && !stale(target, month, Instant.now())) {
+        // os anéis e a fumaça da janela pedem o mesmo recorte ao mesmo tempo (fase 32): um baixa, o outro espera
+        return PathLocks.withLock(target, () -> {
+            if (Files.exists(target) && !stale(target, month, Instant.now())) {
+                return target;
+            }
+            Path whole = monthlySouthAmerica(month);
+            subset(whole, box, target);
+            if (!current) {
+                Files.deleteIfExists(whole);
+            }
             return target;
-        }
-        Path whole = monthlySouthAmerica(month);
-        subset(whole, box, target);
-        if (!current) {
-            Files.deleteIfExists(whole);
-        }
-        return target;
+        });
     }
 
     /** Grava em {@code target} o cabeçalho e as linhas de {@code source} (CSV ou ZIP) dentro da caixa. */
@@ -153,22 +156,24 @@ public final class InpeFocos {
         Path csv = directory.resolve(name + ".csv");
         // o arquivo do mês corrente cresce a cada dia: vale por algumas horas
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
-        if (Files.exists(csv) && !stale(csv, month, Instant.now())) {
-            return csv;
-        }
-        if (current) {
-            Downloads.fetch(URI.create(csvUrl), csv);
-            return csv;
-        }
-        try {
-            return Downloads.fetchIfMissing(URI.create(zipUrl), directory.resolve(name + ".zip"));
-        } catch (IOException e) {
-            if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
-                throw e;
+        return PathLocks.withLock(csv, () -> {
+            if (Files.exists(csv) && !stale(csv, month, Instant.now())) {
+                return csv;
             }
-            Downloads.fetch(URI.create(csvUrl), csv);
-            return csv;
-        }
+            if (current) {
+                Downloads.fetch(URI.create(csvUrl), csv);
+                return csv;
+            }
+            try {
+                return Downloads.fetchIfMissing(URI.create(zipUrl), directory.resolve(name + ".zip"));
+            } catch (IOException e) {
+                if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
+                    throw e;
+                }
+                Downloads.fetch(URI.create(csvUrl), csv);
+                return csv;
+            }
+        });
     }
 
     /**
