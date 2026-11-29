@@ -26,4 +26,12 @@ class SwapchainTest {
         assertThat(Swapchain.choosePresentMode(new int[] {VK_PRESENT_MODE_FIFO_KHR}, false))
                 .isEqualTo(VK_PRESENT_MODE_FIFO_KHR);
     }
+
+    @Test
+    void oNomeDoModoParaOConsole() {
+        assertThat(Swapchain.presentModeName(VK_PRESENT_MODE_IMMEDIATE_KHR)).isEqualTo("imediato");
+        assertThat(Swapchain.presentModeName(VK_PRESENT_MODE_MAILBOX_KHR)).isEqualTo("mailbox");
+        assertThat(Swapchain.presentModeName(VK_PRESENT_MODE_FIFO_KHR)).isEqualTo("FIFO (vsync)");
+        assertThat(Swapchain.presentModeName(99)).isEqualTo("modo 99");
+    }
 }

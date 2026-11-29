@@ -191,6 +191,7 @@ limite baixado:
 | 2 | `PASSED` (663 testes, 2 min 45 s) | — |
 | 3 | `PASSED` (664 testes, 2 min 59 s), com o teste que matou o mutante K05 e a catraca nova | — |
 | 4 | `PASSED` (669 testes, 2 min 11 s), com as correções da revisão (a trava por arquivo do cache e a escolha do modo de apresentação, com teste) | — |
+| 5 | `PASSED` (671 testes, 5 min 20 s, com um teste Maven de outro projeto ocupando a máquina), com as correções do segundo ciclo da revisão e a captura gravada antes da apresentação | — |
 
-Depois, a catraca subiu: vulkan 30% de linhas e 44% de branches (medidos 31,0% e 44,1%). O app ficou em 32% e 32%
-(medidos 32,7% e 32,8%).
+Depois, a catraca subiu: vulkan 30% de linhas e 44% de branches (medidos 31,0% e 44,1%) e, depois da vez 5, 31% e 45%
+(medidos 31,3% e 45,5%). O app ficou em 32% e 32% (medidos 32,7% e 32,8%).

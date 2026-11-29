@@ -220,6 +220,11 @@ public final class TerrainRenderer implements AutoCloseable {
         return drawnTriangles;
     }
 
+    /** O modo de apresentação em uso (FIFO com vsync; sem, o que o driver tiver), para o console. */
+    public String presentMode() {
+        return Swapchain.presentModeName(swapchain.presentMode);
+    }
+
     /** Os triângulos de todas as camadas, com ou sem vista. */
     public long allTriangles() {
         return allTriangles;
@@ -396,13 +401,15 @@ public final class TerrainRenderer implements AutoCloseable {
             }
             record(stack, frame, imageIndex, capture != null);
             submit(stack, frame, imageIndex);
-            present(stack, imageIndex);
-
             if (capture != null) {
+                // grava antes de apresentar: se a apresentação pedir uma swapchain nova (janela redimensionada, ou o
+                // driver respondendo "desatualizada"), ela destrói o buffer da captura (fase 32: duas vezes em 24
+                // rodadas sem vsync); a cerca já garante que a cópia terminou
                 pendingCapture = null;
                 check(vkWaitForFences(ctx.device, stack.longs(frame.fence), true, Long.MAX_VALUE), "vkWaitForFences");
                 saveCapture(capture);
             }
+            present(stack, imageIndex);
         }
         currentFrame = (currentFrame + 1) % FRAMES_IN_FLIGHT;
     }

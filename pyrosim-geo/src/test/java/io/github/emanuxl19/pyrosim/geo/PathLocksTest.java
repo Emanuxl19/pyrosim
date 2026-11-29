@@ -57,7 +57,38 @@ class PathLocksTest {
 
     @Test
     void arquivosDiferentesNaoEsperamUmPeloOutro(@TempDir Path pasta) throws Exception {
-        // dentro da trava de um arquivo, a de outro ainda abre: o recorte pede o arquivo inteiro com a sua trava presa
+        // uma linha segura a trava de um arquivo; outra, noutra linha, pega a de outro arquivo e termina antes
+        Path recorte = pasta.resolve("recorte_202610.csv");
+        Path outroMes = pasta.resolve("recorte_202611.csv");
+        CountDownLatch dentro = new CountDownLatch(1);
+        CountDownLatch solta = new CountDownLatch(1);
+        ExecutorService linhas = Executors.newFixedThreadPool(2);
+        try {
+            Future<String> segura = linhas.submit(() -> PathLocks.withLock(recorte, () -> {
+                dentro.countDown();
+                try {
+                    solta.await(10, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                return "outubro";
+            }));
+            assertThat(dentro.await(5, TimeUnit.SECONDS)).isTrue();
+            Future<String> outra = linhas.submit(() -> PathLocks.withLock(outroMes, () -> "novembro"));
+
+            // com uma trava só para todos os arquivos, esta esperaria a primeira soltar
+            assertThat(outra.get(2, TimeUnit.SECONDS)).isEqualTo("novembro");
+            solta.countDown();
+            assertThat(segura.get(5, TimeUnit.SECONDS)).isEqualTo("outubro");
+        } finally {
+            solta.countDown();
+            linhas.shutdownNow();
+        }
+    }
+
+    @Test
+    void dentroDaTravaDeUmArquivoAOutraAindaAbre(@TempDir Path pasta) throws IOException {
+        // o recorte pede o arquivo inteiro com a sua trava presa
         Path recorte = pasta.resolve("recorte.csv");
         Path inteiro = pasta.resolve("inteiro.csv");
 

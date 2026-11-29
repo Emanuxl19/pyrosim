@@ -207,6 +207,9 @@ final class ViewerHud {
         this.places = grid == null || landCover == null ? List.of() : MapPlaces.inside(grid, landCover);
         this.placeWorld = places.stream().map(p -> worldOfCell(p.cellX(), p.cellY(), 60)).toArray(Vector3f[]::new);
 
+        // contrato (fase 32): os marcadores do quadro vêm primeiro, na ordem dos focos do mês, e os dos anéis depois. A
+        // janela refaz o HUD quando os anéis chegam e mantém o foco escolhido pelo número dele; mudar esta ordem quebra
+        // a seleção (o --select=strongest e o clique) na chegada dos anéis
         List<FireDetection> detections = month == null ? List.of() : month.detections;
         List<Vector3f> worlds = new ArrayList<>();
         List<Integer> days = new ArrayList<>();

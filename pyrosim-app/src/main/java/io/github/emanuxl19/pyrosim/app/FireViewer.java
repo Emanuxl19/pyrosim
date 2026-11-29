@@ -66,6 +66,9 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * mês real, o véu de fumaça do modelo da fase 23 ({@link SmokeMonth}) cobre as camadas no dia do filtro (tecla P);
  * {@code --smoke=off} abre sem ele e sem o cálculo.
  * <p>
+ * Para medir (fase 32): {@code --rings=sync} carrega os anéis antes da janela, como antes; {@code --culling=off}
+ * desenha todos os blocos do terreno; {@code --vsync=off} troca os quadros sem esperar o monitor.
+ * <p>
  * {@code --scenario=careiro} é o cenário da fase 4: Careiro, outubro de 2023, com a umidade fixa (70% da tabela),
  * {@value #STEPS_PER_DAY} passos por dia e o vento médio de 3 a 13/10.
  */
@@ -533,7 +536,8 @@ public final class FireViewer {
                 viewer.showPanels = withPanels;
                 viewer.installCallbacks();
                 // sem acentos: o console do Windows não usa UTF-8
-                System.out.println("Vulkan: " + ctx.deviceName() + " | simulacao: " + engineName + " | malha: "
+                System.out.println("Vulkan: " + ctx.deviceName() + " | apresentacao: " + renderer.presentMode()
+                        + " | simulacao: " + engineName + " | malha: "
                         + vertexCount + " vertices para " + side + " x " + side + " celulas");
                 // o lixo da carga (recortes do WorldCover, blocos do relevo, CSV do INPE) sai de uma vez, antes do laço
                 System.gc();
