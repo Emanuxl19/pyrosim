@@ -170,3 +170,14 @@ declaram hooks nem configuram MCP.
 Na fase 30, o gate passou de primeira (612 testes, 2 min 19 s), e nenhum limite foi baixado. Depois, a catraca subiu:
 app 32% de linhas e 31% de branches (medidos 32,1% e 32,0%), geo 83% de linhas (medido 83,1%; branches 76,9%, o
 limite fica em 76%).
+
+Na fase 31, o gate barrou duas vezes, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de linhas do app em 31,6% (limite 32%): o `ScarRun.main`, que precisa do Earth Engine, sem teste | a escolha de `n`, as áreas, as travessias somadas e a leitura do raster saíram do `main` para funções com teste |
+| 2 | SpotBugs no app: 8 achados (limite 7), uma lista do `main` que só recebia dados; e cobertura do geo em 81,1% e 75,9% (limites 83% e 76%), o token e o `getPixels` sem teste | a lista saiu; o endereço da API passou a aceitar outro (`pyrosim.earthengine.api`), e um servidor local no teste faz o papel do Google |
+| 3 | `PASSED` (642 testes, 2 min 22 s) | — |
+
+Depois, a catraca subiu: app 32% de branches (medido 32,8%; linhas 32,2%, o limite fica em 32%), geo 77% de branches
+(medido 77,3%; linhas 83,8%, o limite fica em 83%).
