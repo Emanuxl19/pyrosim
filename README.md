@@ -386,6 +386,23 @@ abertura passou a ler os dados prontos de um cache binário, mapeado do disco.
 
 [O ponto de partida, a grade, o cache, a memória e os limites](docs/fase-33.md).
 
+**Fase 34 — O corte da memória fora do heap (concluída).** O terreno passou a existir uma vez só, fora do heap, e a
+memória do processo ganhou uma medida por etapa.
+- **O terreno numa cópia só:** o relevo, o combustível e a umidade saíram do heap para `MemorySegment` (FFM), com uma
+  folga antes dos dados; o TornadoVM usa essa memória sem copiar (`FloatArray.fromSegmentShallow`). Com a GPU, o processo
+  caiu de 632–635 para 554–557 MB, e o heap vivo de 134 para 77 MB. O cenário de Careiro saiu igual byte a byte ao da
+  fase 33, com a CPU e com a GPU, e as capturas também.
+- **O motor na CPU ficou dentro dos 5%** fixados antes, em 3 rodadas alternadas do JMH com a fase 33 (de −9,8% a +4,8%
+  nos quatro casos; o ruído entre rodadas é maior que a diferença).
+- **Para onde vai a memória:** com a GPU, uns 244 MiB ficam fora do NMT da JVM. Uns 66 MiB são o que o Vulkan pede ao
+  driver (agora contado), uns 56 MiB são a cópia do terreno que o TornadoVM guarda no OpenCL, e o resto é o driver e as
+  bibliotecas nativas. A criação do contexto do Vulkan dá um pico de uns 200 a 250 MB.
+- **O GC ficou o G1:** o Serial tira os 51 MiB do G1 e pausa menos, mas fica com 380 MiB de heap comprometido, e o
+  processo sobe uns 200 MB.
+- **O próximo bloco do heap:** os 176.930 focos do anel de 2.000 km ocupam uns 30 MB em objetos.
+
+[A medida por etapa, o terreno fora do heap, o JMH, o GC e os limites](docs/fase-34.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -515,4 +532,4 @@ e roda na CPU.
 31. Saltos das brasas em 30 m com o MapBiomas Fogo: a área queimada em 30 m no lugar do AQ1km, a escolha das brasas de novo e as travessias de vias e rios (concluída).
 32. Só a parte do mapa em vista: a janela abre sem esperar os anéis em volta e desenha só os blocos que a câmera vê; abertura e memória medidas antes e depois (concluída; menos detalhe longe ficou de fora, como possibilidade).
 33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), com só o dia novo calculado e a grade mais barata; a memória fora do heap medida, sem corte; medidas antes e depois (concluída; as malhas prontas no cache ficaram de fora, como possibilidade).
-34. O corte da memória fora do heap, com a medida da fase 33: o que são os 320 a 400 MB do processo que a JVM não explica, e o terreno numa cópia só.
+34. O corte da memória fora do heap, com a medida da fase 33: o que são os cerca de 254 MiB do processo fora do NMT da JVM (com a GPU), e o terreno numa cópia só (concluída; o GC ficou o G1, pela medida, e os focos em objetos ficaram de fora).
