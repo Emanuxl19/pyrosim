@@ -64,10 +64,77 @@ class RealLandscapeTest {
         assertThat(terreno.height()).isEqualTo(3);
         assertThat(terreno.cellSizeMeters()).isEqualTo(30f);
         float esperada = (float) ((grade.latitudeOf(2) - grade.south()) * 1000);
-        assertThat(terreno.elevation()[terreno.index(1, 2)]).isCloseTo(esperada, within(1e-4f));
-        assertThat(terreno.fuel()[terreno.index(0, 0)]).isEqualTo(tabela.of(10).fuel());
-        assertThat(terreno.moisture()[terreno.index(3, 0)]).isEqualTo(tabela.of(30).moisture());
+        assertThat(terreno.elevation(terreno.index(1, 2))).isCloseTo(esperada, within(1e-4f));
+        assertThat(terreno.fuel(terreno.index(0, 0))).isEqualTo(tabela.of(10).fuel());
+        assertThat(terreno.moisture(terreno.index(3, 0))).isEqualTo(tabela.of(30).moisture());
         assertThat(terreno.initialState()[terreno.index(3, 2)]).isEqualTo(NON_BURNABLE);
         assertThat(terreno.initialState()[terreno.index(0, 2)]).isEqualTo(UNBURNED);
+    }
+
+    // o cache binário da fase 33: as camadas da grade (classes e relevo) prontas
+
+    private static final ElevationSource RELEVO = (lat, lon) -> Math.sin(lat * 300) * 50 + lon;
+    private static final LandCoverSource COBERTURA = (sul, norte, oeste, leste) ->
+            ((int) Math.floor((oeste + leste) * 2000)) % 2 == 0 ? 10 : 30;
+
+    @Test
+    void oTerrenoPelasElevacoesProntasEIgualAoDaFonte() {
+        byte[] classes = RealLandscape.classes(grade, COBERTURA);
+        var tabela = FuelTable.worldCover();
+
+        Landscape daFonte = RealLandscape.build(grade, RELEVO, classes, tabela);
+        Landscape pronto = RealLandscape.build(grade, RealLandscape.elevations(grade, RELEVO), classes, tabela);
+
+        for (int i = 0; i < pronto.cellCount(); i++) {
+            assertThat(pronto.elevation(i)).isEqualTo(daFonte.elevation(i));
+            assertThat(pronto.fuel(i)).isEqualTo(daFonte.fuel(i));
+            assertThat(pronto.moisture(i)).isEqualTo(daFonte.moisture(i));
+        }
+        assertThat(pronto.cellCount()).isEqualTo(daFonte.cellCount());
+        assertThat(pronto.initialState()).containsExactly(daFonte.initialState());
+    }
+
+    @Test
+    void asCamadasDoCacheSaoIguaisAsCalculadasEAFonteSoAbreUmaVez(@org.junit.jupiter.api.io.TempDir
+                                                                  java.nio.file.Path pasta) throws Exception {
+        int[] aberturas = {0, 0};
+        RealLandscape.Source<LandCoverSource> cobertura = () -> {
+            aberturas[0]++;
+            return COBERTURA;
+        };
+        RealLandscape.Source<ElevationSource> relevo = () -> {
+            aberturas[1]++;
+            return RELEVO;
+        };
+
+        byte[] classes = RealLandscape.classes(grade, "teste", "fonte 1", pasta, cobertura);
+        float[] elevacoes = RealLandscape.elevations(grade, "teste", "fonte 1", pasta, relevo);
+        byte[] classesDeNovo = RealLandscape.classes(grade, "teste", "fonte 1", pasta, cobertura);
+        float[] elevacoesDeNovo = RealLandscape.elevations(grade, "teste", "fonte 1", pasta, relevo);
+
+        assertThat(aberturas).containsExactly(1, 1);
+        assertThat(classes).containsExactly(RealLandscape.classes(grade, COBERTURA));
+        assertThat(elevacoes).containsExactly(RealLandscape.elevations(grade, RELEVO));
+        assertThat(classesDeNovo).containsExactly(classes);
+        assertThat(elevacoesDeNovo).containsExactly(elevacoes);
+    }
+
+    @Test
+    void outraFonteOutraGradeOuSemPastaCalculaDeNovo(@org.junit.jupiter.api.io.TempDir java.nio.file.Path pasta)
+            throws Exception {
+        int[] aberturas = {0};
+        RealLandscape.Source<LandCoverSource> cobertura = () -> {
+            aberturas[0]++;
+            return COBERTURA;
+        };
+        GeoGrid outra = new GeoGrid(-3.387, -59.848, 5, 3, 30f);
+
+        RealLandscape.classes(grade, "teste", "fonte 1", pasta, cobertura);
+        RealLandscape.classes(grade, "teste", "fonte 2", pasta, cobertura);
+        byte[] daOutraGrade = RealLandscape.classes(outra, "teste", "fonte 2", pasta, cobertura);
+        RealLandscape.classes(grade, "teste", "fonte 1", null, cobertura);
+
+        assertThat(aberturas[0]).isEqualTo(4);
+        assertThat(daOutraGrade).hasSize(15).containsExactly(RealLandscape.classes(outra, COBERTURA));
     }
 }

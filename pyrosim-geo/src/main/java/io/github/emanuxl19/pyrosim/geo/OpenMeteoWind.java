@@ -81,4 +81,42 @@ public final class OpenMeteoWind {
         }
         return new Weather((float) (x / n), (float) (y / n));
     }
+
+    /**
+     * A média vetorial ({@link #meanToward}) de cada um dos {@code days} dias a partir de {@code first}, só com as horas
+     * UTC em [{@code fromHour}, {@code toHour}); {@code 0, 24} é o dia inteiro.
+     */
+    public static Weather[] dailyMeans(List<Hour> hours, LocalDate first, int days, int fromHour, int toHour) {
+        Weather[] means = new Weather[days];
+        for (int d = 0; d < days; d++) {
+            LocalDateTime day = first.plusDays(d).atStartOfDay();
+            means[d] = meanToward(hours, day.plusHours(fromHour), day.plusHours(toHour));
+        }
+        return means;
+    }
+
+    /**
+     * A média das velocidades (m/s) de cada dia nas horas UTC em [{@code fromHour}, {@code toHour}), sem a direção:
+     * ventos opostos não se anulam.
+     */
+    public static double[] dailyMeanSpeeds(List<Hour> hours, LocalDate first, int days, int fromHour, int toHour) {
+        double[] means = new double[days];
+        for (int d = 0; d < days; d++) {
+            LocalDateTime start = first.plusDays(d).atStartOfDay().plusHours(fromHour);
+            LocalDateTime end = first.plusDays(d).atStartOfDay().plusHours(toHour);
+            double sum = 0;
+            int n = 0;
+            for (Hour h : hours) {
+                if (!h.time().isBefore(start) && h.time().isBefore(end)) {
+                    sum += h.speed();
+                    n++;
+                }
+            }
+            if (n == 0) {
+                throw new IllegalArgumentException("nenhuma hora de vento entre " + start + " e " + end);
+            }
+            means[d] = sum / n;
+        }
+        return means;
+    }
 }

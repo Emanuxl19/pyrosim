@@ -6,6 +6,7 @@ import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.core.SpreadParameters;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import java.lang.foreign.MemorySegment;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import uk.ac.manchester.tornado.api.TaskGraph;
@@ -18,6 +19,7 @@ import uk.ac.manchester.tornado.api.exceptions.TornadoExecutionPlanException;
 import uk.ac.manchester.tornado.api.types.arrays.ByteArray;
 import uk.ac.manchester.tornado.api.types.arrays.FloatArray;
 import uk.ac.manchester.tornado.api.types.arrays.IntArray;
+import uk.ac.manchester.tornado.api.types.arrays.TornadoNativeArray;
 
 /**
  * Motor que roda o passo na GPU pelo TornadoVM.
@@ -38,6 +40,7 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
     private final ByteArray next;
     private final IntArray stepIndex;
     private final FloatArray packed;
+    private final List<FloatArray> layers;
     private final TornadoExecutionPlan plan;
     private final boolean profiling;
     private long stepCount;
@@ -61,9 +64,11 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
         this.current = ByteArray.fromArray(landscape.initialState());
         this.next = new ByteArray(cellCount);
         this.stepIndex = new IntArray(1);
-        FloatArray fuel = FloatArray.fromArray(landscape.fuel());
-        FloatArray moisture = FloatArray.fromArray(landscape.moisture());
-        FloatArray elevation = FloatArray.fromArray(landscape.elevation());
+        // as camadas do terreno sem cópia (fase 34): o FloatArray usa a memória do Landscape, com o cabeçalho na folga
+        FloatArray fuel = shallow(landscape.fuelWithRoom());
+        FloatArray moisture = shallow(landscape.moistureWithRoom());
+        FloatArray elevation = shallow(landscape.elevationWithRoom());
+        this.layers = List.of(fuel, moisture, elevation);
         this.packed = GpuKernels.packParams(landscape, weather, params);
 
         // os parâmetros (36 bytes) vão a cada passo: setWeather troca vento e umidade entre um passo e outro
@@ -100,6 +105,24 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
         }
         MemorySegment.copy(next.getSegment(), 0, current.getSegment(), 0, cellCount);
         stepCount++;
+    }
+
+    /**
+     * Um {@code FloatArray} sobre uma camada do terreno, sem copiar: o cabeçalho do TornadoVM ({@code ARRAY_HEADER}
+     * bytes) fica no fim da folga, colado nos dados.
+     */
+    static FloatArray shallow(MemorySegment withRoom) {
+        long header = TornadoNativeArray.ARRAY_HEADER;
+        if (header > Landscape.HEADER_ROOM) {
+            throw new IllegalStateException("o cabeçalho do TornadoVM (" + header + " bytes) não cabe na folga do terreno ("
+                    + Landscape.HEADER_ROOM + ")");
+        }
+        return FloatArray.fromSegmentShallow(withRoom.asSlice(Landscape.HEADER_ROOM - header));
+    }
+
+    /** O combustível, a umidade e o relevo como o kernel os lê. */
+    List<FloatArray> layers() {
+        return layers;
     }
 
     /** Perfil do último passo, ou {@code null} se o motor não foi criado com {@link #profiled}. */

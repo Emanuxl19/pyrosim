@@ -33,9 +33,9 @@ class GpuKernelsTest {
                     entre(0, 0.3f, cenario, 5), entre(0, 5, cenario, 6), entre(0.05f, 1, cenario, 7));
 
             ByteArray estadoGpu = ByteArray.fromArray(estado);
-            FloatArray fuel = FloatArray.fromArray(terreno.fuel());
-            FloatArray moisture = FloatArray.fromArray(terreno.moisture());
-            FloatArray elevation = FloatArray.fromArray(terreno.elevation());
+            FloatArray fuel = camada(terreno, terreno::fuel);
+            FloatArray moisture = camada(terreno, terreno::moisture);
+            FloatArray elevation = camada(terreno, terreno::elevation);
             FloatArray parametros = GpuKernels.packParams(terreno, tempo, params);
 
             for (int y = 0; y < LADO; y++) {
@@ -54,6 +54,15 @@ class GpuKernelsTest {
         assertThat(comparadas).isEqualTo(40 * LADO * LADO);
         // a maioria das comparações tem de ter p > 0, senão o teste só confirmaria zeros
         assertThat(comFogoPorPerto).isGreaterThan(comparadas / 3);
+    }
+
+    /** Uma camada do terreno num {@code FloatArray} próprio, como o kernel recebe. */
+    private static FloatArray camada(Landscape terreno, java.util.function.IntToDoubleFunction valor) {
+        FloatArray a = new FloatArray(terreno.cellCount());
+        for (int i = 0; i < terreno.cellCount(); i++) {
+            a.set(i, (float) valor.applyAsDouble(i));
+        }
+        return a;
     }
 
     private static Landscape terrenoAleatorio(int cenario) {

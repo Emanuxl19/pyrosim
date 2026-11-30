@@ -126,7 +126,6 @@ public final class RothermelRun {
         int width = landscape.width();
         int height = landscape.height();
         double cell = landscape.cellSizeMeters();
-        float[] z = landscape.elevation();
         int n = width * height;
         List<FuelModel> models = new ArrayList<>();
         byte[] model = new byte[n];
@@ -151,8 +150,10 @@ public final class RothermelRun {
                 int x1 = Math.min(x + 1, width - 1);
                 int y0 = Math.max(y - 1, 0);
                 int y1 = Math.min(y + 1, height - 1);
-                double east = x1 == x0 ? 0 : (z[y * width + x1] - z[y * width + x0]) / ((x1 - x0) * cell);
-                double north = y1 == y0 ? 0 : (z[y1 * width + x] - z[y0 * width + x]) / ((y1 - y0) * cell);
+                double east = x1 == x0 ? 0
+                        : (landscape.elevation(y * width + x1) - landscape.elevation(y * width + x0)) / ((x1 - x0) * cell);
+                double north = y1 == y0 ? 0
+                        : (landscape.elevation(y1 * width + x) - landscape.elevation(y0 * width + x)) / ((y1 - y0) * cell);
                 slopeTan[i] = Math.hypot(east, north);
                 upslope[i] = Math.atan2(east, north);
             }
@@ -265,7 +266,8 @@ public final class RothermelRun {
         return state;
     }
 
-    private static DeadMoisture[] moisture(MonthScenario s) {
+    /** A umidade do morto de cada dia do mês, pela tarde do ERA5 (Simard), encharcada depois de chuva forte. */
+    static DeadMoisture[] moisture(MonthScenario s) {
         DeadMoisture[] m = new DeadMoisture[s.days()];
         for (int d = 0; d < m.length; d++) {
             m[d] = DeadMoisture.afternoon(s.maxTemperature[d], s.minHumidity[d], s.rain[d]);
@@ -491,7 +493,7 @@ public final class RothermelRun {
         return FirebreakRun.pooledIou(months);
     }
 
-    private static double hectares(BurnedAreaComparison[][] c, int[] span, int k, boolean simulated) {
+    static double hectares(BurnedAreaComparison[][] c, int[] span, int k, boolean simulated) {
         double sum = 0;
         for (int m = span[0]; m < span[1]; m++) {
             sum += simulated ? c[m][k].simulatedHectares() : c[m][k].observedHectares();
@@ -538,7 +540,7 @@ public final class RothermelRun {
         }
     }
 
-    private static double mean(double[] values) {
+    static double mean(double[] values) {
         double sum = 0;
         for (double v : values) {
             sum += v;
@@ -546,7 +548,7 @@ public final class RothermelRun {
         return sum / values.length;
     }
 
-    private static double min(double[] values) {
+    static double min(double[] values) {
         double m = Double.MAX_VALUE;
         for (double v : values) {
             m = Math.min(m, v);
@@ -554,7 +556,7 @@ public final class RothermelRun {
         return m;
     }
 
-    private static double max(double[] values) {
+    static double max(double[] values) {
         double m = -Double.MAX_VALUE;
         for (double v : values) {
             m = Math.max(m, v);

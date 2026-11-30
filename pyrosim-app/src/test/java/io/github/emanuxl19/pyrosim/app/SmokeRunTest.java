@@ -92,6 +92,22 @@ class SmokeRunTest {
     }
 
     @Test
+    void oGanchoEChamadoEmCadaHoraCheiaDoMesEmOrdem() {
+        var mes = new SmokeRun.MonthData(YearMonth.of(2026, 11), 2, List.of(), (la, lo, t, out) -> {
+            out[0] = 0;
+            out[1] = 0;
+        }, new double[] {Double.NaN, Double.NaN}, new int[2], List.of());
+        List<Integer> horas = new java.util.ArrayList<>();
+
+        SmokeRun.simulateEachHour(mes, PuffModel.Parameters.DEFAULT, false, (h, model) -> horas.add(h));
+
+        assertThat(horas).hasSize(48);
+        for (int h = 0; h < 48; h++) {
+            assertThat(horas.get(h)).isEqualTo(h);
+        }
+    }
+
+    @Test
     void mediaDeCadaDiaSaiDas24Horas() {
         double[] hourly = new double[48];
         for (int h = 0; h < 48; h++) {
@@ -152,5 +168,23 @@ class SmokeRunTest {
             eastNorth[0] = 0;
             eastNorth[1] = 0;
         }
+    }
+
+    @Test
+    void oMesEspalhadoTemAQueimaPeloCicloDoDiaEOResto() {
+        List<SmokeSources.Release> base = List.of(new SmokeSources.Release(3600, -3, -58, 10, 2),
+                new SmokeSources.Release(20 * 3600, -4, -57, 5, 3));
+        SmokeRun.MonthData mes = new SmokeRun.MonthData(YearMonth.of(2026, 11), 3, base, (lat, lon, t, out) -> {
+        }, new double[] {1, 2, 3}, new int[] {4, 5, 6}, List.of());
+
+        SmokeRun.MonthData espalhado = SmokeRun.spread(mes);
+
+        assertThat(espalhado.releases()).containsExactlyElementsOf(SmokeSources.diurnal(base));
+        assertThat(espalhado.month()).isEqualTo(mes.month());
+        assertThat(espalhado.days()).isEqualTo(3);
+        assertThat(espalhado.wind()).isSameAs(mes.wind());
+        assertThat(espalhado.cams()).isSameAs(mes.cams());
+        assertThat(espalhado.near()).isSameAs(mes.near());
+        assertThat(espalhado.detections()).isSameAs(mes.detections());
     }
 }

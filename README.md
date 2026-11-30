@@ -235,6 +235,174 @@ dois anos. [A física, a escolha de `B` e as sensibilidades](docs/fase-24.md).
 
 ![As brasas em set/2026, com as ruas sem combustível](docs/img/brasas-2026-09.png)
 
+**Fase 26 — Vento da tarde (concluída).** O Rothermel e as brasas usavam a média vetorial do vento das 24 horas do
+dia, mas a umidade do morto é a da tarde. A rodada `:pyrosim-app:afternoon` troca o vento pela média das 12–18 h
+locais e escolhe de novo, em 2023, as horas de queima por dia (`B`) e as brasas por célula (`n`):
+- **O vento:** a média do dia perde força porque a direção muda ao longo do dia, e o vento da tarde é 0,4 a 0,8 m/s
+  mais forte. No dia seco médio, o capim anda de 27% a 64% mais rápido, e as brasas do capim vão a 37–87 m (antes,
+  27–62 m): passam uma via de uma célula em 9 dos 10 meses, contra 4.
+- **A área:** com o mesmo `B` de 2 h, o vento da tarde sobe o teste de 2026 de 0,354 para 0,378, mas recupera só 5% da
+  área que faltava. A rajada e o vento hora a hora não foram testados.
+- **A escolha de `B` fica frágil:** sem aceiro, um fogo pequeno (0,5 h) e um grande (2 h) dão quase o mesmo IoU em 2023
+  (0,271 e 0,252). A escolha cai na ponta da grade, e o teste de 2026 despenca para 0,079. Com as ruas sem combustível,
+  vence 2 h, e 2026 fica em 0,371 (vento do dia: 0,358).
+- **As brasas:** 2023 escolhe `n` = 0 de novo; com as ruas e o mesmo `B`, os saltos de via em 2023 vão de 18–65 para
+  40–210.
+- **Decisão:** as rodadas `rothermel` e `embers` continuam com o vento do dia, e o vento da tarde fica disponível.
+
+[O vento da tarde, a escolha frágil de `B` e os saltos](docs/fase-26.md).
+
+![Set/2026 com o vento da tarde e meia hora de queima por dia](docs/img/vento-tarde-2026-09.png)
+
+**Fase 27 — Fumaça na janela 3D (concluída).** A fumaça do modelo da fase 23 aparece na janela como um véu sobre o
+terreno, nos três quadros (Manaus, 300 km e 2.000 km), no dia do filtro:
+- **O modelo é o mesmo da fase 23:** focos VIIRS do quadrado de 2.000 km, vento do GFS e puffs da base. O campo do
+  dia é a média de 4 grades (0, 6, 12 e 18 h UTC) de 125 × 125 células de 16 km. A escala e o fundo da fase 23
+  passam a concentração para µg/m³. O valor de Manaus continua o exato da fase 23. Contra a tabela de 20 a 26/11/2026
+  dela, seis dias batem, e 24/11 fica na beira do arredondamento.
+- **A conta da grade:** feita ponto a ponto, levava de 775 a 1.082 s por mês. A gaussiana de cada puff, separada em
+  linha e coluna (`PuffModel.addConcentrationGrid`), dá o mesmo campo em 39 a 43 s (novembro) e 46 a 57 s (setembro).
+  Com 4 grades por dia, o véu do mês
+  inteiro fica a menos de 1% da média exata em Manaus. O véu de um dia erra em média de 10% a 15%, e até 54%.
+- **Na janela:**
+  - o cálculo corre em segundo plano, com cache por mês;
+  - a tecla P liga e desliga o véu, e `--smoke=off` abre sem ele;
+  - o painel do fogo mostra a fumaça e o PM2.5 previsto em Manaus, e o cartão de uma célula de 4 km mostra a dela.
+  - Com o cache, o véu fica 2 MB acima no heap (três rodadas de cada).
+
+[O véu, a conta da grade e a memória](docs/fase-27.md).
+
+![A janela em 24/11/2026, com o véu de fumaça](docs/img/fumaca-janela-2026-11-24.png)
+
+**Fase 28 — Previsão de fumaça em Manaus (concluída).** A primeira fase da linha de uso prático: o PM2.5 de Manaus
+para os próximos 3 dias, com os focos até ontem e o vento previsto.
+- **O galho:** no fim de cada dia, o modelo de puffs da fase 23 é copiado e anda 3 dias com o vento previsto e com os
+  focos de ontem repetidos. A rodada `:pyrosim-app:smokeforecast` faz a previsão de hoje.
+- **O teste no passado:** `:pyrosim-app:smokehindcast` usa as previsões antigas do GFS, que a Open-Meteo só guarda a
+  100 m, em 2024–2026, e compara com os 16 sensores PurpleAir de Manaus. Em 2026, o ano de teste:
+  - **Para amanhã,** repetir o medido de hoje é quase imbatível (erro de 17,4 µg/m³).
+  - **Para 2 e 3 dias,** o modelo erra menos: 18,8 e 21,6 com o vento previsto a 100 m, contra 24,2 e 27,4 da
+    persistência. Esse vento também acerta mais dias de fumaça (20 e 22 de 32, contra 17 e 15), com mais alarmes
+    falsos (19 contra 13). Com o vento analisado em 925/850 hPa (o melhor caso para os níveis da previsão ao vivo,
+    cujo vento previsto não foi testado), o erro continua menor (21,6 e 23,4), mas os dias de fumaça acertados caem
+    para 9 e 11.
+- **A previsão emitida em 28/11/2026,** com os focos até 26/11 (para 27, 28 e 29/11):
+  - supondo que os focos de 26/11 se repitam, a fumaça viria do leste (97%, de 500 a 1.000 km);
+  - o modelo fica 4 vezes abaixo do medido em 26/11 (30 contra 124 µg/m³), então, para o nível, vale o medido em
+    26/11.
+
+[O teste no passado, os ventos e como ler a previsão](docs/fase-28.md).
+
+**Fase 29 — Boletim diário de fumaça (concluída).** A previsão da fase 28 virou uma página por dia, para quem mora em
+Manaus. `.\scripts\boletim.ps1` (ou `:pyrosim-app:bulletin`) grava `pyrosim-app/results/boletim/boletim.html`, um HTML
+só, sem nada de fora, que se lê no celular. A página traz:
+- **O medido:** a mediana dos sensores e o modelo nos últimos 7 dias, num gráfico.
+- **Os próximos 3 dias:** em destaque, a previsão que errou menos no teste de 2026 naquela antecedência, com o erro
+  típico e a faixa de qualidade do ar (as da EPA, mais a marca de 50 µg/m³ do padrão brasileiro de 24 h). A tabela
+  completa traz o modelo, sem focos novos, a híbrida e a persistência.
+- **Um aviso** quando o modelo fica abaixo do medido por mais que o erro dele.
+- **De onde vem a fumaça,** e três mapas da fumaça prevista com os focos do último dia.
+
+No boletim de 28/11/2026 (focos até 26/11), o destaque é 124 µg/m³ para 27/11 (a persistência, erro 17,4), 43 para
+28/11 e 29 para 29/11 (o modelo, erros 21,6 e 23,4), com o aviso: em 26/11 o modelo ficou em 30 contra 124 dos
+sensores. Os números são os mesmos da `smokeforecast`. Registrar a rodada diária no Agendador de Tarefas fica para o
+usuário decidir; o comando está no documento.
+
+[A página, as regras do destaque e do aviso, e os limites](docs/fase-29.md).
+
+**Fase 30 — Episódios fortes (concluída).** Nos dias de muita fumaça, o modelo fica bem abaixo dos sensores. A
+`:pyrosim-app:episodes` testou no passado três causas, cada uma com duas calibrações, com a regra de escolha fixada
+antes. Em 2026, o teste:
+- **(a) A camada de mistura do dia** (a camada limite do ERA5 em Manaus) piorou a correlação (0,63 para 0,43).
+- **(b) Uma calibração que não encolhe os dias fortes** (eixo maior reduzido) quase dobrou os dias de fumaça
+  acertados, com mais alarmes falsos.
+- **(c) A queima pelo ciclo do dia** (cada foco solta 4 puffs ao longo de 24 h) subiu a correlação de 0,63 para 0,75,
+  mas em 2023–2025 quase nada mudou.
+
+A regra escolheu (c) com (b), mas no teste do passado da previsão ela piorou a previsão de 2 e 3 dias (a escala do eixo
+maior dobra o viés da previsão). Por escolha do usuário, testou-se (c) com a calibração de antes: nos mesmos dias, o
+erro do destaque do boletim foi de 22,9 e 24,5 para 22,2 e 24,4 µg/m³, e ela entrou no boletim por não piorar (não é
+a ganhadora da regra, e a diferença é quase nenhuma). Os dias fortes continuam abaixo (em 27/11, 51 contra 127 µg/m³
+dos sensores).
+
+[As três causas, a regra, a previsão com cada modelo e as decisões tomadas depois de ver](docs/fase-30.md).
+
+**Fase 31 — MapBiomas Fogo em 30 m (concluída).** O PyroSim passou a ler o Google Earth Engine com uma conta de
+serviço (a chave fica em `~/.pyrosim`, fora do repositório), e a `:pyrosim-app:scars` mediu as brasas da fase 25 contra
+a área queimada do MapBiomas Fogo em 30 m em Careiro (cada célula é quase um pixel).
+- **As fontes discordam:** em ago–nov/2023, o monitor do MapBiomas viu 11.454 ha, a Coleção 5.1, 5.699 ha, e o AQ1km,
+  9.381 ha.
+- **A escolha das brasas depende da referência:** contra o monitor (fixado antes, por ser o único com 2026), a regra da
+  fase 25 escolhe brasas (16 sem aceiro, 4 com as ruas); contra a Coleção 5.1, nenhuma. As diferenças são do tamanho do
+  ruído das sementes.
+- **As travessias de vias** (queimado dos dois lados de uma via de até 90 m), por 1.000 células queimadas, ficam mais
+  perto das observadas no modelo com as ruas sem combustível e sem brasas: 2,3, 0,6 e 1,3 contra 2,0, 0,2 e 0,9 em
+  2023, 2024–2025 e 2026. As brasas sobem a taxa.
+- **As travessias de água** saem muito acima do observado em todos os modelos (de 1,1 a 2,8 por 1.000 células, contra
+  0,05 em 2023 e 2026): o modelo queima dos dois lados de cursos d'água estreitos, e a realidade quase nunca.
+
+[As fontes, a escolha de `n`, as travessias e os limites](docs/fase-31.md).
+
+**Fase 32 — Só a parte do mapa em vista (concluída).** A janela passou a abrir sem esperar o mapa em volta e a desenhar
+só os blocos do terreno que a câmera vê.
+- **A medida:** a abertura agora diz o tempo de cada etapa. Com o cache quente, ela levava 11 a 14 s, e os anéis de
+  300 e 2.000 km (relevo, cobertura, focos da América do Sul e estradas) eram 43% a 44% disso nas aberturas com a
+  fumaça (42% a 46% nas sem).
+- **Os anéis em segundo plano:** a janela abre só com o quadro simulado, e os anéis chegam alguns segundos depois. Em
+  oito pares alternados na mesma versão, o primeiro quadro saiu em 7,9 s contra 12,0 s (medianas), mais cedo em todos
+  os pares; os anéis aparecem na mesma hora de antes (mediana da diferença: −0,05 s). A primeira versão disso segurava
+  as malhas dos anéis no `main` (28 MB a mais); corrigido, o heap vivo ficou igual ao de antes (135 MB).
+- **Só os blocos na vista:** as malhas saem em blocos de 64 × 64 quadrados, e cada quadro desenha só os que estão
+  dentro da vista. Perto de Manaus, são 7% dos triângulos. Na vista de abertura, a imagem com e sem o recorte sai igual
+  pixel a pixel. O efeito na velocidade não
+  foi mensurável nesta máquina: com vsync (o padrão), a janela fica no ritmo do monitor; sem (`--vsync=off`, só para
+  medir), as diferenças entre pares (−28% a +39%) são ruído.
+- **Depois da revisão:** o foco escolhido não some mais quando os anéis chegam, e uma trava por arquivo do cache impede
+  que os anéis e a fumaça baixem o mesmo arquivo do INPE ao mesmo tempo. A medida sem vsync achou um defeito da fase 3:
+  a captura podia cair se a swapchain fosse refeita no quadro dela; agora ela é gravada antes de apresentar o quadro.
+- **A máquina tinha ruído:** duas séries de rodadas saíram lentas até nas etapas que não mudaram, e a comparação foi
+  refeita alternando as duas formas na mesma versão (`--rings=sync` e `--culling=off` refazem o jeito antigo).
+
+[A medida, os anéis, o recorte, o vazamento e os limites](docs/fase-32.md).
+
+**Fase 33 — Baixo nível na carga e na memória (concluída).** A fumaça do mês passou a calcular só o dia novo, e a
+abertura passou a ler os dados prontos de um cache binário, mapeado do disco.
+- **A fumaça do dia:** no começo do último dia, os puffs vivos ficam num ponto de partida, com uma impressão digital das
+  entradas até ali; no dia seguinte, o cálculo parte dele. Na janela, em três pares alternados, o primeiro cálculo do
+  dia caiu de 208–251 s (o mês inteiro, como antes) para 7–10 s. Com dados reais, o mês retomado sai igual, bit a bit,
+  ao calculado do zero.
+- **A grade da fumaça:** a soma passou a parar a 6σ de cada puff. Longe dele, as contas caíam em números subnormais,
+  muito lentos na CPU. Com uma hora de puffs, a grade ficou 2,2 vezes mais rápida; no mês real, pelo JFR, só 1,29 vez,
+  e o mês inteiro, de 1,21 a 1,26 vez em duas rodadas. A grade continua em uns 86% do cálculo. A diferença ficou em
+  1,08 × 10⁻⁷ do máximo (a tolerância, fixada antes, era 10⁻⁶), e o véu da janela saiu igual byte a byte.
+- **O cache binário:** o relevo, a cobertura, as ruas e os focos já na grade, lidos por `FileChannel.map` (FFM do Java
+  25). Em quatro pares alternados, o quadro caiu de 8,7–16,3 s para 0,7–2,9 s, e os anéis, de 8,5–30,6 s para
+  1,1–3,3 s; a alocação dessas duas etapas, de uns 4,1 GB para uns 220 MB. As capturas saíram iguais byte a byte.
+- **A memória, só medida:** dos 635 MB do processo com a GPU, o NMT da JVM vê 381 MiB (o heap, o GC, os 56 MiB dos
+  arrays do TornadoVM no host); uns 254 MiB são das bibliotecas nativas (o driver Vulkan, o OpenCL, a LWJGL). Com a CPU,
+  os buffers diretos caem a zero e o processo a uns 490 MB. O corte fica para a fase 34.
+- **A máquina tinha ruído:** o mesmo cálculo levou de 167 a 496 s em lote; só as comparações alternadas na mesma versão
+  contam (`--smoke=exact` e `--cache=off` refazem o jeito antigo).
+
+[O ponto de partida, a grade, o cache, a memória e os limites](docs/fase-33.md).
+
+**Fase 34 — O corte da memória fora do heap (concluída).** O terreno passou a existir uma vez só, fora do heap, e a
+memória do processo ganhou uma medida por etapa.
+- **O terreno numa cópia só:** o relevo, o combustível e a umidade saíram do heap para `MemorySegment` (FFM), com uma
+  folga antes dos dados; o TornadoVM usa essa memória sem copiar (`FloatArray.fromSegmentShallow`). Com a GPU, o processo
+  caiu de 632–635 para 554–557 MB, e o heap vivo de 134 para 77 MB. O cenário de Careiro saiu igual byte a byte ao da
+  fase 33, com a CPU e com a GPU, e as capturas também.
+- **O motor na CPU ficou dentro dos 5%** fixados antes, em 3 rodadas alternadas do JMH com a fase 33 (de −9,8% a +4,8%
+  nos quatro casos; o ruído entre rodadas é maior que a diferença).
+- **Para onde vai a memória:** com a GPU, uns 244 MiB ficam fora do NMT da JVM. Uns 66 MiB são o que o Vulkan pede ao
+  driver (agora contado), uns 56 MiB são a cópia do terreno que o TornadoVM guarda no OpenCL, e o resto é o driver e as
+  bibliotecas nativas. A criação do contexto do Vulkan dá um pico de uns 200 a 250 MB.
+- **O GC ficou o G1:** o Serial tira os 51 MiB do G1 e pausa menos, mas fica com 380 MiB de heap comprometido, e o
+  processo sobe uns 200 MB.
+- **O próximo bloco do heap:** os 176.930 focos do anel de 2.000 km ocupam uns 30 MB em objetos.
+
+[A medida por etapa, o terreno fora do heap, o JMH, o GC e os limites](docs/fase-34.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -356,3 +524,12 @@ e roda na CPU.
 23. Fumaça até Manaus: transporte pelo vento, comparado com medições de PM2.5 (concluída).
 24. Rothermel: a velocidade da frente pela física do combustível, validada contra a área queimada histórica (concluída).
 25. Brasas: focos novos à frente do fogo, que pulam estradas e rios (concluída).
+26. Vento da tarde: o Rothermel e as brasas com o vento das 12–18 h no lugar da média do dia (concluída).
+27. Fumaça na janela 3D: a pluma dos puffs da fase 23 desenhada sobre o mapa (concluída).
+28. Previsão de fumaça em Manaus para hoje, amanhã e depois: o vento previsto e os focos de ontem, testada no passado contra os sensores e contra "amanhã igual a hoje" (concluída).
+29. Boletim diário: a previsão de fumaça, os focos e de onde vem a fumaça numa página gerada todo dia (concluída).
+30. Episódios fortes: três causas testadas no passado contra os sensores (a camada de mistura do dia, uma calibração que não encolhe os dias fortes e a queima pelo ciclo do dia); entrou a queima pelo ciclo do dia (concluída).
+31. Saltos das brasas em 30 m com o MapBiomas Fogo: a área queimada em 30 m no lugar do AQ1km, a escolha das brasas de novo e as travessias de vias e rios (concluída).
+32. Só a parte do mapa em vista: a janela abre sem esperar os anéis em volta e desenha só os blocos que a câmera vê; abertura e memória medidas antes e depois (concluída; menos detalhe longe ficou de fora, como possibilidade).
+33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), com só o dia novo calculado e a grade mais barata; a memória fora do heap medida, sem corte; medidas antes e depois (concluída; as malhas prontas no cache ficaram de fora, como possibilidade).
+34. O corte da memória fora do heap, com a medida da fase 33: o que são os cerca de 254 MiB do processo fora do NMT da JVM (com a GPU), e o terreno numa cópia só (concluída; o GC ficou o G1, pela medida, e os focos em objetos ficaram de fora).

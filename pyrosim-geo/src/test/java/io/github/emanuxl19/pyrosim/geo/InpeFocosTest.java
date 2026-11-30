@@ -268,4 +268,136 @@ class InpeFocosTest {
         assertThat(InpeFocos.read(semPais, f -> true).get(0).country()).as("sem a coluna, o Brasil").isEqualTo("Brasil");
         assertThat(InpeFocos.read(semPais, f -> true).get(0).outsideBrazil()).isFalse();
     }
+
+    // o cache binário da fase 33: nos testes o cache fica desligado, e estes passam a própria pasta
+
+    private static final GeoGrid CAREIRO = new GeoGrid(-3.387, -59.848, 512, 512, 30f);
+    private static final GeoGrid MIL_KM = new GeoGrid(0, -59.8, 100, 100, 10_000f);
+
+    private Path cache() {
+        return pasta.resolve("cache");
+    }
+
+    @Test
+    void osFocosPeloCacheSaoIguaisAosDoCsvUmAUmENaMesmaOrdem() throws IOException {
+        Path arquivo = gravar();
+        List<FireDetection> doCsv = InpeFocos.read(arquivo, CAREIRO, f -> true);
+
+        List<FireDetection> montandoOCache = InpeFocos.read(arquivo, CAREIRO, f -> true, cache());
+        List<FireDetection> doCache = InpeFocos.read(arquivo, CAREIRO, f -> true, cache());
+
+        assertThat(doCsv).hasSize(3);
+        assertThat(montandoOCache).containsExactlyElementsOf(doCsv);
+        assertThat(doCache).containsExactlyElementsOf(doCsv);
+        assertThat(InpeFocos.read(arquivo, CAREIRO, InpeFocos.viirs(), cache()))
+                .containsExactlyElementsOf(InpeFocos.read(arquivo, CAREIRO, InpeFocos.viirs()));
+    }
+
+    @Test
+    void comOCacheProntoOCsvSoELidoDeNovoQuandoMudaATamanhoOuAData() throws IOException {
+        Path arquivo = gravar();
+        java.nio.file.attribute.FileTime data = Files.getLastModifiedTime(arquivo);
+        InpeFocos.read(arquivo, CAREIRO, f -> true, cache());
+
+        // o mesmo tamanho e a mesma data, com outro conteúdo: a leitura vem do cache
+        Files.writeString(arquivo, CSV.replace("12.4", "99.9"), StandardCharsets.UTF_8);
+        Files.setLastModifiedTime(arquivo, data);
+        assertThat(InpeFocos.read(arquivo, CAREIRO, f -> true, cache()).get(0).frp()).isEqualTo(12.4f);
+
+        Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.fromMillis(data.toMillis() + 1000));
+        assertThat(InpeFocos.read(arquivo, CAREIRO, f -> true, cache()).get(0).frp()).isEqualTo(99.9f);
+    }
+
+    @Test
+    void oCacheGuardaOsCamposAusentesOSateliteDeReferenciaEOPais() throws IOException {
+        Path risco = pasta.resolve("risco.csv");
+        Files.writeString(risco, """
+                id,lat,lon,data_hora_gmt,satelite,municipio,numero_dias_sem_chuva,precipitacao,risco_fogo,frp
+                b1, -3.39, -59.85,2026-09-07 17:42:00,NOAA-20,CAREIRO DA VARZEA,12,0.0,0.87,40.5
+                b2, -3.38, -59.84,2026-09-07 05:10:00,NPP-375,CAREIRO DA VARZEA,-999,0.0,-999,
+                b3, -3.37, -59.83,2026-09-07 05:12:00,NPP-375,CAREIRO DA VARZEA,,0.0,,
+                """, StandardCharsets.UTF_8);
+        Path referencia = pasta.resolve("referencia.csv");
+        Files.writeString(referencia, """
+                id_bdq,foco_id,lat,lon,data_pas,pais,estado,municipio,bioma
+                 9988885 ,5e864494,  -3.390000 ,  -59.850000 ,2015-09-20 17:05:00,Brasil,AMAZONAS,CAREIRO,Amazônia
+                """, StandardCharsets.UTF_8);
+        Path americaDoSul = pasta.resolve("america-do-sul.csv");
+        Files.writeString(americaDoSul, """
+                id,lat,lon,data_hora_gmt,satelite,municipio,estado,pais,municipio_id,estado_id,pais_id,numero_dias_sem_chuva,precipitacao,risco_fogo,bioma,frp
+                b1,  3.120000, -59.800000,2026-11-24 17:20:00,NOAA-21,Upper Takutu-Upper Essequibo,Upper Takutu,Guyana,1,2,3,4,0.0,1.0,,8.1
+                b2, -3.390000, -59.850000,2026-11-24 05:10:00,NPP-375,CAREIRO,AMAZONAS,Brasil,1301001,13,33,6,0.0,0.55,Amazônia,
+                """, StandardCharsets.UTF_8);
+
+        for (Path arquivo : List.of(risco, referencia)) {
+            InpeFocos.read(arquivo, CAREIRO, f -> true, cache());
+            assertThat(InpeFocos.read(arquivo, CAREIRO, f -> true, cache())).as(arquivo.getFileName().toString())
+                    .containsExactlyElementsOf(InpeFocos.read(arquivo, CAREIRO, f -> true));
+        }
+        InpeFocos.read(americaDoSul, MIL_KM, f -> true, cache());
+        List<FireDetection> paises = InpeFocos.read(americaDoSul, MIL_KM, f -> true, cache());
+
+        assertThat(paises).containsExactlyElementsOf(InpeFocos.read(americaDoSul, MIL_KM, f -> true));
+        assertThat(paises.get(0).country()).as("um texto só por país").isSameAs("Guyana");
+        assertThat(InpeFocos.read(referencia, CAREIRO, f -> true, cache()).get(0).satellite())
+                .isEqualTo(InpeFocos.REFERENCE);
+    }
+
+    @Test
+    void oZipPeloCacheEIgualAoZip() throws IOException {
+        Path zip = pasta.resolve("focos.zip");
+        try (var saida = new java.util.zip.ZipOutputStream(Files.newOutputStream(zip))) {
+            saida.putNextEntry(new java.util.zip.ZipEntry("focos.csv"));
+            saida.write(CSV.getBytes(StandardCharsets.UTF_8));
+            saida.closeEntry();
+        }
+
+        InpeFocos.read(zip, CAREIRO, f -> true, cache());
+
+        assertThat(InpeFocos.read(zip, CAREIRO, f -> true, cache()))
+                .containsExactlyElementsOf(InpeFocos.read(zip, CAREIRO, f -> true));
+    }
+
+    @Test
+    void cadaCaixaTemOSeuCache() throws IOException {
+        Path arquivo = gravar();
+        GeoGrid bahia = new GeoGrid(-11.31, -43.86, 10, 10, 1000f);
+
+        InpeFocos.read(arquivo, CAREIRO, f -> true, cache());
+        InpeFocos.read(arquivo, bahia, f -> true, cache());
+
+        assertThat(InpeFocos.read(arquivo, CAREIRO, f -> true, cache())).hasSize(3);
+        assertThat(InpeFocos.read(arquivo, bahia, f -> true, cache())).extracting(FireDetection::municipality)
+                .containsExactly("MANSIDÃO");
+        try (var arquivos = Files.list(cache())) {
+            assertThat(arquivos).hasSize(2);
+        }
+    }
+
+    /** As colunas de dois focos no formato do cache, com o país e o FRP escolhidos. */
+    private static BinaryCache.Sections colunas(int[] pais, float[] frp) {
+        return new BinaryCache.Sections()
+                .put("latitude", new double[] {-3.4, -3.5})
+                .put("longitude", new double[] {-60.0, -60.1})
+                .put("segundos", new long[] {0, 3600})
+                .put("satelite", new int[] {0, 0})
+                .put("municipio", new int[] {1, 1})
+                .put("pais", pais)
+                .put("frp", frp)
+                .put("dias_sem_chuva", new float[] {1, 2})
+                .put("risco_fogo", new float[] {0.5f, 0.6f})
+                .put("textos", new String[] {"AQUA_M-T", "CAREIRO", "Brasil"});
+    }
+
+    @Test
+    void colunasDoCacheQueNaoBatemNaoServem() {
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 2}, new float[] {10, 20}), f -> true))
+                .as("colunas inteiras").hasSize(2);
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 7}, new float[] {10, 20}), f -> true))
+                .as("país fora dos textos").isNull();
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 2}, new float[] {10}), f -> true))
+                .as("coluna mais curta").isNull();
+        assertThat(InpeFocos.Columns.detections(new BinaryCache.Sections().put("latitude", new double[] {-3.4}),
+                f -> true)).as("colunas que faltam").isNull();
+    }
 }

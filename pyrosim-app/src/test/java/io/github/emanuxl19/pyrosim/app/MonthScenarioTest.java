@@ -1,15 +1,20 @@
 package io.github.emanuxl19.pyrosim.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import io.github.emanuxl19.pyrosim.core.Landscape;
+import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.Firebreaks;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.geo.OpenMeteoDaily;
+import io.github.emanuxl19.pyrosim.geo.OpenMeteoWind;
 import io.github.emanuxl19.pyrosim.geo.OsmMap;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.YearMonth;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +34,29 @@ class MonthScenarioTest {
         assertThat(MonthScenario.contiguousDays(List.of(dia(1), dia(2), dia(4)), primeiro)).isEqualTo(2);
         assertThat(MonthScenario.contiguousDays(List.of(dia(2)), primeiro)).isZero();
         assertThat(MonthScenario.contiguousDays(List.of(), primeiro)).isZero();
+    }
+
+    @Test
+    void oVentoDeUmaJanelaComecaNoDia1DoMesETemUmValorPorDia() {
+        // out/2023: das 16 h às 21 h UTC, 3 m/s do leste no dia 1, 1 m/s no dia 2 e 5 m/s no dia 3; de madrugada,
+        // 4 m/s do norte nos três dias
+        List<OpenMeteoWind.Hour> horas = new ArrayList<>();
+        for (int d = 1; d <= 3; d++) {
+            for (int h = 0; h < 24; h++) {
+                LocalDateTime t = LocalDateTime.of(2023, 10, d, h, 0);
+                horas.add(h >= 16 && h < 22 ? new OpenMeteoWind.Hour(t, d == 1 ? 3 : d == 2 ? 1 : 5, 90)
+                        : new OpenMeteoWind.Hour(t, h < 6 ? 4 : 0, 0));
+            }
+        }
+
+        Weather[] tarde = MonthScenario.windBetween(horas, YearMonth.of(2023, 10), 2, 16, 22);
+        double[] velocidades = MonthScenario.speedBetween(horas, YearMonth.of(2023, 10), 2, 16, 22);
+
+        assertThat(tarde).hasSize(2);
+        assertThat(tarde[0].windX()).isCloseTo(-3f, within(1e-5f));
+        assertThat(tarde[1].windX()).isCloseTo(-1f, within(1e-5f));
+        assertThat(tarde[0].windY()).isCloseTo(0f, within(1e-5f));
+        assertThat(velocidades).containsExactly(3.0, 1.0);
     }
 
     @Test

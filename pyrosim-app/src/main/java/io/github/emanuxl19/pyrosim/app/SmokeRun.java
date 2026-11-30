@@ -29,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Consumer;
 import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 
@@ -50,7 +51,7 @@ public final class SmokeRun {
     /** Os focos a até 500 km de Manaus: a base ingênua. */
     static final double NEAR_KM = 500;
     /** Caixa dos sensores PurpleAir de Manaus: uns 28 km para cada lado do centro. */
-    private static final double SENSOR_BOX_DEGREES = 0.25;
+    static final double SENSOR_BOX_DEGREES = 0.25;
 
     /**
      * Uma configuração dos puffs. Com {@code windless}, o vento é zero: as mesmas fontes, a mesma difusão e o mesmo
@@ -153,7 +154,7 @@ public final class SmokeRun {
             if (month.atDay(1).isAfter(today.minusDays(1))) {
                 continue;
             }
-            MonthData data = load(month, today);
+            MonthData data = loadBase(month, today);
             if (data == null) {
                 out.println(month + ": nenhum dia com focos publicados ainda, fica de fora");
                 continue;
@@ -279,21 +280,58 @@ public final class SmokeRun {
     }
 
     /**
-     * Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês; {@code null} se ainda não houver dia com
-     * focos publicados.
+     * O mês do modelo em uso: o da fase 23 com a queima pelo ciclo do dia (fase 30), o que a previsão, o boletim e a
+     * janela usam; {@code null} se ainda não houver dia com focos publicados.
      */
     static MonthData load(YearMonth month, LocalDate today) throws IOException {
-        LocalDate spin = month.atDay(1).minusDays(SPIN_UP_DAYS);
+        MonthData base = loadBase(month, today);
+        return base == null ? null : spread(base);
+    }
+
+    /** O mesmo mês com cada puff espalhado pelo ciclo do dia ({@link SmokeSources#diurnal}). */
+    static MonthData spread(MonthData base) {
+        return new MonthData(base.month(), base.days(), SmokeSources.diurnal(base.releases()), base.wind(),
+                base.cams(), base.near(), base.detections());
+    }
+
+    /** O mês do modelo em uso a partir dos focos já lidos ({@link #loadDetections}): o vento, o CAMS e os puffs. */
+    static MonthData load(YearMonth month, Detections focos) throws IOException {
+        return spread(loadBase(month, focos));
+    }
+
+    /** Os focos VIIRS do quadrado de 2.000 km no mês e no anterior (o aquecimento), e o último dia com fumaça. */
+    record Detections(List<FireDetection> all, LocalDate last) {
+    }
+
+    /**
+     * Só os focos do mês e do anterior e o último dia ({@link #lastDay}), sem o vento nem o CAMS: com o cache do dia no
+     * disco, a janela não precisa do resto (fase 33); {@code null} se ainda não houver dia com focos publicados.
+     */
+    static Detections loadDetections(YearMonth month, LocalDate today) throws IOException {
         GeoGrid box = RegionalMap.Ring.FAR.grid;
         List<FireDetection> detections = new ArrayList<>();
         for (YearMonth m : List.of(month.minusMonths(1), month)) {
             detections.addAll(InpeFocos.read(InpeFocos.monthlySouthAmerica(m, box), box, InpeFocos.viirs()));
         }
         LocalDate last = lastDay(month, today, detections);
-        if (last.isBefore(month.atDay(1))) {
-            // mês aberto sem nenhum dia com focos publicados (o dia 2, com o dia 1 ainda a sair): nada a simular
-            return null;
-        }
+        // mês aberto sem nenhum dia com focos publicados (o dia 2, com o dia 1 ainda a sair): nada a simular
+        return last.isBefore(month.atDay(1)) ? null : new Detections(List.copyOf(detections), last);
+    }
+
+    /**
+     * Lê os focos (com os 10 dias de aquecimento), o vento e o CAMS do mês, com os puffs da fase 23 (1 hora de queima
+     * por foco); {@code null} se ainda não houver dia com focos publicados.
+     */
+    static MonthData loadBase(YearMonth month, LocalDate today) throws IOException {
+        Detections focos = loadDetections(month, today);
+        return focos == null ? null : loadBase(month, focos);
+    }
+
+    /** O mesmo a partir dos focos já lidos. */
+    static MonthData loadBase(YearMonth month, Detections focos) throws IOException {
+        LocalDate spin = month.atDay(1).minusDays(SPIN_UP_DAYS);
+        LocalDate last = focos.last();
+        List<FireDetection> detections = new ArrayList<>(focos.all());
         LocalDateTime from = spin.atStartOfDay();
         LocalDateTime to = last.plusDays(1).atStartOfDay();
         detections.removeIf(f -> f.timeUtc().isBefore(from) || !f.timeUtc().isBefore(to));
@@ -333,32 +371,83 @@ public final class SmokeRun {
      */
     static Simulated simulate(MonthData data, PuffModel.Parameters parameters, boolean windless,
                               List<double[]> maps) {
+        GeoGrid mapGrid = mapGrid();
+        return simulateEachHour(data, parameters, windless, maps == null ? null : (h, model) -> {
+            if (h % 24 == 12 && Arrays.stream(MAP_DAYS).anyMatch(d -> d == h / 24 + 1)) {
+                maps.add(smokeGrid(model, mapGrid));
+            }
+        });
+    }
+
+    /** O que fazer com os puffs em cada hora cheia do mês (0 = a meia-noite UTC do dia 1), antes dos puffs da hora. */
+    interface HourHook {
+        void at(int hour, PuffModel model);
+    }
+
+    /** O mesmo, chamando {@code hook} (se não for nulo) em cada hora cheia do mês, depois de medir Manaus. */
+    static Simulated simulateEachHour(MonthData data, PuffModel.Parameters parameters, boolean windless,
+                                      HourHook hook) {
+        return simulateEachHour(data, parameters, windless, hook, null, -1, null);
+    }
+
+    /**
+     * Os puffs no começo de uma hora cheia do mês (0 = a meia-noite UTC do dia 1), antes de medir Manaus e de soltar os
+     * puffs daquela hora: o ponto de onde o cálculo pode seguir depois (fase 33).
+     */
+    record Resume(int hour, PuffModel.State state) {
+    }
+
+    /**
+     * O mesmo, partindo de {@code from} (se não for nulo) em vez do começo do aquecimento, e entregando a {@code save} os
+     * puffs no começo da hora {@code saveHour}. Partindo de um ponto, só os puffs soltos dali em diante entram, e as horas
+     * antes dele ficam sem valor (NaN) em Manaus; com as mesmas solturas e o mesmo vento, o resto sai igual, bit a bit, ao
+     * cálculo do começo.
+     */
+    static Simulated simulateEachHour(MonthData data, PuffModel.Parameters parameters, boolean windless,
+                                      HourHook hook, Resume from, int saveHour, Consumer<Resume> save) {
         WindField wind = windless ? (lat, lon, t, out) -> {
             out[0] = 0;
             out[1] = 0;
         } : data.wind();
-        PuffModel model = new PuffModel(wind, parameters);
+        List<SmokeSources.Release> releases = data.releases();
+        PuffModel model;
+        int next = 0;
+        if (from == null) {
+            model = new PuffModel(wind, parameters);
+        } else {
+            model = PuffModel.resume(wind, parameters, from.state());
+            // as solturas antes do ponto já estão nos puffs guardados
+            while (next < releases.size() && releases.get(next).seconds() < from.state().time()) {
+                next++;
+            }
+        }
         double spin = SPIN_UP_DAYS * 86_400.0;
         int hours = data.days() * 24;
         double end = spin + hours * 3600.0;
         double[] hourly = new double[hours];
         double[][] tagHourly = new double[hours][SmokeSources.TAGS];
+        if (from != null) {
+            for (int h = 0; h < Math.min(from.hour(), hours); h++) {
+                hourly[h] = Double.NaN;
+                Arrays.fill(tagHourly[h], Double.NaN);
+            }
+        }
         double[] byTag = new double[SmokeSources.TAGS];
-        List<SmokeSources.Release> releases = data.releases();
-        int next = 0;
-        GeoGrid mapGrid = mapGrid();
         double lat = MapPlaces.MANAUS.latitude();
         double lon = MapPlaces.MANAUS.longitude();
         while (model.time() < end) {
             double t = model.time();
             if (t >= spin && Math.abs((t - spin) % 3600) < 1e-6) {
                 int h = (int) Math.round((t - spin) / 3600);
+                if (save != null && h == saveHour) {
+                    save.accept(new Resume(h, model.state()));
+                }
                 hourly[h] = model.concentration(lat, lon, byTag) * 1e6;
                 for (int k = 0; k < byTag.length; k++) {
                     tagHourly[h][k] = byTag[k] * 1e6;
                 }
-                if (maps != null && h % 24 == 12 && Arrays.stream(MAP_DAYS).anyMatch(d -> d == h / 24 + 1)) {
-                    maps.add(smokeGrid(model, mapGrid));
+                if (hook != null) {
+                    hook.at(h, model);
                 }
             }
             while (next < releases.size() && releases.get(next).seconds() < t + STEP_SECONDS) {
@@ -418,7 +507,7 @@ public final class SmokeRun {
     }
 
     /** A mediana, dia a dia, do PM2.5 corrigido dos sensores que têm dado naquele dia. */
-    private static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
+    static Map<LocalDate, Double> sensorMedian(String key, List<PurpleAir.Sensor> sensors, YearMonth month,
                                                        int days) throws IOException {
         Map<LocalDate, List<Double>> values = new TreeMap<>();
         // um sensor que falha não derruba o mês; só falha o mês se todos falharem
