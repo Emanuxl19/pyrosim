@@ -56,6 +56,18 @@ public final class LandCoverRaster implements LandCoverSource {
         this.degreesPerPixelY = degreesPerPixelY;
     }
 
+    /**
+     * Um raster já pronto: {@code classes} com a primeira linha no norte, o canto noroeste em ({@code west},
+     * {@code north}) e o tamanho do pixel em graus.
+     */
+    static LandCoverRaster of(byte[] classes, int width, int height, double west, double north, double degreesX,
+                              double degreesY) {
+        if (classes.length != width * height) {
+            throw new IllegalArgumentException(classes.length + " classes para " + width + " x " + height + " pixels");
+        }
+        return new LandCoverRaster(classes.clone(), width, height, west, north, degreesX, degreesY);
+    }
+
     /** Lê do arquivo só o retângulo que cobre a área pedida, com um pixel de folga em cada lado que não for borda. */
     public static LandCoverRaster read(Path tiff, double south, double north, double west, double east)
             throws IOException {

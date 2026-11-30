@@ -8,6 +8,7 @@ import io.github.emanuxl19.pyrosim.core.SpreadParameters;
 import io.github.emanuxl19.pyrosim.core.WaterDeficit;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
+import io.github.emanuxl19.pyrosim.geo.BinaryCache;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.Firebreaks;
@@ -46,6 +47,9 @@ final class MonthScenario {
     /** Classe do WorldCover de cada célula ({@code y * largura + x}). */
     final byte[] landCover;
     final LandCoverRaster burned;
+    /** O vento horário do ERA5 no ponto de Careiro, em UTC, do primeiro ao último dia do mês. */
+    final List<OpenMeteoWind.Hour> hourlyWind;
+    /** A média vetorial das 24 horas UTC de cada dia. */
     final Weather[] dailyWind;
     final double[] maxTemperature;
     final double[] minHumidity;
@@ -58,16 +62,17 @@ final class MonthScenario {
     final Firebreaks firebreaks;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
-                          byte[] landCover, LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
-                          double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather,
-                          Firebreaks firebreaks) {
+                          byte[] landCover, LandCoverRaster burned, List<OpenMeteoWind.Hour> hourlyWind,
+                          double[] maxTemperature, double[] minHumidity, double[] rain, double[] waterDeficit,
+                          double[][][] areaWeather, Firebreaks firebreaks) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
         this.detections = detections;
         this.landCover = landCover;
         this.burned = burned;
-        this.dailyWind = dailyWind;
+        this.hourlyWind = hourlyWind;
+        this.dailyWind = windBetween(hourlyWind, month, maxTemperature.length, 0, 24);
         this.maxTemperature = maxTemperature;
         this.minHumidity = minHumidity;
         this.rain = rain;
@@ -81,8 +86,32 @@ final class MonthScenario {
      * o mato do lado. O resto (focos, tempo, área observada) é o mesmo.
      */
     MonthScenario withFirebreaks(Firebreaks firebreaks) {
-        return new MonthScenario(month, grid, firebreaks.landscape(), detections, landCover, burned, dailyWind,
+        return new MonthScenario(month, grid, firebreaks.landscape(), detections, landCover, burned, hourlyWind,
                 maxTemperature, minHumidity, rain, waterDeficit, areaWeather, firebreaks);
+    }
+
+    /** A média vetorial de cada dia nas horas UTC em [{@code fromHour}, {@code toHour}). */
+    Weather[] windBetween(int fromHour, int toHour) {
+        return windBetween(hourlyWind, month, days(), fromHour, toHour);
+    }
+
+    /** A média das velocidades horárias de cada dia (m/s) nas horas UTC em [{@code fromHour}, {@code toHour}). */
+    double[] speedBetween(int fromHour, int toHour) {
+        return speedBetween(hourlyWind, month, days(), fromHour, toHour);
+    }
+
+    /**
+     * A média vetorial de cada um dos {@code days} primeiros dias do mês nas horas UTC em [{@code fromHour},
+     * {@code toHour}). Com a tarde incompleta no último dia do ERA5 (mês corrente), a conta dá erro.
+     */
+    static Weather[] windBetween(List<OpenMeteoWind.Hour> hours, YearMonth month, int days, int fromHour, int toHour) {
+        return OpenMeteoWind.dailyMeans(hours, month.atDay(1), days, fromHour, toHour);
+    }
+
+    /** A média das velocidades horárias de cada um dos {@code days} primeiros dias do mês, na mesma janela. */
+    static double[] speedBetween(List<OpenMeteoWind.Hour> hours, YearMonth month, int days, int fromHour,
+                                 int toHour) {
+        return OpenMeteoWind.dailyMeanSpeeds(hours, month.atDay(1), days, fromHour, toHour);
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
@@ -93,9 +122,14 @@ final class MonthScenario {
     /** O quadro pedido no mês; o tempo do ERA5 é sempre o do ponto de Careiro, onde a propagação foi calibrada. */
     static MonthScenario load(MapArea mapArea, YearMonth month) throws IOException {
         GeoGrid grid = mapArea.grid;
-        byte[] classes = RealLandscape.classes(grid, WorldCover.forGrid(grid));
-        Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(), 13),
-                classes, FuelTable.worldCover());
+        // as classes e o relevo prontos no cache binário (fase 33): sem descomprimir o WorldCover nem os PNGs
+        java.nio.file.Path cache = BinaryCache.dir("camadas");
+        String name = mapArea.name().toLowerCase(java.util.Locale.ROOT);
+        byte[] classes = RealLandscape.classes(grid, name, WorldCover.sourceKey(grid, 1), cache,
+                () -> WorldCover.forGrid(grid));
+        float[] elevations = RealLandscape.elevations(grid, name, "terrarium z13", cache,
+                () -> new TerrariumElevation(CachedHttpTiles.terrarium(), 13));
+        Landscape landscape = RealLandscape.build(grid, elevations, classes, FuelTable.worldCover());
         return load(mapArea, month, landscape, classes);
     }
 
@@ -129,11 +163,6 @@ final class MonthScenario {
         }
         List<OpenMeteoWind.Hour> hours = OpenMeteoWind.hourly(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, first, last);
-        Weather[] wind = new Weather[days];
-        for (int d = 0; d < days; d++) {
-            LocalDate day = first.plusDays(d);
-            wind[d] = OpenMeteoWind.meanToward(hours, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
-        }
         if (daily.size() != days) {
             throw new IllegalStateException("o ERA5 devolveu " + daily.size() + " de " + days + " dias de " + month);
         }
@@ -161,7 +190,7 @@ final class MonthScenario {
         }
         // o AQ1km de um mês só sai depois que ele acaba
         LandCoverRaster burned = current ? null : InpeBurnedArea.forGrid(grid, month);
-        return new MonthScenario(month, grid, landscape, detections, classes, burned, wind,
+        return new MonthScenario(month, grid, landscape, detections, classes, burned, List.copyOf(hours),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),

@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -103,15 +104,18 @@ public final class InpeFocos {
         Path target = directory.resolve(String.format(Locale.ROOT, "focos_mensal_sa_%s_caixa_%.2f_%.2f_%.2f_%.2f.csv",
                 month.format(MONTH), box.south(), box.north(), box.west(), box.east()));
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
-        if (Files.exists(target) && !stale(target, month, Instant.now())) {
+        // os anéis e a fumaça da janela pedem o mesmo recorte ao mesmo tempo (fase 32): um baixa, o outro espera
+        return PathLocks.withLock(target, () -> {
+            if (Files.exists(target) && !stale(target, month, Instant.now())) {
+                return target;
+            }
+            Path whole = monthlySouthAmerica(month);
+            subset(whole, box, target);
+            if (!current) {
+                Files.deleteIfExists(whole);
+            }
             return target;
-        }
-        Path whole = monthlySouthAmerica(month);
-        subset(whole, box, target);
-        if (!current) {
-            Files.deleteIfExists(whole);
-        }
-        return target;
+        });
     }
 
     /** Grava em {@code target} o cabeçalho e as linhas de {@code source} (CSV ou ZIP) dentro da caixa. */
@@ -153,22 +157,24 @@ public final class InpeFocos {
         Path csv = directory.resolve(name + ".csv");
         // o arquivo do mês corrente cresce a cada dia: vale por algumas horas
         boolean current = month.equals(YearMonth.now(ZoneOffset.UTC));
-        if (Files.exists(csv) && !stale(csv, month, Instant.now())) {
-            return csv;
-        }
-        if (current) {
-            Downloads.fetch(URI.create(csvUrl), csv);
-            return csv;
-        }
-        try {
-            return Downloads.fetchIfMissing(URI.create(zipUrl), directory.resolve(name + ".zip"));
-        } catch (IOException e) {
-            if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
-                throw e;
+        return PathLocks.withLock(csv, () -> {
+            if (Files.exists(csv) && !stale(csv, month, Instant.now())) {
+                return csv;
             }
-            Downloads.fetch(URI.create(csvUrl), csv);
-            return csv;
-        }
+            if (current) {
+                Downloads.fetch(URI.create(csvUrl), csv);
+                return csv;
+            }
+            try {
+                return Downloads.fetchIfMissing(URI.create(zipUrl), directory.resolve(name + ".zip"));
+            } catch (IOException e) {
+                if (e.getMessage() == null || !e.getMessage().contains("HTTP 404")) {
+                    throw e;
+                }
+                Downloads.fetch(URI.create(csvUrl), csv);
+                return csv;
+            }
+        });
     }
 
     /**
@@ -218,9 +224,168 @@ public final class InpeFocos {
     /**
      * Só os focos dentro da grade que passam no filtro. Antes de separar as colunas, lê a latitude e a longitude da
      * linha e pula as que caem fora da caixa da grade: num arquivo do Brasil inteiro, quase todas. Separar cada linha
-     * em 16 colunas alocava uns 2 GB por leitura de um mês (fase 20).
+     * em 16 colunas alocava uns 2 GB por leitura de um mês (fase 20). Com grade e com o cache binário ligado, os focos da
+     * caixa ficam guardados ({@link BinaryCache}, fase 33): da segunda vez, sem ler o CSV.
      */
     public static List<FireDetection> read(Path file, GeoGrid grid, Predicate<FireDetection> filter)
+            throws IOException {
+        return read(file, grid, filter, grid == null ? null : BinaryCache.dir(CACHE_KIND));
+    }
+
+    private static final String CACHE_KIND = "focos";
+    private static final int CACHE_VERSION = 1;
+
+    /**
+     * O mesmo, com os focos de dentro da caixa da grade guardados em {@code cacheDir}, em colunas: enquanto o arquivo
+     * tiver o mesmo tamanho e a mesma data, a leitura sai do cache, com os mesmos focos na mesma ordem. Sem pasta (ou sem
+     * grade), lê o CSV.
+     */
+    static List<FireDetection> read(Path file, GeoGrid grid, Predicate<FireDetection> filter, Path cacheDir)
+            throws IOException {
+        if (cacheDir == null || grid == null) {
+            return parse(file, grid, filter, null);
+        }
+        Path cache = cacheDir.resolve(String.format(Locale.ROOT, "%s_%.4f_%.4f_%.4f_%.4f.bin", file.getFileName(),
+                grid.south(), grid.north(), grid.west(), grid.east()));
+        String key = "v" + CACHE_VERSION + "|" + BinaryCache.stamp(file) + "|" + grid.south() + "," + grid.north()
+                + "," + grid.west() + "," + grid.east();
+        Predicate<FireDetection> accept = inside(grid).and(filter);
+        // os anéis e a fumaça da janela pedem o mesmo arquivo ao mesmo tempo: um monta o cache, o outro espera e lê
+        return PathLocks.withLock(cache, () -> {
+            BinaryCache.Sections cached = BinaryCache.read(cache, CACHE_KIND, key);
+            List<FireDetection> fromCache = cached == null ? null : Columns.detections(cached, accept);
+            if (fromCache != null) {
+                return fromCache;
+            }
+            Columns inBox = new Columns();
+            List<FireDetection> accepted = parse(file, grid, filter, inBox);
+            try {
+                BinaryCache.write(cache, CACHE_KIND, key, inBox.sections());
+            } catch (IOException e) {
+                // o cache é só um atalho: sem ele, a próxima leitura volta ao CSV
+                System.out.println("sem o cache binario dos focos: " + e.getMessage());
+            }
+            return accepted;
+        });
+    }
+
+    /** Os focos da caixa em colunas, para o cache: os textos (satélite, município, país) numa tabela só. */
+    static final class Columns {
+
+        private int size;
+        private double[] latitude = new double[256];
+        private double[] longitude = new double[256];
+        private long[] seconds = new long[256];
+        private int[] satellite = new int[256];
+        private int[] municipality = new int[256];
+        private int[] country = new int[256];
+        private float[] frp = new float[256];
+        private float[] daysWithoutRain = new float[256];
+        private float[] fireRisk = new float[256];
+        private final java.util.Map<String, Integer> texts = new java.util.LinkedHashMap<>();
+
+        void add(FireDetection f) {
+            if (size == latitude.length) {
+                int capacity = size * 2;
+                latitude = Arrays.copyOf(latitude, capacity);
+                longitude = Arrays.copyOf(longitude, capacity);
+                seconds = Arrays.copyOf(seconds, capacity);
+                satellite = Arrays.copyOf(satellite, capacity);
+                municipality = Arrays.copyOf(municipality, capacity);
+                country = Arrays.copyOf(country, capacity);
+                frp = Arrays.copyOf(frp, capacity);
+                daysWithoutRain = Arrays.copyOf(daysWithoutRain, capacity);
+                fireRisk = Arrays.copyOf(fireRisk, capacity);
+            }
+            latitude[size] = f.latitude();
+            longitude[size] = f.longitude();
+            seconds[size] = f.timeUtc().toEpochSecond(ZoneOffset.UTC);
+            satellite[size] = text(f.satellite());
+            municipality[size] = text(f.municipality());
+            country[size] = text(f.country());
+            frp[size] = orNaN(f.frp());
+            daysWithoutRain[size] = orNaN(f.daysWithoutRain());
+            fireRisk[size] = orNaN(f.fireRisk());
+            size++;
+        }
+
+        private int text(String t) {
+            return texts.computeIfAbsent(t, k -> texts.size());
+        }
+
+        private static float orNaN(Float value) {
+            return value == null ? Float.NaN : value;
+        }
+
+        private static Float orNull(float value) {
+            return Float.isNaN(value) ? null : value;
+        }
+
+        BinaryCache.Sections sections() {
+            return new BinaryCache.Sections()
+                    .put("latitude", Arrays.copyOf(latitude, size))
+                    .put("longitude", Arrays.copyOf(longitude, size))
+                    .put("segundos", Arrays.copyOf(seconds, size))
+                    .put("satelite", Arrays.copyOf(satellite, size))
+                    .put("municipio", Arrays.copyOf(municipality, size))
+                    .put("pais", Arrays.copyOf(country, size))
+                    .put("frp", Arrays.copyOf(frp, size))
+                    .put("dias_sem_chuva", Arrays.copyOf(daysWithoutRain, size))
+                    .put("risco_fogo", Arrays.copyOf(fireRisk, size))
+                    .put("textos", texts.keySet().toArray(new String[0]));
+        }
+
+        /**
+         * Os focos do cache que passam em {@code accept}, na ordem do arquivo; {@code null} se as colunas não baterem
+         * (o cache estragado é refeito do CSV).
+         */
+        static List<FireDetection> detections(BinaryCache.Sections s, Predicate<FireDetection> accept) {
+            try {
+                return columns(s, accept);
+            } catch (IllegalArgumentException | IndexOutOfBoundsException | DateTimeException e) {
+                // uma seção que falta, um índice fora dos textos ou um instante impossível
+                return null;
+            }
+        }
+
+        private static List<FireDetection> columns(BinaryCache.Sections s, Predicate<FireDetection> accept) {
+            double[] latitude = s.doubles("latitude");
+            double[] longitude = s.doubles("longitude");
+            long[] seconds = s.longs("segundos");
+            int[] satellite = s.ints("satelite");
+            int[] municipality = s.ints("municipio");
+            int[] country = s.ints("pais");
+            float[] frp = s.floats("frp");
+            float[] daysWithoutRain = s.floats("dias_sem_chuva");
+            float[] fireRisk = s.floats("risco_fogo");
+            String[] texts = s.strings("textos");
+            int n = latitude.length;
+            if (longitude.length != n || seconds.length != n || satellite.length != n || municipality.length != n
+                    || country.length != n || frp.length != n || daysWithoutRain.length != n || fireRisk.length != n) {
+                return null;
+            }
+            // o país como na leitura do CSV: um texto só por país
+            String[] countries = new String[texts.length];
+            List<FireDetection> detections = new ArrayList<>();
+            for (int i = 0; i < latitude.length; i++) {
+                int c = country[i];
+                if (countries[c] == null) {
+                    countries[c] = texts[c].intern();
+                }
+                FireDetection f = new FireDetection(latitude[i], longitude[i],
+                        LocalDateTime.ofEpochSecond(seconds[i], 0, ZoneOffset.UTC), texts[satellite[i]],
+                        texts[municipality[i]], orNull(frp[i]), orNull(daysWithoutRain[i]), orNull(fireRisk[i]),
+                        countries[c]);
+                if (accept.test(f)) {
+                    detections.add(f);
+                }
+            }
+            return detections;
+        }
+    }
+
+    /** A leitura do CSV; com {@code inBox}, guarda nele cada foco de dentro da caixa, antes do filtro. */
+    private static List<FireDetection> parse(Path file, GeoGrid grid, Predicate<FireDetection> filter, Columns inBox)
             throws IOException {
         try (InputStream raw = open(file);
              BufferedReader reader = new BufferedReader(new InputStreamReader(raw, StandardCharsets.UTF_8))) {
@@ -262,6 +427,9 @@ public final class InpeFocos {
                         optional(f, fireRisk),
                         // um texto por país, não um por linha: são 150 mil focos no mapa de 2.000 km
                         country >= 0 && !f[country].isBlank() ? f[country].trim().intern() : FireDetection.BRAZIL);
+                if (inBox != null) {
+                    inBox.add(detection);
+                }
                 if (accept.test(detection)) {
                     detections.add(detection);
                 }

@@ -86,6 +86,46 @@ Na fase 25, o gate rodou três vezes:
 
 Depois, a catraca subiu: core 98% e 95%.
 
+Na fase 26, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de branches do app em 22% (limite 23%): o `main` da `AfternoonWindRun` sem teste | as contas do relatório (escolha de `B`, soma dos saltos, meses em que a brasa passa a via, média das sementes, colunas de `B` e busca na grade) saíram do `main` para funções testadas; a rodada repetida deu o relatório idêntico |
+| 2 | `PASSED` | — |
+
+Depois, a catraca subiu: geo 82% e 76%.
+
+Na fase 27, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | SpotBugs no app: 8 achados (limite 7), um `getParent()` sem checagem de nulo em `SmokeMonth.write` | checagem do nulo, e o arquivo temporário sem `getFileName()` |
+| 2 | `PASSED` | — |
+
+O módulo vulkan entrou na fase com 29,05% de linhas para um limite de 29%: o `TerrainRenderer` não tem teste com GPU,
+então a lógica nova do véu foi para o `LayerConstants`, testado, e o renderizador ficou só com a ligação. Depois, a
+catraca subiu: app 24% de linhas e 24% de branches, branches do vulkan 42%; depois da correção da revisão, os branches do
+app foram para 25%.
+
+Na fase 28, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de linhas do geo em 81% (limite 82%): as funções do `ForecastWind` que leem o cache, sem teste | teste com o cache apontado para uma pasta temporária (`pyrosim.cache`), sem rede |
+| 2 | `PASSED` | — |
+
+Depois, a catraca subiu: app 26% e 27%.
+
+Na fase 29, o gate barrou uma vez, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | não terminou: o Claude Code parou a tarefa por falta de memória na máquina | com o OK do usuário, os daemons do Gradle foram parados e o gate rodou de novo |
+| 2 | SpotBugs no app: 8 achados (limite 7), um `getParent()` sem checagem de nulo em `ForecastErrors.write`, o mesmo da fase 27 | checagem do nulo |
+| 3 | `PASSED` (584 testes, 3 min 40 s) | — |
+
+Depois, a catraca subiu: app 31% de linhas e 30% de branches (medidos 31,2% e 30,7%).
+
 ## Revisão independente
 
 O agente `.claude/agents/code-reviewer.md` lê o diff, o documento da fase e os relatórios, sem editar nem executar.
@@ -126,3 +166,33 @@ declaram hooks nem configuram MCP.
 | PIT (mutação automática) | os mutantes são escolhidos a mão em cada fase, pelos testes que passaram de primeira; o PIT com o JUnit 6 e o TornadoVM não foi testado |
 | Testes de integração (Failsafe) | as rodadas com dados reais são as integrações; são longas demais para o build |
 | OWASP Dependency-Check | baixa a base do NVD (centenas de MB); fica pendente de decisão |
+
+Na fase 30, o gate passou de primeira (612 testes, 2 min 19 s), e nenhum limite foi baixado. Depois, a catraca subiu:
+app 32% de linhas e 31% de branches (medidos 32,1% e 32,0%), geo 83% de linhas (medido 83,1%; branches 76,9%, o
+limite fica em 76%).
+
+Na fase 31, o gate barrou duas vezes, e nenhum limite foi baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de linhas do app em 31,6% (limite 32%): o `ScarRun.main`, que precisa do Earth Engine, sem teste | a escolha de `n`, as áreas, as travessias somadas e a leitura do raster saíram do `main` para funções com teste |
+| 2 | SpotBugs no app: 8 achados (limite 7), uma lista do `main` que só recebia dados; e cobertura do geo em 81,1% e 75,9% (limites 83% e 76%), o token e o `getPixels` sem teste | a lista saiu; o endereço da API passou a aceitar outro (`pyrosim.earthengine.api`), e um servidor local no teste faz o papel do Google |
+| 3 | `PASSED` (642 testes, 2 min 22 s) | — |
+
+Depois, a catraca subiu: app 32% de branches (medido 32,8%; linhas 32,2%, o limite fica em 32%), geo 77% de branches
+(medido 77,3%; linhas 83,8%, o limite fica em 83%).
+
+Na fase 32, o gate de base passou (sem nada a refazer desde a fase 31), e o gate da fase barrou uma vez, sem nenhum
+limite baixado:
+
+| Vez | O que barrou | O que mudou |
+|---|---|---|
+| 1 | cobertura de branches do vulkan em 41% (limite 42%): juntar os blocos vizinhos em trechos ficou no `TerrainRenderer`, que precisa da GPU, sem teste (660 testes, nenhuma falha) | a junção saiu para `TileCulling.visibleRuns`, com teste |
+| 2 | `PASSED` (663 testes, 2 min 45 s) | — |
+| 3 | `PASSED` (664 testes, 2 min 59 s), com o teste que matou o mutante K05 e a catraca nova | — |
+| 4 | `PASSED` (669 testes, 2 min 11 s), com as correções da revisão (a trava por arquivo do cache e a escolha do modo de apresentação, com teste) | — |
+| 5 | `PASSED` (671 testes, 5 min 20 s, com um teste Maven de outro projeto ocupando a máquina), com as correções do segundo ciclo da revisão e a captura gravada antes da apresentação | — |
+| 6 | `PASSED` (671 testes, 2 min 46 s), com os três `LOW` do terceiro ciclo (a folga do teste de duas linhas, a mensagem dos anéis com `--rings=sync`) e a catraca 31/45 | — |
+
+Depois, a catraca subiu: vulkan 30% de linhas e 44% de branches (medidos 31,0% e 44,1%) e, depois da vez 5, 31% e 45%
+(medidos 31,3% e 45,5%). O app ficou em 32% e 32% (medidos 32,7% e 32,8%).

@@ -62,4 +62,45 @@ class SmokeSourcesTest {
         assertThat(SmokeSources.sector(SmokeSources.tag(LAT + 2, LON))).isEqualTo("N");
         assertThat(SmokeSources.band(SmokeSources.tag(LAT + 0.5, LON))).isZero();
     }
+
+    @Test
+    void oPesoDoCicloDoDiaTemPicoAs15HLocais() {
+        assertThat(SmokeSources.diurnalWeight(15)).isCloseTo(1.1, within(1e-12));
+        assertThat(SmokeSources.diurnalWeight(18)).isCloseTo(0.1 + Math.exp(-0.5), within(1e-12));
+        assertThat(SmokeSources.diurnalWeight(3)).isCloseTo(0.1 + Math.exp(-144 / 18.0), within(1e-12));
+    }
+
+    @Test
+    void naQueimaPeloCicloDoDiaCadaFocoSoltaQuatroPuffsDeSeisHoras() {
+        // 17:30 UTC no dia 2 desde o início (meia-noite UTC) = 13:30 em Manaus
+        double t = (24 + 17.5) * 3600;
+        SmokeSources.Release foco = new SmokeSources.Release(t, -3, -58, 100, 7);
+
+        List<SmokeSources.Release> puffs = SmokeSources.diurnal(List.of(foco));
+
+        assertThat(puffs).hasSize(4);
+        double[] horasLocais = {13.5, 19.5, 1.5, 7.5};
+        for (int k = 0; k < 4; k++) {
+            SmokeSources.Release p = puffs.get(k);
+            assertThat(p.seconds()).isEqualTo(t + k * 6 * 3600.0);
+            assertThat(p.grams()).as("puff %d", k).isCloseTo(100 * 6 * SmokeSources.diurnalWeight(horasLocais[k])
+                    / SmokeSources.diurnalWeight(13.5), within(1e-9));
+            assertThat(p.latitude()).isEqualTo(-3);
+            assertThat(p.longitude()).isEqualTo(-58);
+            assertThat(p.tag()).isEqualTo(7);
+        }
+    }
+
+    @Test
+    void osPuffsDoCicloDoDiaSaemEmOrdemDeHora() {
+        SmokeSources.Release cedo = new SmokeSources.Release(3600, 0, 0, 1, 0);
+        SmokeSources.Release depois = new SmokeSources.Release(4 * 3600, 0, 0, 1, 1);
+
+        List<SmokeSources.Release> puffs = SmokeSources.diurnal(List.of(cedo, depois));
+
+        // 1, 4, 7, 10, 13, 16, 19 e 22 h: os dos dois focos intercalados
+        assertThat(puffs).extracting(SmokeSources.Release::seconds).containsExactly(3600.0, 4 * 3600.0, 7 * 3600.0,
+                10 * 3600.0, 13 * 3600.0, 16 * 3600.0, 19 * 3600.0, 22 * 3600.0);
+        assertThat(puffs).extracting(SmokeSources.Release::tag).containsExactly(0, 1, 0, 1, 0, 1, 0, 1);
+    }
 }

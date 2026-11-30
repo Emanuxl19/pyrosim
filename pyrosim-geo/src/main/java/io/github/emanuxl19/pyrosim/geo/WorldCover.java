@@ -43,8 +43,29 @@ public final class WorldCover {
     }
 
     private static Path tileFile(String name) throws IOException {
-        Path file = Downloads.cacheRoot().resolve("worldcover").resolve("ESA_WorldCover_10m_2021_v200_" + name + "_Map.tif");
-        return Downloads.fetchIfMissing(URI.create(url(name)), file);
+        return Downloads.fetchIfMissing(URI.create(url(name)), tilePath(name));
+    }
+
+    private static Path tilePath(String name) {
+        return Downloads.cacheRoot().resolve("worldcover").resolve("ESA_WorldCover_10m_2021_v200_" + name + "_Map.tif");
+    }
+
+    /**
+     * A fonte de {@link #forGrid(GeoGrid, int)} para a chave do cache binário (fase 33): o passo e cada bloco que a
+     * grade toca, com o tamanho e a data (sem baixar nada).
+     */
+    public static String sourceKey(GeoGrid grid, int step) throws IOException {
+        Path[] files = tileNames(grid.south(), grid.north(), grid.west(), grid.east()).stream()
+                .map(WorldCover::tilePath).toArray(Path[]::new);
+        return "worldcover passo " + step + "|" + BinaryCache.stamp(files);
+    }
+
+    /** O mesmo para {@link #overviewForGrid(GeoGrid, int)}: o nível e o arquivo de nível de cada bloco. */
+    public static String overviewSourceKey(GeoGrid grid, int level) throws IOException {
+        Path levels = Downloads.cacheRoot().resolve("worldcover").resolve("nivel");
+        Path[] files = tileNames(grid.south(), grid.north(), grid.west(), grid.east()).stream()
+                .map(name -> levels.resolve(name + "_" + level + ".bin")).toArray(Path[]::new);
+        return "worldcover nivel " + level + "|" + BinaryCache.stamp(files);
     }
 
     /**
