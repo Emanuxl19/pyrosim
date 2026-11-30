@@ -34,9 +34,10 @@ tasks.register<JavaExec>("viewer") {
     jvmArgs(tornadoJvmArgs + "--sun-misc-unsafe-memory-access=allow" + "-Xmx768m" + "-XX:MaxHeapFreeRatio=30" +
             "-XX:MinHeapFreeRatio=10")
     // -PviewerJvmArgs="-XX:+UseSerialGC -Xlog:gc:file=gc.log": opções a mais só na JVM da janela, para medir (fase 34);
-    // pelo JAVA_TOOL_OPTIONS elas iriam também às JVMs que o Gradle usa para sondar o JDK
+    // pelo JAVA_TOOL_OPTIONS elas iriam também às JVMs que o Gradle usa para sondar o JDK. Separadas por espaço, sem
+    // aspas: um caminho com espaço não cabe numa opção
     providers.gradleProperty("viewerJvmArgs").orNull?.let { extra ->
-        jvmArgs(extra.trim().split(Regex("\\s+")))
+        jvmArgs(extra.trim().split(Regex("\\s+")).filter { it.isNotEmpty() })
     }
 }
 
