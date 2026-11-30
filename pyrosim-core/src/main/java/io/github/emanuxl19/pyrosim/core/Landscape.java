@@ -1,21 +1,38 @@
 package io.github.emanuxl19.pyrosim.core;
 
-import java.util.Arrays;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 
 /**
  * Dados estáticos do terreno em Structure of Arrays, indexados por {@code y * width + x}.
  * <p>
- * x cresce para leste e y cresce para norte (a linha 0 é a borda sul). Os arrays devolvidos pelos
- * acessores são os internos, sem cópia, para os motores lerem direto; não os altere durante a simulação.
+ * x cresce para leste e y cresce para norte (a linha 0 é a borda sul). Desde a fase 34, o relevo, o combustível e a
+ * umidade ficam fora do heap, num {@link MemorySegment} cada, com {@link #HEADER_ROOM} bytes livres antes dos dados:
+ * o motor na GPU usa essas camadas sem copiar (o TornadoVM escreve o cabeçalho dele na folga). Não altere as camadas
+ * durante a simulação.
  */
 public final class Landscape {
 
+    /**
+     * Os bytes livres antes dos dados de cada camada, para quem quiser usá-las sem copiar com um cabeçalho próprio (o
+     * {@code FloatArray} do TornadoVM põe 16 ou 24 bytes).
+     */
+    public static final long HEADER_ROOM = 64;
+
+    private static final ValueLayout.OfFloat FLOAT = ValueLayout.JAVA_FLOAT;
+
     private final int width;
     private final int height;
+    private final int cells;
     private final float cellSizeMeters;
-    private final float[] elevation;
-    private final float[] fuel;
-    private final float[] moisture;
+    // a camada inteira, com a folga, e só os dados, para a leitura conferir os limites dos dois lados
+    private final MemorySegment elevationRoom;
+    private final MemorySegment fuelRoom;
+    private final MemorySegment moistureRoom;
+    private final MemorySegment elevation;
+    private final MemorySegment fuel;
+    private final MemorySegment moisture;
     private final boolean[] barrier;
 
     private Landscape(int width, int height, float cellSizeMeters) {
@@ -28,11 +45,19 @@ public final class Landscape {
         this.width = width;
         this.height = height;
         this.cellSizeMeters = cellSizeMeters;
-        int cells = Math.multiplyExact(width, height);
-        this.elevation = new float[cells];
-        this.fuel = new float[cells];
-        this.moisture = new float[cells];
+        this.cells = Math.multiplyExact(width, height);
+        this.elevationRoom = layer(cells);
+        this.fuelRoom = layer(cells);
+        this.moistureRoom = layer(cells);
+        this.elevation = elevationRoom.asSlice(HEADER_ROOM);
+        this.fuel = fuelRoom.asSlice(HEADER_ROOM);
+        this.moisture = moistureRoom.asSlice(HEADER_ROOM);
         this.barrier = new boolean[cells];
+    }
+
+    /** Uma camada zerada fora do heap; a arena automática a devolve quando ninguém mais a alcança. */
+    private static MemorySegment layer(int cells) {
+        return Arena.ofAuto().allocate(HEADER_ROOM + 4L * cells, HEADER_ROOM);
     }
 
     /** Terreno plano (elevação 0) com combustível e umidade uniformes, ambos entre 0 e 1. */
@@ -40,8 +65,10 @@ public final class Landscape {
         requireUnitInterval("combustível", fuel);
         requireUnitInterval("umidade", moisture);
         Landscape landscape = new Landscape(width, height, cellSizeMeters);
-        Arrays.fill(landscape.fuel, fuel);
-        Arrays.fill(landscape.moisture, moisture);
+        for (int i = 0; i < landscape.cells; i++) {
+            landscape.fuel.setAtIndex(FLOAT, i, fuel);
+            landscape.moisture.setAtIndex(FLOAT, i, moisture);
+        }
         return landscape;
     }
 
@@ -53,17 +80,17 @@ public final class Landscape {
     }
 
     public void setElevation(int x, int y, float meters) {
-        elevation[index(x, y)] = meters;
+        elevation.setAtIndex(FLOAT, index(x, y), meters);
     }
 
     public void setFuel(int x, int y, float value) {
         requireUnitInterval("combustível", value);
-        fuel[index(x, y)] = value;
+        fuel.setAtIndex(FLOAT, index(x, y), value);
     }
 
     public void setMoisture(int x, int y, float value) {
         requireUnitInterval("umidade", value);
-        moisture[index(x, y)] = value;
+        moisture.setAtIndex(FLOAT, index(x, y), value);
     }
 
     /** Marca a célula como água, rocha ou aceiro. */
@@ -77,8 +104,8 @@ public final class Landscape {
     }
 
     /**
-     * Cópia deste terreno com mais barreiras: as daqui e as marcadas em {@code extra} (uma posição por célula). Os
-     * arrays são copiados, então mexer num terreno não mexe no outro.
+     * Cópia deste terreno com mais barreiras: as daqui e as marcadas em {@code extra} (uma posição por célula). As
+     * camadas são copiadas, então mexer num terreno não mexe no outro.
      */
     public Landscape withBarriers(boolean[] extra) {
         if (extra.length != barrier.length) {
@@ -86,9 +113,9 @@ public final class Landscape {
                     + "): " + extra.length);
         }
         Landscape copy = new Landscape(width, height, cellSizeMeters);
-        System.arraycopy(elevation, 0, copy.elevation, 0, elevation.length);
-        System.arraycopy(fuel, 0, copy.fuel, 0, fuel.length);
-        System.arraycopy(moisture, 0, copy.moisture, 0, moisture.length);
+        copy.elevation.copyFrom(elevation);
+        copy.fuel.copyFrom(fuel);
+        copy.moisture.copyFrom(moisture);
         for (int i = 0; i < barrier.length; i++) {
             copy.barrier[i] = barrier[i] || extra[i];
         }
@@ -113,26 +140,41 @@ public final class Landscape {
     }
 
     public int cellCount() {
-        return elevation.length;
+        return cells;
     }
 
     public float cellSizeMeters() {
         return cellSizeMeters;
     }
 
-    /** Elevação em metros. */
-    public float[] elevation() {
-        return elevation;
+    /** Elevação em metros da célula {@code cell} ({@code y * largura + x}). */
+    public float elevation(int cell) {
+        return elevation.getAtIndex(FLOAT, cell);
     }
 
-    /** Disponibilidade de combustível, de 0 a 1. */
-    public float[] fuel() {
-        return fuel;
+    /** Disponibilidade de combustível da célula, de 0 a 1. */
+    public float fuel(int cell) {
+        return fuel.getAtIndex(FLOAT, cell);
     }
 
-    /** Umidade do combustível, de 0 a 1. */
-    public float[] moisture() {
-        return moisture;
+    /** Umidade do combustível da célula, de 0 a 1. */
+    public float moisture(int cell) {
+        return moisture.getAtIndex(FLOAT, cell);
+    }
+
+    /** A camada do relevo com os {@link #HEADER_ROOM} bytes livres antes dos dados, para usar sem copiar. */
+    public MemorySegment elevationWithRoom() {
+        return elevationRoom;
+    }
+
+    /** A camada do combustível com a folga antes dos dados. */
+    public MemorySegment fuelWithRoom() {
+        return fuelRoom;
+    }
+
+    /** A camada da umidade com a folga antes dos dados. */
+    public MemorySegment moistureWithRoom() {
+        return moistureRoom;
     }
 
     private static void requireUnitInterval(String name, float value) {

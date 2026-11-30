@@ -6,6 +6,8 @@ import static io.github.emanuxl19.pyrosim.core.CellState.UNBURNED;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,9 +22,37 @@ class LandscapeTest {
         assertThat(terreno.height()).isEqualTo(3);
         assertThat(terreno.cellCount()).isEqualTo(12);
         assertThat(terreno.cellSizeMeters()).isEqualTo(10f);
-        assertThat(terreno.fuel()).hasSize(12).containsOnly(0.8f);
-        assertThat(terreno.moisture()).hasSize(12).containsOnly(0.3f);
-        assertThat(terreno.elevation()).hasSize(12).containsOnly(0f);
+        for (int i = 0; i < 12; i++) {
+            assertThat(terreno.fuel(i)).isEqualTo(0.8f);
+            assertThat(terreno.moisture(i)).isEqualTo(0.3f);
+            assertThat(terreno.elevation(i)).isEqualTo(0f);
+        }
+    }
+
+    @Test
+    void leituraForaDaGradeLancaExcecao() {
+        assertThatThrownBy(() -> terreno.fuel(-1)).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> terreno.moisture(12)).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> terreno.elevation(-1)).isInstanceOf(IndexOutOfBoundsException.class);
+    }
+
+    @Test
+    void asCamadasFicamForaDoHeapComAFolgaDoCabecalhoAntesDosDados() {
+        terreno.setElevation(2, 1, 120f);
+        terreno.setFuel(3, 2, 0.5f);
+        terreno.setMoisture(0, 0, 0.9f);
+
+        for (MemorySegment camada : java.util.List.of(terreno.elevationWithRoom(), terreno.fuelWithRoom(),
+                terreno.moistureWithRoom())) {
+            assertThat(camada.isNative()).isTrue();
+            assertThat(camada.byteSize()).isEqualTo(Landscape.HEADER_ROOM + 4L * 12);
+        }
+        assertThat(terreno.elevationWithRoom().get(ValueLayout.JAVA_FLOAT, Landscape.HEADER_ROOM
+                + 4L * terreno.index(2, 1))).isEqualTo(120f);
+        assertThat(terreno.fuelWithRoom().get(ValueLayout.JAVA_FLOAT, Landscape.HEADER_ROOM
+                + 4L * terreno.index(3, 2))).isEqualTo(0.5f);
+        assertThat(terreno.moistureWithRoom().get(ValueLayout.JAVA_FLOAT, Landscape.HEADER_ROOM)).isEqualTo(0.9f);
+        assertThat(terreno.fuelWithRoom().address() % 16).as("alinhada").isZero();
     }
 
     @Test
@@ -47,10 +77,10 @@ class LandscapeTest {
         terreno.setMoisture(2, 1, 0.9f);
 
         int i = terreno.index(2, 1);
-        assertThat(terreno.elevation()[i]).isEqualTo(120f);
-        assertThat(terreno.fuel()[i]).isEqualTo(0.5f);
-        assertThat(terreno.moisture()[i]).isEqualTo(0.9f);
-        assertThat(terreno.fuel()[terreno.index(1, 1)]).isEqualTo(0.8f);
+        assertThat(terreno.elevation(i)).isEqualTo(120f);
+        assertThat(terreno.fuel(i)).isEqualTo(0.5f);
+        assertThat(terreno.moisture(i)).isEqualTo(0.9f);
+        assertThat(terreno.fuel(terreno.index(1, 1))).isEqualTo(0.8f);
     }
 
     @ParameterizedTest
@@ -98,11 +128,15 @@ class LandscapeTest {
         assertThat(comAceiro.isBarrier(terreno.index(2, 1))).isTrue();
         assertThat(comAceiro.isBarrier(terreno.index(3, 1))).isFalse();
         assertThat(terreno.isBarrier(terreno.index(2, 1))).isFalse();
-        assertThat(comAceiro.elevation()[terreno.index(1, 1)]).isEqualTo(42f);
-        assertThat(comAceiro.fuel()).containsOnly(0.8f);
-        // a cópia não divide os arrays: mexer nela não mexe no original
+        assertThat(comAceiro.elevation(terreno.index(1, 1))).isEqualTo(42f);
+        for (int i = 0; i < 12; i++) {
+            assertThat(comAceiro.fuel(i)).isEqualTo(0.8f);
+            assertThat(comAceiro.moisture(i)).isEqualTo(0.3f);
+        }
+        // a cópia não divide as camadas: mexer nela não mexe no original
         comAceiro.setFuel(3, 2, 0.1f);
-        assertThat(terreno.fuel()[terreno.index(3, 2)]).isEqualTo(0.8f);
+        assertThat(terreno.fuel(terreno.index(3, 2))).isEqualTo(0.8f);
+        assertThat(comAceiro.fuelWithRoom().address()).isNotEqualTo(terreno.fuelWithRoom().address());
     }
 
     @Test
