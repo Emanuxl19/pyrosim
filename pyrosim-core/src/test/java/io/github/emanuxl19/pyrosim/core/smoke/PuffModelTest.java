@@ -191,7 +191,8 @@ class PuffModelTest {
             for (int x = 0; x < 41; x++) {
                 double ponto = model.concentration(latitudes[y], longitudes[x]);
                 // a grade usa o cosseno da latitude do puff na distância em longitude; o ponto, a média dos dois: a
-                // 1,5° do puff, o cosseno muda 0,1% e a exponencial, até 1% a 3σ; além de 6σ, o ponto corta e a grade não
+                // 1,5° do puff, o cosseno muda 0,1% e a exponencial, até 1% a 3σ; além de 6σ, os dois cortam (o ponto,
+                // pela distância; a grade, pela coluna e pela linha)
                 assertThat(grade[y * 41 + x]).as(y + ", " + x).isCloseTo(ponto, within(ponto * 1e-2 + pico * 1e-6));
             }
         }
@@ -291,5 +292,151 @@ class PuffModelTest {
         model.step(3600);
         assertThat(model.size()).as("o primeiro passou de 2 h").isEqualTo(1);
         assertThat(model.mass(0)).isEqualTo(30);
+    }
+
+    /** Vento que muda no espaço e no tempo: a retomada passa pelo ponto médio e pela interpolação. */
+    private static WindField variavel() {
+        return (lat, lon, t, out) -> {
+            out[0] = 3 + Math.sin(lat * 7 + t / 5000);
+            out[1] = -1 + Math.cos(lon * 5 - t / 7000);
+        };
+    }
+
+    /** 37 puffs soltos a cada passo de meia hora, numerados a partir de {@code inicio}. */
+    private static void soltaEAnda(PuffModel model, int passos, int inicio) {
+        for (int s = 0; s < passos; s++) {
+            for (int k = 0; k < 37; k++) {
+                int i = inicio + s * 37 + k;
+                model.release(-3 + (i % 50) * 0.02, -60 + (i % 23) * 0.03, 1e6 + i, i % 5);
+            }
+            model.step(1800);
+        }
+    }
+
+    private static long bits(double v) {
+        return Double.doubleToRawLongBits(v);
+    }
+
+    @Test
+    void retomarDoEstadoGuardadoAndaIgualANaoTerParadoBitABit() {
+        // puffs saem aos 6 h: a retomada também passa pela saída dos velhos
+        var p = new PuffModel.Parameters(2000, 5e4, 4 * 86_400, 1500, 6 * 3600);
+        var original = new PuffModel(variavel(), p);
+        soltaEAnda(original, 20, 0);
+        PuffModel.State estado = original.state();
+        PuffModel retomado = PuffModel.resume(variavel(), p, estado);
+
+        soltaEAnda(original, 15, 20 * 37);
+        soltaEAnda(retomado, 15, 20 * 37);
+
+        assertThat(bits(retomado.time())).isEqualTo(bits(original.time()));
+        assertThat(retomado.size()).isEqualTo(original.size()).isPositive();
+        for (int i = 0; i < original.size(); i++) {
+            assertThat(bits(retomado.latitude(i))).as("latitude " + i).isEqualTo(bits(original.latitude(i)));
+            assertThat(bits(retomado.longitude(i))).as("longitude " + i).isEqualTo(bits(original.longitude(i)));
+            assertThat(bits(retomado.mass(i))).as("massa " + i).isEqualTo(bits(original.mass(i)));
+            assertThat(bits(retomado.sigma(i))).as("largura " + i).isEqualTo(bits(original.sigma(i)));
+        }
+        double[] porEtiquetaOriginal = new double[5];
+        double[] porEtiquetaRetomado = new double[5];
+        assertThat(bits(retomado.concentration(-2.8, -59.5, porEtiquetaRetomado)))
+                .isEqualTo(bits(original.concentration(-2.8, -59.5, porEtiquetaOriginal)));
+        assertThat(porEtiquetaRetomado).containsExactly(porEtiquetaOriginal);
+    }
+
+    @Test
+    void oEstadoEUmaCopiaQueNaoMudaComOModelo() {
+        PuffModel model = doisPuffs();
+        PuffModel.State estado = model.state();
+        double idade = estado.ages()[0];
+
+        model.step(3600);
+        model.release(0, 0, 1, 0);
+        estado.ages()[0] = -1;
+
+        assertThat(estado.size()).isEqualTo(2);
+        assertThat(estado.ages()[0]).isEqualTo(idade);
+        assertThat(estado.time()).isEqualTo(7 * 3600);
+    }
+
+    @Test
+    void retomarDeUmEstadoVazioAceitaPuffsNovos() {
+        var p = new PuffModel.Parameters(2000, 5e4, 4 * 86_400, 1500, 10 * 86_400);
+        PuffModel vazio = PuffModel.resume(uniform(0, 0), p, new PuffModel(uniform(0, 0), p).state());
+
+        soltaEAnda(vazio, 40, 0);
+
+        assertThat(vazio.size()).isEqualTo(40 * 37);
+    }
+
+    @Test
+    void estadoComArraysDeTamanhosDiferentesERecusado() {
+        assertThatThrownBy(() -> new PuffModel.State(0, new double[2], new double[2], new double[2], new double[1],
+                new int[2])).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void comUmPuffSoAGradeEIgualBitABitDentroDe6SigmaEZeroFora() {
+        var model = new PuffModel(uniform(0, 0), semDecaimento(5e4));
+        model.release(-3, -60, 1e9, 0);
+        model.step(2 * 3600);
+        double sigma = model.sigma(0);
+        double[] latitudes = faixa(-6, 0.05, 121);
+        double[] longitudes = faixa(-63, 0.05, 121);
+        double[] grade = new double[121 * 121];
+        double[] referencia = new double[121 * 121];
+
+        model.addConcentrationGrid(latitudes, longitudes, grade);
+        model.addConcentrationGridPerPuff(latitudes, longitudes, referencia);
+
+        double metrosPorLongitude = M * Math.cos(Math.toRadians(-3));
+        int dentro = 0;
+        int fora = 0;
+        for (int y = 0; y < 121; y++) {
+            for (int x = 0; x < 121; x++) {
+                double dy = (latitudes[y] + 3) * M;
+                double dx = (longitudes[x] + 60) * metrosPorLongitude;
+                int k = y * 121 + x;
+                if (dx * dx <= 36 * sigma * sigma && dy * dy <= 36 * sigma * sigma) {
+                    assertThat(bits(grade[k])).as(y + ", " + x).isEqualTo(bits(referencia[k]));
+                    dentro++;
+                } else {
+                    assertThat(grade[k]).as(y + ", " + x).isZero();
+                    fora++;
+                }
+            }
+        }
+        assertThat(dentro).isPositive();
+        assertThat(fora).isPositive();
+    }
+
+    @Test
+    void aGradeEmBlocosFicaDentroDaToleranciaDaGradeDePuffEmPuff() {
+        var model = new PuffModel(variavel(), new PuffModel.Parameters(2000, 5e4, 4 * 86_400, 1500, 10 * 86_400));
+        // 9.100 puffs de idades diferentes, em 3 blocos; os da latitude 60 ficam longe a ponto de as linhas darem zero
+        for (int s = 0; s < 70; s++) {
+            for (int k = 0; k < 130; k++) {
+                int i = s * 130 + k;
+                double lat = k % 13 == 0 ? 60 : -6 + (i % 97) * 0.08;
+                model.release(lat, -63 + (i % 89) * 0.07, 1e6 + 31.0 * i, i % 5);
+            }
+            model.step(1800);
+        }
+        double[] latitudes = faixa(-8, 0.15, 53);
+        double[] longitudes = faixa(-65, 0.12, 67);
+        double[] emBlocos = new double[53 * 67];
+        double[] puffAPuff = new double[53 * 67];
+        java.util.Arrays.fill(emBlocos, 0.25);
+        java.util.Arrays.fill(puffAPuff, 0.25);
+
+        model.addConcentrationGrid(latitudes, longitudes, emBlocos);
+        model.addConcentrationGridPerPuff(latitudes, longitudes, puffAPuff);
+
+        // a tolerância da fase 33, fixada antes da rodada: 10⁻⁶ do máximo da grade em cada ponto
+        double maximo = java.util.Arrays.stream(puffAPuff).max().orElseThrow();
+        for (int k = 0; k < emBlocos.length; k++) {
+            assertThat(emBlocos[k]).as("ponto " + k).isCloseTo(puffAPuff[k], within(1e-6 * maximo));
+        }
+        assertThat(emBlocos[26 * 67 + 33]).isGreaterThan(0.25);
     }
 }

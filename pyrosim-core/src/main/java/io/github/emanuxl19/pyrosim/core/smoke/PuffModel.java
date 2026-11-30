@@ -19,6 +19,10 @@ public final class PuffModel {
     /** Além de 6σ, a contribuição é menor que 1,6 × 10⁻⁸ do pico: fica de fora da soma. */
     private static final double CUTOFF_SIGMAS_SQUARED = 36;
     private static final int BLOCK = 4096;
+    /** Puffs de um grupo da grade: os fatores de 64 puffs numa grade de 125 × 125 cabem em 128 KB. */
+    private static final int CHUNK = 64;
+    /** Linhas de uma faixa da grade: 8 linhas de 125 pontos são 8 KB, dentro da cache L1. */
+    private static final int ROWS = 8;
 
     /**
      * @param sigma0Meters       largura inicial do puff
@@ -71,6 +75,89 @@ public final class PuffModel {
         c.age = Arrays.copyOf(age, age.length);
         c.tag = Arrays.copyOf(tag, tag.length);
         return c;
+    }
+
+    /**
+     * Os puffs vivos num instante, para guardar e retomar o cálculo depois (fase 33): as posições, as massas iniciais, as
+     * idades e as etiquetas, um índice por puff. Os arrays entram e saem copiados.
+     */
+    public static final class State {
+
+        private final double time;
+        private final double[] latitude;
+        private final double[] longitude;
+        private final double[] mass0;
+        private final double[] age;
+        private final int[] tag;
+
+        public State(double time, double[] latitude, double[] longitude, double[] mass0, double[] age, int[] tag) {
+            int n = latitude.length;
+            if (longitude.length != n || mass0.length != n || age.length != n || tag.length != n) {
+                throw new IllegalArgumentException("um valor por puff em cada array: " + n + ", " + longitude.length
+                        + ", " + mass0.length + ", " + age.length + ", " + tag.length);
+            }
+            this.time = time;
+            this.latitude = latitude.clone();
+            this.longitude = longitude.clone();
+            this.mass0 = mass0.clone();
+            this.age = age.clone();
+            this.tag = tag.clone();
+        }
+
+        /** Segundos desde o início do campo de vento. */
+        public double time() {
+            return time;
+        }
+
+        /** Quantos puffs. */
+        public int size() {
+            return latitude.length;
+        }
+
+        public double[] latitudes() {
+            return latitude.clone();
+        }
+
+        public double[] longitudes() {
+            return longitude.clone();
+        }
+
+        /** As massas na saída, em gramas, antes do decaimento. */
+        public double[] initialMasses() {
+            return mass0.clone();
+        }
+
+        /** As idades, em segundos. */
+        public double[] ages() {
+            return age.clone();
+        }
+
+        public int[] tags() {
+            return tag.clone();
+        }
+    }
+
+    /** Os puffs vivos agora. */
+    public State state() {
+        return new State(time, Arrays.copyOf(latitude, size), Arrays.copyOf(longitude, size),
+                Arrays.copyOf(mass0, size), Arrays.copyOf(age, size), Arrays.copyOf(tag, size));
+    }
+
+    /**
+     * Os puffs de {@code state}, andando daqui em diante com {@code wind}: com o mesmo vento e as mesmas solturas, o
+     * cálculo segue igual, bit a bit, ao de não ter parado.
+     */
+    public static PuffModel resume(WindField wind, Parameters parameters, State state) {
+        PuffModel model = new PuffModel(wind, parameters);
+        int capacity = Math.max(1024, state.size());
+        model.time = state.time;
+        model.size = state.size();
+        model.latitude = Arrays.copyOf(state.latitude, capacity);
+        model.longitude = Arrays.copyOf(state.longitude, capacity);
+        model.mass0 = Arrays.copyOf(state.mass0, capacity);
+        model.age = Arrays.copyOf(state.age, capacity);
+        model.tag = Arrays.copyOf(state.tag, capacity);
+        return model;
     }
 
     /** Segundos desde o início do campo de vento. */
@@ -172,15 +259,121 @@ public final class PuffModel {
      * A gaussiana de cada puff se separa num fator por linha e outro por coluna: são 250 exponenciais por puff numa
      * grade de 125 × 125, no lugar de 15.625. Para separar, a distância em longitude usa o cosseno da latitude do
      * puff, e não a média dos cossenos do puff e do ponto como {@link #concentration(double, double)}: na linha do
-     * puff as duas contas são iguais, e longe dela a diferença cresce com a distância. Sem o corte em 6σ. Os puffs vão
-     * em blocos fixos, somados na ordem dos blocos: o resultado não depende do número de núcleos.
+     * puff as duas contas são iguais, e longe dela a diferença cresce com a distância. Os puffs vão em blocos fixos,
+     * somados na ordem dos blocos: o resultado não depende do número de núcleos.
+     * <p>
+     * Fase 33: cada fator fica de fora além de 6σ, como em {@link #concentration(double, double)}, e só as colunas e as
+     * linhas dentro de 6σ somam. Sem o corte, a exponencial e o produto longe do puff caíam abaixo de 10⁻³⁰⁸, onde a CPU
+     * faz cada conta por um caminho lento, e a soma em cada ponto era 83% do tempo da fumaça do mês. Com o corte, a grade
+     * fica dentro de 10⁻⁶ do máximo da grade de {@link #addConcentrationGridPerPuff} (a tolerância da fase); dentro de 6σ
+     * de um puff só, igual bit a bit. Os puffs vão em grupos de {@value #CHUNK}, e a grade em faixas de {@value #ROWS}
+     * linhas, e cada ponto soma os puffs na mesma ordem da grade puff a puff.
      */
     public void addConcentrationGrid(double[] latitudes, double[] longitudes, double[] out) {
         int width = longitudes.length;
         int height = latitudes.length;
+        checkGrid(width, height, out);
+        int n = size;
+        int blocks = (n + BLOCK - 1) / BLOCK;
+        double[][] partial = new double[blocks][];
+        IntStream.range(0, blocks).parallel().forEach(block -> {
+            double[] sum = new double[out.length];
+            double[] gx = new double[CHUNK * width];
+            double[] gy = new double[CHUNK * height];
+            // a primeira e a última coluna, e a primeira e a última linha, dentro de 6σ de cada puff do grupo
+            int[] ranges = new int[CHUNK * 4];
+            int to = Math.min(n, (block + 1) * BLOCK);
+            for (int first = block * BLOCK; first < to; first += CHUNK) {
+                int count = Math.min(CHUNK, to - first);
+                for (int j = 0; j < count; j++) {
+                    factors(first + j, latitudes, longitudes, gx, j * width, gy, j * height, ranges, j * 4);
+                }
+                for (int y0 = 0; y0 < height; y0 += ROWS) {
+                    int y1 = Math.min(height, y0 + ROWS);
+                    for (int j = 0; j < count; j++) {
+                        int gxOffset = j * width;
+                        int gyOffset = j * height;
+                        int xFirst = ranges[j * 4];
+                        int xLast = ranges[j * 4 + 1];
+                        int yEnd = Math.min(y1, ranges[j * 4 + 3] + 1);
+                        for (int y = Math.max(y0, ranges[j * 4 + 2]); y < yEnd; y++) {
+                            double row = gy[gyOffset + y];
+                            if (row <= 0) {
+                                continue;
+                            }
+                            int offset = y * width;
+                            for (int x = xFirst; x <= xLast; x++) {
+                                sum[offset + x] += row * gx[gxOffset + x];
+                            }
+                        }
+                    }
+                }
+            }
+            partial[block] = sum;
+        });
+        for (double[] sum : partial) {
+            for (int k = 0; k < out.length; k++) {
+                out[k] += sum[k];
+            }
+        }
+    }
+
+    /**
+     * O fator de cada coluna e o de cada linha (com a amplitude) da gaussiana do puff {@code i}, cortados além de 6σ, e
+     * em {@code ranges} a primeira e a última coluna e a primeira e a última linha que ficaram dentro (sem nenhuma, a
+     * última fica antes da primeira). Sem o corte, a exponencial e o produto longe do puff caem abaixo de 10⁻³⁰⁸, onde a
+     * CPU faz cada conta por um caminho lento.
+     */
+    private void factors(int i, double[] latitudes, double[] longitudes, double[] gx, int gxOffset, double[] gy,
+                         int gyOffset, int[] ranges, int rangeOffset) {
+        double s2 = sigmaSquared(i);
+        double cutoff = CUTOFF_SIGMAS_SQUARED * s2;
+        double amplitude = mass(i) / (2 * Math.PI * s2 * parameters.mixingHeightMeters());
+        double metersPerLon = METERS_PER_DEGREE * Math.cos(Math.toRadians(latitude[i]));
+        int xFirst = longitudes.length;
+        int xLast = -1;
+        for (int x = 0; x < longitudes.length; x++) {
+            double dx = (longitudes[x] - longitude[i]) * metersPerLon;
+            if (dx * dx > cutoff) {
+                gx[gxOffset + x] = 0;
+            } else {
+                gx[gxOffset + x] = Math.exp(-dx * dx / (2 * s2));
+                xFirst = Math.min(xFirst, x);
+                xLast = x;
+            }
+        }
+        int yFirst = latitudes.length;
+        int yLast = -1;
+        for (int y = 0; y < latitudes.length; y++) {
+            double dy = (latitudes[y] - latitude[i]) * METERS_PER_DEGREE;
+            if (dy * dy > cutoff) {
+                gy[gyOffset + y] = 0;
+            } else {
+                gy[gyOffset + y] = amplitude * Math.exp(-dy * dy / (2 * s2));
+                yFirst = Math.min(yFirst, y);
+                yLast = y;
+            }
+        }
+        ranges[rangeOffset] = xFirst;
+        ranges[rangeOffset + 1] = xLast;
+        ranges[rangeOffset + 2] = yFirst;
+        ranges[rangeOffset + 3] = yLast;
+    }
+
+    private static void checkGrid(int width, int height, double[] out) {
         if (out.length != width * height) {
             throw new IllegalArgumentException("a grade tem " + width + " x " + height + " pontos, não " + out.length);
         }
+    }
+
+    /**
+     * A mesma soma do {@link #addConcentrationGrid}, puff a puff pela grade inteira, como antes da fase 33: a referência
+     * dos testes e do {@code --smoke=exact} da janela.
+     */
+    public void addConcentrationGridPerPuff(double[] latitudes, double[] longitudes, double[] out) {
+        int width = longitudes.length;
+        int height = latitudes.length;
+        checkGrid(width, height, out);
         int n = size;
         int blocks = (n + BLOCK - 1) / BLOCK;
         double[][] partial = new double[blocks][];
