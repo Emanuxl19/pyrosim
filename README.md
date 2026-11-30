@@ -365,6 +365,27 @@ só os blocos do terreno que a câmera vê.
 
 [A medida, os anéis, o recorte, o vazamento e os limites](docs/fase-32.md).
 
+**Fase 33 — Baixo nível na carga e na memória (concluída).** A fumaça do mês passou a calcular só o dia novo, e a
+abertura passou a ler os dados prontos de um cache binário, mapeado do disco.
+- **A fumaça do dia:** no começo do último dia, os puffs vivos ficam num ponto de partida, com uma impressão digital das
+  entradas até ali; no dia seguinte, o cálculo parte dele. Na janela, em três pares alternados, o primeiro cálculo do
+  dia caiu de 208–251 s (o mês inteiro, como antes) para 7–10 s. Com dados reais, o mês retomado sai igual, bit a bit,
+  ao calculado do zero.
+- **A grade da fumaça:** a soma passou a parar a 6σ de cada puff. Longe dele, as contas caíam em números subnormais,
+  muito lentos na CPU. Com uma hora de puffs, a grade ficou 2,2 vezes mais rápida; no mês real, pelo JFR, só 1,29 vez,
+  e o mês inteiro, de 1,21 a 1,26 vez em duas rodadas. A grade continua em uns 86% do cálculo. A diferença ficou em
+  1,08 × 10⁻⁷ do máximo (a tolerância, fixada antes, era 10⁻⁶), e o véu da janela saiu igual byte a byte.
+- **O cache binário:** o relevo, a cobertura, as ruas e os focos já na grade, lidos por `FileChannel.map` (FFM do Java
+  25). Em quatro pares alternados, o quadro caiu de 8,7–16,3 s para 0,7–2,9 s, e os anéis, de 8,5–30,6 s para
+  1,1–3,3 s; a alocação dessas duas etapas, de uns 4,1 GB para uns 220 MB. As capturas saíram iguais byte a byte.
+- **A memória, só medida:** dos 635 MB do processo com a GPU, o NMT da JVM vê 381 MiB (o heap, o GC, os 56 MiB dos
+  arrays do TornadoVM no host); uns 254 MiB são das bibliotecas nativas (o driver Vulkan, o OpenCL, a LWJGL). Com a CPU,
+  os buffers diretos caem a zero e o processo a uns 490 MB. O corte fica para a fase 34.
+- **A máquina tinha ruído:** o mesmo cálculo levou de 167 a 496 s em lote; só as comparações alternadas na mesma versão
+  contam (`--smoke=exact` e `--cache=off` refazem o jeito antigo).
+
+[O ponto de partida, a grade, o cache, a memória e os limites](docs/fase-33.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -493,4 +514,5 @@ e roda na CPU.
 30. Episódios fortes: três causas testadas no passado contra os sensores (a camada de mistura do dia, uma calibração que não encolhe os dias fortes e a queima pelo ciclo do dia); entrou a queima pelo ciclo do dia (concluída).
 31. Saltos das brasas em 30 m com o MapBiomas Fogo: a área queimada em 30 m no lugar do AQ1km, a escolha das brasas de novo e as travessias de vias e rios (concluída).
 32. Só a parte do mapa em vista: a janela abre sem esperar os anéis em volta e desenha só os blocos que a câmera vê; abertura e memória medidas antes e depois (concluída; menos detalhe longe ficou de fora, como possibilidade).
-33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), medidas antes e depois.
+33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), com só o dia novo calculado e a grade mais barata; a memória fora do heap medida, sem corte; medidas antes e depois (concluída; as malhas prontas no cache ficaram de fora, como possibilidade).
+34. O corte da memória fora do heap, com a medida da fase 33: o que são os 320 a 400 MB do processo que a JVM não explica, e o terreno numa cópia só.
