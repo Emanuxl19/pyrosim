@@ -259,7 +259,7 @@ final class ViewerHud {
     /** Posição do centro da célula com {@code above} metros acima do chão, sem exagero: o y é exagerado ao desenhar. */
     private Vector3f worldOfCell(int x, int y, float above) {
         float cell = landscape.cellSizeMeters();
-        float elevation = landscape.elevation()[y * landscape.width() + x];
+        float elevation = landscape.elevation(y * landscape.width() + x);
         return new Vector3f((x - (landscape.width() - 1) / 2f) * cell, elevation + above,
                 -(y - (landscape.height() - 1) / 2f) * cell);
     }
@@ -276,7 +276,7 @@ final class ViewerHud {
     private static Vector3f worldOfRingCell(RegionalMap ring, int x, int y, float above) {
         Landscape r = ring.landscape;
         float cell = r.cellSizeMeters();
-        return new Vector3f((x - (r.width() - 1) / 2f) * cell, r.elevation()[y * r.width() + x] + above,
+        return new Vector3f((x - (r.width() - 1) / 2f) * cell, r.elevation(y * r.width() + x) + above,
                 -(y - (r.height() - 1) / 2f) * cell);
     }
 
@@ -304,7 +304,7 @@ final class ViewerHud {
         int y = Math.round(-worldZ / cell + (ground.height() - 1) / 2f);
         x = Math.max(0, Math.min(ground.width() - 1, x));
         y = Math.max(0, Math.min(ground.height() - 1, y));
-        return ground.elevation()[y * ground.width() + x] * exaggeration;
+        return ground.elevation(y * ground.width() + x) * exaggeration;
     }
 
     /** Se o ponto do mundo fica fora do terreno (todos têm o centro na origem). */
@@ -921,8 +921,8 @@ final class ViewerHud {
             y = s.cellY();
             p = new Panel("Ponto do mapa", "célula de 30 m");
             p.row("Posição", grid == null ? x + ", " + y : position(grid.latitudeOf(y), grid.longitudeOf(x)));
-            p.row("Elevação", String.format(PT_BR, "%.0f m", landscape.elevation()[y * landscape.width() + x]));
-            p.row("Combustível", String.format(PT_BR, "%.0f%%", landscape.fuel()[y * landscape.width() + x] * 100));
+            p.row("Elevação", String.format(PT_BR, "%.0f m", landscape.elevation(y * landscape.width() + x)));
+            p.row("Combustível", String.format(PT_BR, "%.0f%%", landscape.fuel(y * landscape.width() + x) * 100));
         }
         int index = y * landscape.width() + x;
         if (landCover != null) {

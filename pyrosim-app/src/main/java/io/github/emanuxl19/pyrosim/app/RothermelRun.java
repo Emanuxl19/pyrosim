@@ -126,7 +126,6 @@ public final class RothermelRun {
         int width = landscape.width();
         int height = landscape.height();
         double cell = landscape.cellSizeMeters();
-        float[] z = landscape.elevation();
         int n = width * height;
         List<FuelModel> models = new ArrayList<>();
         byte[] model = new byte[n];
@@ -151,8 +150,10 @@ public final class RothermelRun {
                 int x1 = Math.min(x + 1, width - 1);
                 int y0 = Math.max(y - 1, 0);
                 int y1 = Math.min(y + 1, height - 1);
-                double east = x1 == x0 ? 0 : (z[y * width + x1] - z[y * width + x0]) / ((x1 - x0) * cell);
-                double north = y1 == y0 ? 0 : (z[y1 * width + x] - z[y0 * width + x]) / ((y1 - y0) * cell);
+                double east = x1 == x0 ? 0
+                        : (landscape.elevation(y * width + x1) - landscape.elevation(y * width + x0)) / ((x1 - x0) * cell);
+                double north = y1 == y0 ? 0
+                        : (landscape.elevation(y1 * width + x) - landscape.elevation(y0 * width + x)) / ((y1 - y0) * cell);
                 slopeTan[i] = Math.hypot(east, north);
                 upslope[i] = Math.atan2(east, north);
             }

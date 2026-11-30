@@ -182,6 +182,8 @@ public final class FireViewer {
     /** {@code --place=}: a 9 e a 10 (as vistas dos anéis) esperam os anéis chegarem. */
     private int startPlace;
     private boolean measureMemory;
+    /** O contexto do Vulkan, para o {@code --memory} dizer o que ele pediu ao driver. */
+    private VulkanContext vulkan;
     /** {@code --smoke=exact}: a fumaça calculada como antes da fase 33, para comparar. */
     private boolean smokeExact;
     private float[] hudFactors;
@@ -208,8 +210,8 @@ public final class FireViewer {
         this.frameState = new byte[landscape.cellCount()];
         float mapSize = side * landscape.cellSizeMeters();
         double meanElevation = 0;
-        for (float e : landscape.elevation()) {
-            meanElevation += e;
+        for (int i = 0; i < landscape.cellCount(); i++) {
+            meanElevation += landscape.elevation(i);
         }
         meanElevation /= landscape.cellCount();
         this.home = new Vector3f(0, (float) meanElevation * verticalExaggeration, 0);
@@ -343,6 +345,7 @@ public final class FireViewer {
             throw new IllegalStateException("não foi possível criar a janela");
         }
         timer.mark("janela");
+        probe(memory, "janela do GLFW", null);
 
         RealScenario scenario = null;
         Month month = null;
@@ -395,6 +398,7 @@ public final class FireViewer {
             System.out.printf(Locale.ROOT, "%d focos VIIRS no mes; propagacao com %s%n", s.detections.size(),
                     mode.description);
             timer.mark("motor");
+            probe(memory, "motor criado", null);
             if (withRegion && area == MapArea.MANAUS) {
                 // a janela abre sem esperar os anéis (fase 32): eles chegam alguns segundos depois
                 System.out.println("o mapa regional de 300 km" + (withFar ? " e o de 2.000 km" : "")
@@ -463,6 +467,7 @@ public final class FireViewer {
             System.out.println(MemoryProbe.describe(loaded, null));
         }
         try (VulkanContext ctx = new VulkanContext(window)) {
+            probe(memory, "vulkan pronto", ctx);
             String engineName = gpu ? "GPU " + GpuSupport.describe() : "CPU paralela";
             var viewer = new FireViewer(window, landscape, engine, engineName, side, scenario, month,
                     exaggeration != null ? exaggeration : defaultExaggeration);
@@ -530,6 +535,8 @@ public final class FireViewer {
                 renderer.setOsmCity(osmLoaded);
                 renderer.setCulling(culling);
                 timer.mark("malha do quadro");
+                probe(memory, "malha do quadro na GPU", ctx);
+                viewer.vulkan = ctx;
                 float detailSize = side * landscape.cellSizeMeters();
                 viewer.detailSize = detailSize;
                 if (withSmoke && month != null && grid != null) {
@@ -566,6 +573,7 @@ public final class FireViewer {
                 MemoryProbe.Sample ready = memory ? MemoryProbe.sample("janela pronta", true) : null;
                 if (ready != null) {
                     System.out.println(MemoryProbe.describe(ready, loaded));
+                    System.out.println(ctx.memoryLedger().describe());
                 }
                 viewer.loadTimer = timer;
                 long frames = viewer.loop(capture, captureFrames);
@@ -574,6 +582,7 @@ public final class FireViewer {
                     System.out.println(MemoryProbe.describe(MemoryProbe.sample(frames + " quadros", false), ready));
                     System.out.println(MemoryProbe.describe(MemoryProbe.sample(frames + " quadros, depois do GC", true),
                             null));
+                    System.out.println(ctx.memoryLedger().describe());
                 }
             }
         } finally {
@@ -811,7 +820,9 @@ public final class FireViewer {
      */
     private void advance() {
         if (month != null) {
-            if (!month.playback().step()) {
+            boolean more = month.playback().step();
+            probeFirstStep();
+            if (!more) {
                 running = false;
                 reportMonth();
             }
@@ -824,6 +835,25 @@ public final class FireViewer {
             }
         }
         engine.step();
+        probeFirstStep();
+    }
+
+    private void probeFirstStep() {
+        if (measureMemory && engine.stepCount() == 1) {
+            // na GPU, o TornadoVM aloca os buffers do dispositivo no primeiro passo
+            probe(true, "primeiro passo", vulkan);
+        }
+    }
+
+    /** Com {@code --memory}, a memória do processo numa etapa da abertura e, com o Vulkan, o que ele pediu ao driver. */
+    private static void probe(boolean memory, String label, VulkanContext ctx) {
+        if (!memory) {
+            return;
+        }
+        System.out.println(MemoryProbe.describe(MemoryProbe.sample(label, true), null));
+        if (ctx != null) {
+            System.out.println(ctx.memoryLedger().describe());
+        }
     }
 
     /** No fim do mês, uma vez: a comparação com o AQ1km, como nos relatórios (inclui o fogo aceso com o mouse). */
@@ -1124,6 +1154,9 @@ public final class FireViewer {
         }
         if (measureMemory) {
             System.out.println(MemoryProbe.describe(MemoryProbe.sample("aneis prontos", true), null));
+            if (vulkan != null) {
+                System.out.println(vulkan.memoryLedger().describe());
+            }
         }
         if (startPlace == 9) {
             camera.setDistance(regionalSize * 0.7f);

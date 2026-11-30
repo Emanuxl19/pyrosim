@@ -289,10 +289,9 @@ final class MonthScenario {
     /** 1 onde a célula pode pegar fogo (sem barreira e com combustível), 0 no resto: a máscara dos sorteios. */
     double[] burnable() {
         byte[] initial = landscape.initialState();
-        float[] fuel = landscape.fuel();
         double[] mask = new double[initial.length];
         for (int i = 0; i < mask.length; i++) {
-            mask[i] = initial[i] != CellState.NON_BURNABLE && fuel[i] > 0 ? 1 : 0;
+            mask[i] = initial[i] != CellState.NON_BURNABLE && landscape.fuel(i) > 0 ? 1 : 0;
         }
         return mask;
     }

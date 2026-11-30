@@ -33,6 +33,11 @@ tasks.register<JavaExec>("viewer") {
     // heap de até 768 MB, devolvido ao sistema depois do GC da carga (fase 18: memória medida com --memory)
     jvmArgs(tornadoJvmArgs + "--sun-misc-unsafe-memory-access=allow" + "-Xmx768m" + "-XX:MaxHeapFreeRatio=30" +
             "-XX:MinHeapFreeRatio=10")
+    // -PviewerJvmArgs="-XX:+UseSerialGC -Xlog:gc:file=gc.log": opções a mais só na JVM da janela, para medir (fase 34);
+    // pelo JAVA_TOOL_OPTIONS elas iriam também às JVMs que o Gradle usa para sondar o JDK
+    providers.gradleProperty("viewerJvmArgs").orNull?.let { extra ->
+        jvmArgs(extra.trim().split(Regex("\\s+")))
+    }
 }
 
 // ./gradlew :pyrosim-app:scenario --args="--mode=forecast --engine=gpu" — cenário real de Careiro, outubro de 2023

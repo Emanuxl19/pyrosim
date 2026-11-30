@@ -107,7 +107,7 @@ final class RegionalMap {
         Landscape landscape = RealLandscape.build(grid, elevations, classes, FuelTable.worldCover());
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
-                landscape.setElevation(x, y, landscape.elevation()[y * grid.width() + x] - ring.belowMeters);
+                landscape.setElevation(x, y, landscape.elevation(y * grid.width() + x) - ring.belowMeters);
             }
         }
         return new RegionalMap(ring, landscape, classes, detections);
@@ -115,7 +115,7 @@ final class RegionalMap {
 
     /** A elevação da célula ({@code y * largura + x}) em metros, sem o rebaixo da camada. */
     double elevationMeters(int index) {
-        return landscape.elevation()[index] + ring.belowMeters;
+        return landscape.elevation(index) + ring.belowMeters;
     }
 
     /** O mesmo anel com os focos de outro mês: o relevo e a cobertura não mudam. */
