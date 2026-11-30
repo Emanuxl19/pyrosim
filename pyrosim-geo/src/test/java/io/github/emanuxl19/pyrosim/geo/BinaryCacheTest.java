@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -134,6 +136,23 @@ class BinaryCacheTest {
         BinaryCache.Sections secoes = new BinaryCache.Sections().put("x", new int[] {1});
 
         assertThatThrownBy(() -> secoes.put("x", new float[] {1})).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void secaoDeTextosComContagemImpossivelDevolveNulo(@TempDir Path pasta) throws IOException {
+        Path arquivo = pasta.resolve("t.bin");
+        BinaryCache.write(arquivo, "teste", "k", new BinaryCache.Sections().put("t", new String[] {"ab"}));
+        byte[] bytes = Files.readAllBytes(arquivo);
+        // o número de textos da seção: depois da marca e da versão (8), do tipo "teste" e da chave "k" (4 + tamanho
+        // cada), do número de seções (4), do nome "t" (4 + 1) e do byte do tipo
+        int elementos = 8 + (4 + 5) + (4 + 1) + 4 + (4 + 1) + 1;
+        ByteBuffer buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+        assertThat(buffer.getLong(elementos)).as("a posição do número de textos").isEqualTo(1);
+
+        buffer.putLong(elementos, 1L << 30);
+        Files.write(arquivo, bytes);
+
+        assertThat(BinaryCache.read(arquivo, "teste", "k")).isNull();
     }
 
     @Test

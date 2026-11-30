@@ -373,4 +373,29 @@ class InpeFocosTest {
             assertThat(arquivos).hasSize(2);
         }
     }
+
+    /** As colunas de dois focos no formato do cache, com o país e o FRP escolhidos. */
+    private static BinaryCache.Sections colunas(int[] pais, float[] frp) {
+        return new BinaryCache.Sections()
+                .put("latitude", new double[] {-3.4, -3.5})
+                .put("longitude", new double[] {-60.0, -60.1})
+                .put("segundos", new long[] {0, 3600})
+                .put("satelite", new int[] {0, 0})
+                .put("municipio", new int[] {1, 1})
+                .put("pais", pais)
+                .put("frp", frp)
+                .put("dias_sem_chuva", new float[] {1, 2})
+                .put("risco_fogo", new float[] {0.5f, 0.6f})
+                .put("textos", new String[] {"AQUA_M-T", "CAREIRO", "Brasil"});
+    }
+
+    @Test
+    void colunasDoCacheQueNaoBatemNaoServem() {
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 2}, new float[] {10, 20}), f -> true))
+                .as("colunas inteiras").hasSize(2);
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 7}, new float[] {10, 20}), f -> true))
+                .as("país fora dos textos").isNull();
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 2}, new float[] {10}), f -> true))
+                .as("coluna mais curta").isNull();
+    }
 }

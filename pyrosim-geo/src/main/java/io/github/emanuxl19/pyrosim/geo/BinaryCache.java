@@ -325,7 +325,8 @@ public final class BinaryCache {
             case BYTES -> elements;
             case INTS, FLOATS -> 4L * elements;
             case LONGS, DOUBLES -> 8L * elements;
-            case STRINGS -> bytes;
+            // cada texto tem ao menos os 4 bytes do tamanho: uma contagem maior é arquivo estragado, não um array gigante
+            case STRINGS -> 4L * elements <= bytes ? bytes : -1;
             default -> throw new IllegalArgumentException("tipo de seção desconhecido: " + type);
         };
         if (expected != bytes) {

@@ -82,16 +82,9 @@ public final class OsmMap {
         String key = cacheKey(xml, grid, "regional");
         return PathLocks.withLock(file, () -> {
             BinaryCache.Sections cached = BinaryCache.read(file, CACHE_KIND, key);
-            if (cached != null) {
-                String[] names = cached.strings("nomes");
-                String[] kinds = cached.strings("tipos");
-                double[] latitudes = cached.doubles("latitudes");
-                double[] longitudes = cached.doubles("longitudes");
-                List<OsmXml.Place> places = new ArrayList<>(names.length);
-                for (int i = 0; i < names.length; i++) {
-                    places.add(new OsmXml.Place(names[i], kinds[i], latitudes[i], longitudes[i]));
-                }
-                return new Regional(cached.bytes("vias"), places);
+            Regional fromCache = cached == null ? null : regionalFromCache(cached, grid);
+            if (fromCache != null) {
+                return fromCache;
             }
             Regional regional = readRegional(xml, grid);
             List<OsmXml.Place> places = regional.places();
@@ -143,6 +136,24 @@ public final class OsmMap {
             // o cache é só um atalho: sem ele, a próxima abertura lê o XML de novo
             System.out.println("sem o cache binario do OpenStreetMap: " + e.getMessage());
         }
+    }
+
+    /** O mapa regional guardado no cache; {@code null} se as vias não forem da grade ou as colunas não baterem. */
+    static Regional regionalFromCache(BinaryCache.Sections cached, GeoGrid grid) {
+        String[] names = cached.strings("nomes");
+        String[] kinds = cached.strings("tipos");
+        double[] latitudes = cached.doubles("latitudes");
+        double[] longitudes = cached.doubles("longitudes");
+        byte[] roads = cached.bytes("vias");
+        if (roads.length != grid.width() * grid.height() || kinds.length != names.length
+                || latitudes.length != names.length || longitudes.length != names.length) {
+            return null;
+        }
+        List<OsmXml.Place> places = new ArrayList<>(names.length);
+        for (int i = 0; i < names.length; i++) {
+            places.add(new OsmXml.Place(names[i], kinds[i], latitudes[i], longitudes[i]));
+        }
+        return new Regional(roads, places);
     }
 
     private static Regional readRegional(Path xml, GeoGrid grid) throws IOException {

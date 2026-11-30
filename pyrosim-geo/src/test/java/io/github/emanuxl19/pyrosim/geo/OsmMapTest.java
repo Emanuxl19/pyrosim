@@ -177,4 +177,27 @@ class OsmMapTest {
         assertThat(principais).containsExactly(OsmMap.rasterize(arquivo, grade, true));
         assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(todas);
     }
+
+    @Test
+    void cacheRegionalQueNaoBateComAGradeOuEntreSiNaoServe() {
+        GeoGrid dois = new GeoGrid(-3.2, -59.94, 2, 2, 1000f);
+        BinaryCache.Sections inteiro = new BinaryCache.Sections()
+                .put("vias", new byte[4])
+                .put("nomes", new String[] {"Manaus", "Iranduba"})
+                .put("tipos", new String[] {"city", "town"})
+                .put("latitudes", new double[] {-3.1, -3.2})
+                .put("longitudes", new double[] {-60.0, -60.2});
+        BinaryCache.Sections semTipo = new BinaryCache.Sections()
+                .put("vias", new byte[4])
+                .put("nomes", new String[] {"Manaus", "Iranduba"})
+                .put("tipos", new String[] {"city"})
+                .put("latitudes", new double[] {-3.1, -3.2})
+                .put("longitudes", new double[] {-60.0, -60.2});
+
+        assertThat(OsmMap.regionalFromCache(inteiro, dois).places()).extracting(OsmXml.Place::kind)
+                .containsExactly("city", "town");
+        assertThat(OsmMap.regionalFromCache(semTipo, dois)).as("um tipo a menos").isNull();
+        assertThat(OsmMap.regionalFromCache(inteiro, new GeoGrid(-3.2, -59.94, 3, 3, 1000f)))
+                .as("vias de outra grade").isNull();
+    }
 }

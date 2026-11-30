@@ -155,6 +155,33 @@ class SmokeCheckpointTest {
     }
 
     @Test
+    void pontoGravadoPorOutraVersaoDaContaDoMesNaoServe(@TempDir Path pasta) throws IOException {
+        SmokeCheckpoint ponto = SmokeMonth.computeResumable(mes(2, solturas(), vento(0)), P, NOVEMBRO.atDay(2), null)
+                .checkpoint();
+        Path arquivo = SmokeCheckpoint.file(pasta, NOVEMBRO);
+
+        ponto.write(arquivo, NOVEMBRO, SmokeMonth.MAGIC + 1);
+        assertThat(SmokeCheckpoint.read(arquivo, NOVEMBRO, SmokeRun.mapGrid())).as("outra versão da conta").isNull();
+
+        ponto.write(arquivo, NOVEMBRO);
+        assertThat(SmokeCheckpoint.read(arquivo, NOVEMBRO, SmokeRun.mapGrid())).as("a versão de hoje").isNotNull();
+    }
+
+    @Test
+    void pontoComOInstanteForaDaHoraNaoServe(@TempDir Path pasta) throws IOException {
+        SmokeCheckpoint ponto = SmokeMonth.computeResumable(mes(2, solturas(), vento(0)), P, NOVEMBRO.atDay(2), null)
+                .checkpoint();
+        PuffModel.State s = ponto.state;
+        SmokeCheckpoint torto = new SmokeCheckpoint(ponto.hour, new PuffModel.State(s.time() + 3600, s.latitudes(),
+                s.longitudes(), s.initialMasses(), s.ages(), s.tags()), ponto.fingerprint, ponto.fields, ponto.manaus);
+        Path arquivo = SmokeCheckpoint.file(pasta, NOVEMBRO);
+
+        torto.write(arquivo, NOVEMBRO);
+
+        assertThat(SmokeCheckpoint.read(arquivo, NOVEMBRO, SmokeRun.mapGrid())).isNull();
+    }
+
+    @Test
     void aImpressaoDigitalSoOlhaOQueVemAntesDaHora() {
         SmokeRun.MonthData a = mes(3, solturas(), vento(0));
         List<SmokeSources.Release> outra = new ArrayList<>(solturas());

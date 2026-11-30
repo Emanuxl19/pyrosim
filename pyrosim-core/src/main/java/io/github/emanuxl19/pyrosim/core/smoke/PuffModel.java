@@ -262,7 +262,8 @@ public final class PuffModel {
      * puff as duas contas são iguais, e longe dela a diferença cresce com a distância. Os puffs vão em blocos fixos,
      * somados na ordem dos blocos: o resultado não depende do número de núcleos.
      * <p>
-     * Fase 33: cada fator fica de fora além de 6σ, como em {@link #concentration(double, double)}, e só as colunas e as
+     * Fase 33: cada fator fica de fora além de 6σ no seu eixo (em {@link #concentration(double, double)}, o corte é pela
+     * distância, e nos cantos os dois diferem por menos de e⁻¹⁸ do pico), e só as colunas e as
      * linhas dentro de 6σ somam. Sem o corte, a exponencial e o produto longe do puff caíam abaixo de 10⁻³⁰⁸, onde a CPU
      * faz cada conta por um caminho lento, e a soma em cada ponto era 83% do tempo da fumaça do mês. Com o corte, a grade
      * fica dentro de 10⁻⁶ do máximo da grade de {@link #addConcentrationGridPerPuff} (a tolerância da fase); dentro de 6σ

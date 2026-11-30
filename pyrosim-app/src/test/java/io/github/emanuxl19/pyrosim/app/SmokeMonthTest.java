@@ -85,6 +85,19 @@ class SmokeMonthTest {
     }
 
     @Test
+    void seOPontoNaoGravaOMesSaiEOCacheDoDiaFica(@TempDir Path pasta) throws IOException {
+        // uma pasta no lugar do arquivo do ponto: a troca do temporário falha, como com o arquivo aberto noutro processo
+        Path ponto = SmokeCheckpoint.file(pasta, NOV);
+        Files.createDirectories(ponto);
+        Files.writeString(ponto.resolve("dentro.txt"), "ocupado");
+
+        SmokeMonth mes = SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), false, fontes(2, new int[1]));
+
+        assertThat(mes.days()).isEqualTo(2);
+        assertThat(SmokeMonth.cacheFile(pasta, NOV, LocalDate.of(2026, 11, 2))).isRegularFile();
+    }
+
+    @Test
     void noDiaSeguinteOMesParteDoPontoESaiIgualAoDoZero(@TempDir Path pasta) throws IOException {
         SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), false, fontes(2, new int[1]));
 

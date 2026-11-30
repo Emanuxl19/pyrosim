@@ -105,20 +105,26 @@ final class SmokeCheckpoint {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    private static String key(YearMonth month, GeoGrid grid) {
-        return String.format(Locale.ROOT, "v%d|%s|%dx%d|%.4f|%.4f|%.0f", VERSION, month, grid.width(), grid.height(),
-                grid.centerLatitude(), grid.centerLongitude(), grid.cellSizeMeters());
+    // a versão da conta do mês entra na chave: quem muda a conta e sobe o MAGIC do SmokeMonth invalida também o ponto
+    private static String key(YearMonth month, GeoGrid grid, int monthVersion) {
+        return String.format(Locale.ROOT, "v%d|mes %08x|%s|%dx%d|%.4f|%.4f|%.0f", VERSION, monthVersion, month,
+                grid.width(), grid.height(), grid.centerLatitude(), grid.centerLongitude(), grid.cellSizeMeters());
     }
 
     /** Grava o ponto (num temporário, trocado no fim). */
     void write(Path file, YearMonth month) throws IOException {
+        write(file, month, SmokeMonth.MAGIC);
+    }
+
+    /** Grava o ponto com a versão da conta do mês {@code monthVersion}; outra que não a de hoje, só nos testes. */
+    void write(Path file, YearMonth month, int monthVersion) throws IOException {
         GeoGrid grid = SmokeRun.mapGrid();
         int cells = grid.width() * grid.height();
         float[] flat = new float[fields.length * cells];
         for (int d = 0; d < fields.length; d++) {
             System.arraycopy(fields[d], 0, flat, d * cells, cells);
         }
-        BinaryCache.write(file, KIND, key(month, grid), new BinaryCache.Sections()
+        BinaryCache.write(file, KIND, key(month, grid, monthVersion), new BinaryCache.Sections()
                 .put("hora", new int[] {hour})
                 .put("impressao", new String[] {fingerprint})
                 .put("tempo", new double[] {state.time()})
@@ -133,7 +139,7 @@ final class SmokeCheckpoint {
 
     /** O ponto do mês na grade, se o arquivo existe e está inteiro; {@code null} se não (o mês é refeito do zero). */
     static SmokeCheckpoint read(Path file, YearMonth month, GeoGrid grid) {
-        BinaryCache.Sections s = BinaryCache.read(file, KIND, key(month, grid));
+        BinaryCache.Sections s = BinaryCache.read(file, KIND, key(month, grid, SmokeMonth.MAGIC));
         if (s == null) {
             return null;
         }
@@ -142,14 +148,18 @@ final class SmokeCheckpoint {
             int cells = grid.width() * grid.height();
             float[] flat = s.floats("campos");
             double[] manaus = s.doubles("manaus");
-            if (hour < 0 || hour % 24 != 0 || flat.length != hour / 24 * cells || manaus.length != hour / 24) {
+            double time = s.doubles("tempo")[0];
+            // os puffs guardados no começo da hora: o instante do modelo conta desde o começo do aquecimento
+            double expected = SmokeRun.SPIN_UP_DAYS * 86_400.0 + hour * 3600.0;
+            if (hour < 0 || hour % 24 != 0 || flat.length != hour / 24 * cells || manaus.length != hour / 24
+                    || Math.abs(time - expected) > 1e-6) {
                 return null;
             }
             float[][] fields = new float[hour / 24][];
             for (int d = 0; d < fields.length; d++) {
                 fields[d] = java.util.Arrays.copyOfRange(flat, d * cells, (d + 1) * cells);
             }
-            PuffModel.State state = new PuffModel.State(s.doubles("tempo")[0], s.doubles("latitude"),
+            PuffModel.State state = new PuffModel.State(time, s.doubles("latitude"),
                     s.doubles("longitude"), s.doubles("massa"), s.doubles("idade"), s.ints("etiqueta"));
             return new SmokeCheckpoint(hour, state, s.strings("impressao")[0], fields, manaus);
         } catch (IllegalArgumentException | ArrayIndexOutOfBoundsException e) {

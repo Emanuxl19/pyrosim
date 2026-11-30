@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -252,8 +253,9 @@ public final class InpeFocos {
         // os anéis e a fumaça da janela pedem o mesmo arquivo ao mesmo tempo: um monta o cache, o outro espera e lê
         return PathLocks.withLock(cache, () -> {
             BinaryCache.Sections cached = BinaryCache.read(cache, CACHE_KIND, key);
-            if (cached != null) {
-                return Columns.detections(cached, accept);
+            List<FireDetection> fromCache = cached == null ? null : Columns.detections(cached, accept);
+            if (fromCache != null) {
+                return fromCache;
             }
             Columns inBox = new Columns();
             List<FireDetection> accepted = parse(file, grid, filter, inBox);
@@ -268,7 +270,7 @@ public final class InpeFocos {
     }
 
     /** Os focos da caixa em colunas, para o cache: os textos (satélite, município, país) numa tabela só. */
-    private static final class Columns {
+    static final class Columns {
 
         private int size;
         private double[] latitude = new double[256];
@@ -333,8 +335,19 @@ public final class InpeFocos {
                     .put("textos", texts.keySet().toArray(new String[0]));
         }
 
-        /** Os focos do cache que passam em {@code accept}, na ordem do arquivo. */
+        /**
+         * Os focos do cache que passam em {@code accept}, na ordem do arquivo; {@code null} se as colunas não baterem
+         * (o cache estragado é refeito do CSV).
+         */
         static List<FireDetection> detections(BinaryCache.Sections s, Predicate<FireDetection> accept) {
+            try {
+                return columns(s, accept);
+            } catch (IndexOutOfBoundsException | DateTimeException e) {
+                return null;
+            }
+        }
+
+        private static List<FireDetection> columns(BinaryCache.Sections s, Predicate<FireDetection> accept) {
             double[] latitude = s.doubles("latitude");
             double[] longitude = s.doubles("longitude");
             long[] seconds = s.longs("segundos");
@@ -345,6 +358,11 @@ public final class InpeFocos {
             float[] daysWithoutRain = s.floats("dias_sem_chuva");
             float[] fireRisk = s.floats("risco_fogo");
             String[] texts = s.strings("textos");
+            int n = latitude.length;
+            if (longitude.length != n || seconds.length != n || satellite.length != n || municipality.length != n
+                    || country.length != n || frp.length != n || daysWithoutRain.length != n || fireRisk.length != n) {
+                return null;
+            }
             // o país como na leitura do CSV: um texto só por país
             String[] countries = new String[texts.length];
             List<FireDetection> detections = new ArrayList<>();

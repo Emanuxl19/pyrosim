@@ -31,8 +31,9 @@ final class SmokeMonth {
     static final int[] SNAPSHOT_HOURS = {0, 6, 12, 18};
     /** O "dia" da média do mês, no {@link #field} e no {@link #manaus}. */
     static final int MONTH_MEAN = -1;
-    // 2 desde a fase 30 (a queima pelo ciclo do dia): os campos de antes ficam velhos e são refeitos
-    private static final int MAGIC = 0x46554D32;
+    // 2 desde a fase 30 (a queima pelo ciclo do dia): os campos de antes ficam velhos e são refeitos. Entra também na
+    // chave do ponto de partida (SmokeCheckpoint): subir aqui invalida o ponto.
+    static final int MAGIC = 0x46554D32;
 
     final YearMonth month;
     /** O último dia com fumaça: o fim do mês, ou o último dia com focos publicados no mês em curso. */
@@ -281,6 +282,7 @@ final class SmokeMonth {
         SmokeMonth computed;
         if (exact) {
             computed = computeExact(data, PuffModel.Parameters.DEFAULT, last);
+            computed.write(file);
         } else {
             Path point = SmokeCheckpoint.file(dir, month);
             SmokeCheckpoint start = SmokeCheckpoint.read(point, month, SmokeRun.mapGrid());
@@ -291,10 +293,15 @@ final class SmokeMonth {
                     start.hour / 24 + 1, data.days() - start.hour / 24, data.days())
                     : "calculada desde o aquecimento" + (start == null ? " (sem ponto guardado)"
                     : " (o ponto guardado nao serve: as entradas de antes dele mudaram)")));
-            c.checkpoint().write(point, month);
             computed = c.month();
+            computed.write(file);
+            try {
+                c.checkpoint().write(point, month);
+            } catch (IOException e) {
+                // o ponto é só um atalho para o dia seguinte: sem ele, o próximo cálculo parte do aquecimento
+                System.out.println("sem o ponto da fumaca de " + month + ": " + e.getMessage());
+            }
         }
-        computed.write(file);
         removeOtherDays(dir, month, file);
         return computed;
     }
