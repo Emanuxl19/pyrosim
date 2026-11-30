@@ -97,7 +97,7 @@ final class OverlayRenderer implements AutoCloseable {
                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
             }
         });
-        staging.destroy(ctx.device);
+        staging.destroy(ctx);
         return image;
     }
 
@@ -286,7 +286,7 @@ final class OverlayRenderer implements AutoCloseable {
     @Override
     public void close() {
         for (DeviceBuffer buffer : vertices) {
-            buffer.destroy(ctx.device);
+            buffer.destroy(ctx);
         }
         vkDestroyPipeline(ctx.device, pipeline, null);
         vkDestroyPipelineLayout(ctx.device, pipelineLayout, null);
@@ -295,6 +295,6 @@ final class OverlayRenderer implements AutoCloseable {
         vkDestroySampler(ctx.device, sampler, null);
         vkDestroyImageView(ctx.device, atlas[2], null);
         vkDestroyImage(ctx.device, atlas[0], null);
-        vkFreeMemory(ctx.device, atlas[1], null);
+        ctx.freeMemory(atlas[1]);
     }
 }

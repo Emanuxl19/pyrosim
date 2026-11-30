@@ -183,7 +183,7 @@ final class Swapchain {
         }
         vkDestroyImageView(ctx.device, depth[2], null);
         vkDestroyImage(ctx.device, depth[0], null);
-        vkFreeMemory(ctx.device, depth[1], null);
+        ctx.freeMemory(depth[1]);
     }
 
     void destroy(VulkanContext ctx) {

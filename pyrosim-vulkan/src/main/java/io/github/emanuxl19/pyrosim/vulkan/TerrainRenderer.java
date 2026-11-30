@@ -314,7 +314,7 @@ public final class TerrainRenderer implements AutoCloseable {
                 vkCmdCopyBuffer(cmd, staging.handle(), target.handle(), region);
             }
         });
-        staging.destroy(ctx.device);
+        staging.destroy(ctx);
     }
 
     /** Avise quando a superfície tiver as ruas do OpenStreetMap ({@link TerrainSurface#overlayOsm}). */
@@ -636,7 +636,7 @@ public final class TerrainRenderer implements AutoCloseable {
         }
         renderFinished = createSemaphores(swapchain.images.length);
         if (captureBuffer != null) {
-            captureBuffer.destroy(ctx.device);
+            captureBuffer.destroy(ctx);
             captureBuffer = null;
         }
     }
@@ -645,7 +645,7 @@ public final class TerrainRenderer implements AutoCloseable {
         long bytes = (long) swapchain.width * swapchain.height * 4;
         if (captureBuffer == null || captureBuffer.size() != bytes) {
             if (captureBuffer != null) {
-                captureBuffer.destroy(ctx.device);
+                captureBuffer.destroy(ctx);
             }
             captureBuffer = ctx.createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                     VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -914,31 +914,31 @@ public final class TerrainRenderer implements AutoCloseable {
             overlay.close();
         }
         for (ContextLayer context : contexts) {
-            context.vertices().destroy(ctx.device);
-            context.indices().destroy(ctx.device);
-            context.state().destroy(ctx.device);
-            context.surface().destroy(ctx.device);
+            context.vertices().destroy(ctx);
+            context.indices().destroy(ctx);
+            context.state().destroy(ctx);
+            context.surface().destroy(ctx);
         }
         for (Frame frame : frames) {
             vkDestroySemaphore(ctx.device, frame.imageAvailable, null);
             vkDestroyFence(ctx.device, frame.fence, null);
-            frame.uniforms.destroy(ctx.device);
-            frame.state.destroy(ctx.device);
+            frame.uniforms.destroy(ctx);
+            frame.state.destroy(ctx);
         }
         for (long semaphore : renderFinished) {
             vkDestroySemaphore(ctx.device, semaphore, null);
         }
         if (captureBuffer != null) {
-            captureBuffer.destroy(ctx.device);
+            captureBuffer.destroy(ctx);
         }
         swapchain.destroy(ctx);
         vkDestroyPipeline(ctx.device, pipeline, null);
         vkDestroyPipelineLayout(ctx.device, pipelineLayout, null);
         vkDestroyDescriptorPool(ctx.device, descriptorPool, null);
         vkDestroyDescriptorSetLayout(ctx.device, descriptorSetLayout, null);
-        vertexBuffer.destroy(ctx.device);
-        indexBuffer.destroy(ctx.device);
-        surfaceBuffer.destroy(ctx.device);
-        smokeBuffer.destroy(ctx.device);
+        vertexBuffer.destroy(ctx);
+        indexBuffer.destroy(ctx);
+        surfaceBuffer.destroy(ctx);
+        smokeBuffer.destroy(ctx);
     }
 }
