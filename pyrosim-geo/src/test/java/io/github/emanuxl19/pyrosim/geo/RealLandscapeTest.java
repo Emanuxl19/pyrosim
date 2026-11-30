@@ -64,9 +64,9 @@ class RealLandscapeTest {
         assertThat(terreno.height()).isEqualTo(3);
         assertThat(terreno.cellSizeMeters()).isEqualTo(30f);
         float esperada = (float) ((grade.latitudeOf(2) - grade.south()) * 1000);
-        assertThat(terreno.elevation()[terreno.index(1, 2)]).isCloseTo(esperada, within(1e-4f));
-        assertThat(terreno.fuel()[terreno.index(0, 0)]).isEqualTo(tabela.of(10).fuel());
-        assertThat(terreno.moisture()[terreno.index(3, 0)]).isEqualTo(tabela.of(30).moisture());
+        assertThat(terreno.elevation(terreno.index(1, 2))).isCloseTo(esperada, within(1e-4f));
+        assertThat(terreno.fuel(terreno.index(0, 0))).isEqualTo(tabela.of(10).fuel());
+        assertThat(terreno.moisture(terreno.index(3, 0))).isEqualTo(tabela.of(30).moisture());
         assertThat(terreno.initialState()[terreno.index(3, 2)]).isEqualTo(NON_BURNABLE);
         assertThat(terreno.initialState()[terreno.index(0, 2)]).isEqualTo(UNBURNED);
     }
@@ -85,9 +85,12 @@ class RealLandscapeTest {
         Landscape daFonte = RealLandscape.build(grade, RELEVO, classes, tabela);
         Landscape pronto = RealLandscape.build(grade, RealLandscape.elevations(grade, RELEVO), classes, tabela);
 
-        assertThat(pronto.elevation()).containsExactly(daFonte.elevation());
-        assertThat(pronto.fuel()).containsExactly(daFonte.fuel());
-        assertThat(pronto.moisture()).containsExactly(daFonte.moisture());
+        for (int i = 0; i < pronto.cellCount(); i++) {
+            assertThat(pronto.elevation(i)).isEqualTo(daFonte.elevation(i));
+            assertThat(pronto.fuel(i)).isEqualTo(daFonte.fuel(i));
+            assertThat(pronto.moisture(i)).isEqualTo(daFonte.moisture(i));
+        }
+        assertThat(pronto.cellCount()).isEqualTo(daFonte.cellCount());
         assertThat(pronto.initialState()).containsExactly(daFonte.initialState());
     }
 

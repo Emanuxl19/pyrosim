@@ -215,12 +215,11 @@ public final class TerrainMesh {
     private static float[] blockMeans(Landscape landscape, int[] columns, int[] rows, int radius) {
         int width = landscape.width();
         int height = landscape.height();
-        float[] elevation = landscape.elevation();
         if (radius == 0) {
             float[] picked = new float[columns.length * rows.length];
             for (int j = 0; j < rows.length; j++) {
                 for (int i = 0; i < columns.length; i++) {
-                    picked[j * columns.length + i] = elevation[rows[j] * width + columns[i]];
+                    picked[j * columns.length + i] = landscape.elevation(rows[j] * width + columns[i]);
                 }
             }
             return picked;
@@ -234,7 +233,7 @@ public final class TerrainMesh {
             for (int y = y0; y <= y1; y++) {
                 Arrays.fill(rowSums, 0);
                 for (int x = 0; x < width; x++) {
-                    rowSums[x + 1] = rowSums[x] + elevation[y * width + x];
+                    rowSums[x + 1] = rowSums[x] + landscape.elevation(y * width + x);
                 }
                 for (int i = 0; i < columns.length; i++) {
                     int x0 = Math.max(columns[i] - radius, 0);
