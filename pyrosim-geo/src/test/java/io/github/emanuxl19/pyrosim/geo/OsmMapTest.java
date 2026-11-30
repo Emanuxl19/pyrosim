@@ -197,6 +197,8 @@ class OsmMapTest {
         assertThat(OsmMap.regionalFromCache(inteiro, dois).places()).extracting(OsmXml.Place::kind)
                 .containsExactly("city", "town");
         assertThat(OsmMap.regionalFromCache(semTipo, dois)).as("um tipo a menos").isNull();
+        assertThat(OsmMap.regionalFromCache(new BinaryCache.Sections().put("vias", new byte[4])
+                .put("nomes", new String[] {"Manaus"}), dois)).as("sem os tipos nem as posições").isNull();
         assertThat(OsmMap.regionalFromCache(inteiro, new GeoGrid(-3.2, -59.94, 3, 3, 1000f)))
                 .as("vias de outra grade").isNull();
     }

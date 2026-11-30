@@ -138,13 +138,25 @@ public final class OsmMap {
         }
     }
 
-    /** O mapa regional guardado no cache; {@code null} se as vias não forem da grade ou as colunas não baterem. */
+    /**
+     * O mapa regional guardado no cache; {@code null} se faltar uma seção, se as vias não forem da grade ou se as
+     * colunas não baterem.
+     */
     static Regional regionalFromCache(BinaryCache.Sections cached, GeoGrid grid) {
-        String[] names = cached.strings("nomes");
-        String[] kinds = cached.strings("tipos");
-        double[] latitudes = cached.doubles("latitudes");
-        double[] longitudes = cached.doubles("longitudes");
-        byte[] roads = cached.bytes("vias");
+        String[] names;
+        String[] kinds;
+        double[] latitudes;
+        double[] longitudes;
+        byte[] roads;
+        try {
+            names = cached.strings("nomes");
+            kinds = cached.strings("tipos");
+            latitudes = cached.doubles("latitudes");
+            longitudes = cached.doubles("longitudes");
+            roads = cached.bytes("vias");
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
         if (roads.length != grid.width() * grid.height() || kinds.length != names.length
                 || latitudes.length != names.length || longitudes.length != names.length) {
             return null;

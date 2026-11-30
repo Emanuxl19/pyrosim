@@ -342,7 +342,8 @@ public final class InpeFocos {
         static List<FireDetection> detections(BinaryCache.Sections s, Predicate<FireDetection> accept) {
             try {
                 return columns(s, accept);
-            } catch (IndexOutOfBoundsException | DateTimeException e) {
+            } catch (IllegalArgumentException | IndexOutOfBoundsException | DateTimeException e) {
+                // uma seção que falta, um índice fora dos textos ou um instante impossível
                 return null;
             }
         }

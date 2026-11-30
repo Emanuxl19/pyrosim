@@ -397,5 +397,7 @@ class InpeFocosTest {
                 .as("país fora dos textos").isNull();
         assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 2}, new float[] {10}), f -> true))
                 .as("coluna mais curta").isNull();
+        assertThat(InpeFocos.Columns.detections(new BinaryCache.Sections().put("latitude", new double[] {-3.4}),
+                f -> true)).as("colunas que faltam").isNull();
     }
 }
