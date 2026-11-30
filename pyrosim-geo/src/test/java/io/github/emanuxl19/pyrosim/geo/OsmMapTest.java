@@ -128,4 +128,53 @@ class OsmMapTest {
         byte[] mapa = OsmMap.rasterize(xml(), dentro, false);
         assertThat(mapa[3 * 10 + 3]).isEqualTo(OsmMap.MAJOR_ROAD);
     }
+
+    // o cache binário da fase 33: nos testes o cache fica desligado, e estes passam a própria pasta
+
+    @Test
+    void asRuasPeloCacheSaoIguaisAsDoXmlQueSoELidoDeNovoQuandoMuda() throws IOException {
+        Path arquivo = xml();
+        Path cache = pasta.resolve("cache");
+        byte[] doXml = OsmMap.rasterize(arquivo, grade, false);
+        java.nio.file.attribute.FileTime data = Files.getLastModifiedTime(arquivo);
+
+        assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(doXml);
+        // o mesmo tamanho e a mesma data, com outro conteúdo: a leitura vem do cache
+        Files.writeString(arquivo, Files.readString(arquivo).replace("primary", "footway"), StandardCharsets.UTF_8);
+        Files.setLastModifiedTime(arquivo, data);
+        assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(doXml);
+
+        Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.fromMillis(data.toMillis() + 1000));
+        byte[] mudou = OsmMap.rasterize(arquivo, grade, false, cache);
+        assertThat(mudou).containsExactly(OsmMap.rasterize(arquivo, grade, false));
+        assertThat(mudou).isNotEqualTo(doXml);
+    }
+
+    @Test
+    void oMapaRegionalPeloCacheTemAsMesmasViasEOsMesmosLugares() throws IOException {
+        Path arquivo = xml();
+        Path cache = pasta.resolve("cache");
+        OsmMap.Regional doXml = OsmMap.regional(arquivo, grade, null);
+
+        OsmMap.regional(arquivo, grade, cache);
+        OsmMap.Regional doCache = OsmMap.regional(arquivo, grade, cache);
+
+        assertThat(doCache.roads()).containsExactly(doXml.roads());
+        assertThat(doCache.places()).containsExactlyElementsOf(doXml.places());
+        assertThat(doCache.places()).extracting(OsmXml.Place::name).containsExactly("Vila São João");
+        assertThat(doCache.roads()).containsExactly(OsmMap.rasterize(arquivo, grade, true));
+    }
+
+    @Test
+    void soAsViasPrincipaisEAsRuasTodasTemCachesSeparados() throws IOException {
+        Path arquivo = xml();
+        Path cache = pasta.resolve("cache");
+
+        byte[] todas = OsmMap.rasterize(arquivo, grade, false, cache);
+        byte[] principais = OsmMap.rasterize(arquivo, grade, true, cache);
+
+        assertThat(todas).containsExactly(OsmMap.rasterize(arquivo, grade, false));
+        assertThat(principais).containsExactly(OsmMap.rasterize(arquivo, grade, true));
+        assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(todas);
+    }
 }
