@@ -142,13 +142,51 @@ final class SmokeMonth {
         return longitudes;
     }
 
-    /** O mês calculado: os puffs de {@code data} com {@code parameters}, até {@code lastDay}. */
+    /** O mês calculado: os puffs de {@code data} com {@code parameters}, até {@code lastDay}, desde o aquecimento. */
     static SmokeMonth compute(SmokeRun.MonthData data, PuffModel.Parameters parameters, LocalDate lastDay) {
+        return compute(data, parameters, lastDay, null, false).month();
+    }
+
+    /** O mesmo com a grade puff a puff, como antes da fase 33 ({@code --smoke=exact}, para comparar). */
+    static SmokeMonth computeExact(SmokeRun.MonthData data, PuffModel.Parameters parameters, LocalDate lastDay) {
+        return compute(data, parameters, lastDay, null, true).month();
+    }
+
+    /**
+     * O mês calculado e o ponto de partida do dia seguinte (no começo do último dia); {@code resumed} diz se o cálculo
+     * partiu do ponto dado.
+     */
+    record Computed(SmokeMonth month, SmokeCheckpoint checkpoint, boolean resumed) {
+    }
+
+    /**
+     * O mês calculado a partir de {@code start}, se ele servir: um ponto de antes do último dia, na grade do mapa, com a
+     * impressão digital das entradas de {@code data} até a hora dele. Sem ponto que sirva, desde o aquecimento. Os dias
+     * antes do ponto vêm dele; o resto sai igual, bit a bit, ao cálculo desde o aquecimento.
+     */
+    static Computed computeResumable(SmokeRun.MonthData data, PuffModel.Parameters parameters, LocalDate lastDay,
+                                     SmokeCheckpoint start) {
+        return compute(data, parameters, lastDay, start, false);
+    }
+
+    private static Computed compute(SmokeRun.MonthData data, PuffModel.Parameters parameters, LocalDate lastDay,
+                                    SmokeCheckpoint start, boolean perPuffGrid) {
         GeoGrid grid = SmokeRun.mapGrid();
+        int cells = grid.width() * grid.height();
+        int days = data.days();
+        int saveHour = (days - 1) * 24;
+        boolean resume = start != null && start.hour <= saveHour
+                && (start.fields.length == 0 || start.fields[0].length == cells)
+                && start.fingerprint.equals(SmokeCheckpoint.fingerprint(data, parameters, start.hour));
+        int firstDay = resume ? start.hour / 24 : 0;
         double[] latitudes = latitudes(grid);
         double[] longitudes = longitudes(grid);
-        float[][] fields = new float[data.days()][grid.width() * grid.height()];
-        double[] c = new double[grid.width() * grid.height()];
+        float[][] fields = new float[days][];
+        for (int d = 0; d < days; d++) {
+            fields[d] = d < firstDay ? start.fields[d].clone() : new float[cells];
+        }
+        double[] c = new double[cells];
+        SmokeRun.Resume[] saved = new SmokeRun.Resume[1];
         SmokeRun.Simulated s = SmokeRun.simulateEachHour(data, parameters, false, (h, model) -> {
             if (Thread.currentThread().isInterrupted()) {
                 // a janela trocou de mês: o cálculo deste para aqui
@@ -158,42 +196,120 @@ final class SmokeMonth {
             for (int snapshot : SNAPSHOT_HOURS) {
                 if (hour == snapshot) {
                     Arrays.fill(c, 0);
-                    model.addConcentrationGrid(latitudes, longitudes, c);
+                    if (perPuffGrid) {
+                        model.addConcentrationGridPerPuff(latitudes, longitudes, c);
+                    } else {
+                        model.addConcentrationGrid(latitudes, longitudes, c);
+                    }
                     float[] f = fields[h / 24];
                     for (int i = 0; i < f.length; i++) {
                         f[i] += (float) (c[i] * 1e6 / SNAPSHOT_HOURS.length);
                     }
                 }
             }
-        });
-        return new SmokeMonth(data.month(), lastDay, grid, fields, s.daily());
+        }, resume ? new SmokeRun.Resume(start.hour, start.state) : null, saveHour, r -> saved[0] = r);
+        double[] manaus = s.daily().clone();
+        for (int d = 0; d < firstDay; d++) {
+            manaus[d] = start.manaus[d];
+        }
+        int saveDay = saveHour / 24;
+        SmokeCheckpoint next = new SmokeCheckpoint(saveHour, saved[0].state(),
+                SmokeCheckpoint.fingerprint(data, parameters, saveHour), Arrays.copyOf(fields, saveDay),
+                Arrays.copyOf(manaus, saveDay));
+        return new Computed(new SmokeMonth(data.month(), lastDay, grid, fields, manaus), next, resume);
     }
+
+    /** De onde vêm os focos e o resto do mês: o INPE, o GFS e o CAMS (ou fontes de mentira, nos testes). */
+    interface Sources {
+        /** Os focos e o último dia; {@code null} se ainda não há dia com focos publicados no mês. */
+        SmokeRun.Detections detections(YearMonth month, LocalDate today) throws IOException;
+
+        /** O vento, o CAMS e os puffs do mês, a partir dos focos. */
+        SmokeRun.MonthData data(YearMonth month, SmokeRun.Detections detections) throws IOException;
+    }
+
+    private static final Sources ONLINE = new Sources() {
+        @Override
+        public SmokeRun.Detections detections(YearMonth month, LocalDate today) throws IOException {
+            return SmokeRun.loadDetections(month, today);
+        }
+
+        @Override
+        public SmokeRun.MonthData data(YearMonth month, SmokeRun.Detections detections) throws IOException {
+            return SmokeRun.load(month, detections);
+        }
+    };
 
     /**
      * O mês da janela, do cache ou calculado (e gravado no cache); {@code null} se ainda não há dia com focos
      * publicados no mês.
      */
     static SmokeMonth load(YearMonth month, LocalDate today) throws IOException {
-        Path dir = Downloads.cacheRoot().resolve("fumaca");
+        return load(month, today, false);
+    }
+
+    /** O mesmo; com {@code exact}, calculado como antes da fase 33 (o mês inteiro, a grade puff a puff), para comparar. */
+    static SmokeMonth load(YearMonth month, LocalDate today, boolean exact) throws IOException {
+        return load(Downloads.cacheRoot().resolve("fumaca"), month, today, exact, ONLINE);
+    }
+
+    /**
+     * O mês do cache em {@code dir}, ou calculado e gravado nele. Primeiro só os focos, para saber o último dia: com o
+     * cache desse dia no disco, o vento e o CAMS nem são lidos. Sem ele, o cálculo parte do ponto guardado
+     * ({@link SmokeCheckpoint}), se servir, grava o ponto novo e apaga os caches do mês com outro último dia. Com
+     * {@code exact}, o mês inteiro e a grade puff a puff, sem ler nem gravar o ponto.
+     */
+    static SmokeMonth load(Path dir, YearMonth month, LocalDate today, boolean exact, Sources sources)
+            throws IOException {
         // no mês fechado, o cache se acha sem ler os focos (centenas de milhares de linhas do INPE)
         LocalDate known = knownLastDay(month, today);
         SmokeMonth cached = known == null ? null : readIfPresent(cacheFile(dir, month, known), month);
         if (cached != null) {
             return cached;
         }
-        SmokeRun.MonthData data = SmokeRun.load(month, today);
-        if (data == null) {
+        SmokeRun.Detections focos = sources.detections(month, today);
+        if (focos == null) {
             return null;
         }
-        LocalDate last = month.atDay(data.days());
+        LocalDate last = focos.last();
         Path file = cacheFile(dir, month, last);
         cached = readIfPresent(file, month);
         if (cached != null) {
             return cached;
         }
-        SmokeMonth computed = compute(data, PuffModel.Parameters.DEFAULT, last);
+        SmokeRun.MonthData data = sources.data(month, focos);
+        SmokeMonth computed;
+        if (exact) {
+            computed = computeExact(data, PuffModel.Parameters.DEFAULT, last);
+        } else {
+            Path point = SmokeCheckpoint.file(dir, month);
+            SmokeCheckpoint start = SmokeCheckpoint.read(point, month, SmokeRun.mapGrid());
+            Computed c = computeResumable(data, PuffModel.Parameters.DEFAULT, last, start);
+            // sem acentos: o console do Windows não usa UTF-8
+            System.out.println("fumaca de " + month + ": " + (c.resumed()
+                    ? String.format(Locale.ROOT, "partiu do ponto do dia %d (calculou %d de %d dias)",
+                    start.hour / 24 + 1, data.days() - start.hour / 24, data.days())
+                    : "calculada desde o aquecimento" + (start == null ? " (sem ponto guardado)"
+                    : " (o ponto guardado nao serve: as entradas de antes dele mudaram)")));
+            c.checkpoint().write(point, month);
+            computed = c.month();
+        }
         computed.write(file);
+        removeOtherDays(dir, month, file);
         return computed;
+    }
+
+    /** Apaga os caches do mês com outro último dia: o mês em curso ganha um por dia. */
+    static void removeOtherDays(Path dir, YearMonth month, Path keep) throws IOException {
+        String prefix = "fumaca_" + month + "_ate_";
+        try (var files = Files.list(dir)) {
+            for (Path f : files.toList()) {
+                String name = String.valueOf(f.getFileName());
+                if (name.startsWith(prefix) && name.endsWith(".bin") && !f.equals(keep)) {
+                    Files.deleteIfExists(f);
+                }
+            }
+        }
     }
 
     /** O último dia com fumaça sem ler os focos: o fim do mês fechado; {@code null} no mês em curso. */

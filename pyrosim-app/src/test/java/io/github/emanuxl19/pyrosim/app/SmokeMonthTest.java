@@ -26,6 +26,90 @@ class SmokeMonthTest {
     private static final PuffModel.Parameters FIXO = new PuffModel.Parameters(20_000, 0, Double.POSITIVE_INFINITY,
             1500, 30 * 86_400);
 
+    private static final YearMonth NOV = YearMonth.of(2026, 11);
+
+    /** Um mês sintético de {@code dias} dias, com puffs a leste de Manaus soprados para oeste. */
+    private static SmokeRun.MonthData mesSintetico(int dias) {
+        List<SmokeSources.Release> solturas = new java.util.ArrayList<>();
+        for (int k = 0; k < (10 + dias) * 4; k++) {
+            solturas.add(new SmokeSources.Release(k * 6 * 3600.0, -3 + (k % 5) * 0.3, -56 + (k % 3) * 0.5, 1e5, 0));
+        }
+        WindField oeste = (lat, lon, t, out) -> {
+            out[0] = -5;
+            out[1] = 0.5;
+        };
+        return new SmokeRun.MonthData(NOV, dias, solturas, oeste, new double[dias], new int[dias], List.of());
+    }
+
+    /** Fontes de mentira: os focos dizem o último dia; o resto do mês sai de {@link #mesSintetico}. */
+    private static SmokeMonth.Sources fontes(int ultimoDia, int[] leiturasDoResto) {
+        return new SmokeMonth.Sources() {
+            @Override
+            public SmokeRun.Detections detections(YearMonth month, LocalDate today) {
+                return new SmokeRun.Detections(List.of(), month.atDay(ultimoDia));
+            }
+
+            @Override
+            public SmokeRun.MonthData data(YearMonth month, SmokeRun.Detections focos) {
+                leiturasDoResto[0]++;
+                return mesSintetico(focos.last().getDayOfMonth());
+            }
+        };
+    }
+
+    @Test
+    void comOCacheDoDiaNoDiscoAFumacaSaiSemLerOVentoNemOCams(@TempDir Path pasta) throws IOException {
+        int[] leituras = {0};
+        SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), false, fontes(2, leituras));
+        assertThat(leituras[0]).isEqualTo(1);
+
+        SmokeMonth deNovo = SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), false, fontes(2, leituras));
+
+        assertThat(leituras[0]).as("a segunda vez não lê o vento nem o CAMS").isEqualTo(1);
+        assertThat(deNovo.lastDay).isEqualTo(LocalDate.of(2026, 11, 2));
+    }
+
+    @Test
+    void oMesCalculadoGuardaOPontoEApagaOsCachesDeOutrosDiasDoMes(@TempDir Path pasta) throws IOException {
+        Files.writeString(pasta.resolve("fumaca_2026-11_ate_01.bin"), "velho");
+        Files.writeString(pasta.resolve("fumaca_2026-10_ate_31.bin"), "outro mes");
+
+        SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), false, fontes(2, new int[1]));
+
+        try (var arquivos = Files.list(pasta)) {
+            assertThat(arquivos.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder(
+                    "fumaca_2026-11_ate_02.bin", "fumaca_2026-11_ponto.bin", "fumaca_2026-10_ate_31.bin");
+        }
+        assertThat(SmokeCheckpoint.read(SmokeCheckpoint.file(pasta, NOV), NOV, SmokeRun.mapGrid()).hour)
+                .isEqualTo(24);
+    }
+
+    @Test
+    void noDiaSeguinteOMesParteDoPontoESaiIgualAoDoZero(@TempDir Path pasta) throws IOException {
+        SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), false, fontes(2, new int[1]));
+
+        SmokeMonth hoje = SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 4), false, fontes(3, new int[1]));
+        SmokeMonth doZero = SmokeMonth.compute(mesSintetico(3), PuffModel.Parameters.DEFAULT, NOV.atDay(3));
+
+        assertThat(hoje.days()).isEqualTo(3);
+        for (int d = 0; d < 3; d++) {
+            assertThat(hoje.field(d)).as("dia " + d).containsExactly(doZero.field(d));
+            assertThat(hoje.manaus(d)).isEqualTo(doZero.manaus(d));
+        }
+        assertThat(SmokeCheckpoint.read(SmokeCheckpoint.file(pasta, NOV), NOV, SmokeRun.mapGrid()).hour)
+                .isEqualTo(48);
+        assertThat(pasta.resolve("fumaca_2026-11_ate_02.bin")).doesNotExist();
+    }
+
+    @Test
+    void oCaminhoExatoNaoUsaNemGravaOPonto(@TempDir Path pasta) throws IOException {
+        SmokeMonth exato = SmokeMonth.load(pasta, NOV, LocalDate.of(2026, 11, 3), true, fontes(2, new int[1]));
+
+        assertThat(SmokeCheckpoint.file(pasta, NOV)).doesNotExist();
+        assertThat(exato.field(1)).containsExactly(
+                SmokeMonth.computeExact(mesSintetico(2), PuffModel.Parameters.DEFAULT, NOV.atDay(2)).field(1));
+    }
+
     @Test
     void oDiaDoVeuSegueOFiltro() {
         ViewFilter filtro = new ViewFilter(30);

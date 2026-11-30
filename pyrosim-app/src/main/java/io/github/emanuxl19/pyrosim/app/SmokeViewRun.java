@@ -81,20 +81,70 @@ public final class SmokeViewRun {
         return Math.round(CAMS_BACKGROUND + CAMS_SCALE * model);
     }
 
+    /** A maior diferença de um ponto de {@code field} para {@code reference}, dividida pelo máximo da referência. */
+    static double maxRelativeDifference(float[] field, float[] reference) {
+        double max = 0;
+        double worst = 0;
+        for (int k = 0; k < reference.length; k++) {
+            max = Math.max(max, reference[k]);
+            worst = Math.max(worst, Math.abs((double) field[k] - reference[k]));
+        }
+        if (worst == 0) {
+            return 0;
+        }
+        return max > 0 ? worst / max : Double.POSITIVE_INFINITY;
+    }
+
+    /** Se os dois meses têm os mesmos dias, com cada campo e cada valor de Manaus iguais bit a bit. */
+    static boolean sameMonth(SmokeMonth a, SmokeMonth b) {
+        if (a.days() != b.days()) {
+            return false;
+        }
+        for (int d = 0; d < a.days(); d++) {
+            if (!java.util.Arrays.equals(a.field(d), b.field(d))
+                    || Double.doubleToRawLongBits(a.manaus(d)) != Double.doubleToRawLongBits(b.manaus(d))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Sem opção, como na fase 27, com a grade da fase 33. {@code --exact}: com a grade puff a puff, como antes.
+     * {@code --tolerancia}: novembro com as duas grades, e a diferença entre elas (fase 33). {@code --dia-novo}: o mês em
+     * curso como ontem e como hoje, hoje partindo do ponto de ontem, contra hoje calculado do zero (fase 33).
+     */
     public static void main(String[] args) throws IOException {
-        Path output = Path.of(args.length > 0 ? args[0] : "results/fumaca-janela");
+        List<String> options = List.of(args);
+        Path output = Path.of(options.stream().filter(a -> !a.startsWith("--")).findFirst()
+                .orElse("results/fumaca-janela"));
         Files.createDirectories(output);
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (options.contains("--tolerancia")) {
+            tolerance(output, today);
+            return;
+        }
+        if (options.contains("--dia-novo")) {
+            // --dias-atras=N: "ontem" é N dias antes de hoje (2 compara o vento de dois arquivos diários diferentes)
+            int back = options.stream().filter(a -> a.startsWith("--dias-atras=")).findFirst()
+                    .map(a -> Integer.parseInt(a.substring(13))).orElse(1);
+            newDay(output, today, back);
+            return;
+        }
+        boolean exact = options.contains("--exact");
         List<String> report = new ArrayList<>();
         report.add(String.format(Locale.ROOT, "Fumaca da janela (fase 27): modelo da fase 23 (puffs da base), grade de"
-                + " %d x %d celulas de %.0f km, campo do dia = media das grades das %s h UTC; hoje %s",
+                + " %d x %d celulas de %.0f km, campo do dia = media das grades das %s h UTC; hoje %s; grade %s",
                 SmokeRun.mapGrid().width(), SmokeRun.mapGrid().height(), SmokeRun.mapGrid().cellSizeMeters() / 1000,
-                java.util.Arrays.toString(SmokeMonth.SNAPSHOT_HOURS), today));
+                java.util.Arrays.toString(SmokeMonth.SNAPSHOT_HOURS), today,
+                exact ? "puff a puff (como antes da fase 33)" : "em blocos com o corte em 6 sigma (fase 33)"));
         for (YearMonth month : MONTHS) {
             long t0 = System.nanoTime();
             SmokeRun.MonthData data = SmokeRun.load(month, today);
             long t1 = System.nanoTime();
-            SmokeMonth smoke = SmokeMonth.compute(data, PuffModel.Parameters.DEFAULT, month.atDay(data.days()));
+            SmokeMonth smoke = exact
+                    ? SmokeMonth.computeExact(data, PuffModel.Parameters.DEFAULT, month.atDay(data.days()))
+                    : SmokeMonth.compute(data, PuffModel.Parameters.DEFAULT, month.atDay(data.days()));
             long t2 = System.nanoTime();
             Path cache = SmokeMonth.cacheFile(Downloads.cacheRoot().resolve("fumaca"), month, smoke.lastDay);
             smoke.write(cache);
@@ -120,10 +170,101 @@ public final class SmokeViewRun {
                     + " absoluta %.1f%%; veu do mes inteiro contra a media exata do mes: %+.1f%%",
                     100 * meanRelativeDifference(c), 100 * meanAbsoluteRelativeDifference(c),
                     100 * monthMeanDifference(c)));
-            Files.write(output.resolve("fumaca-janela.txt"), report, StandardCharsets.UTF_8);
+            Files.write(output.resolve(exact ? "fumaca-janela-exata.txt" : "fumaca-janela.txt"), report,
+                    StandardCharsets.UTF_8);
             System.out.printf(Locale.ROOT, "%s pronto (%.0f s)%n", month, (t4 - t0) / 1e9);
         }
         report.forEach(System.out::println);
-        Files.write(output.resolve("fumaca-janela.txt"), report, StandardCharsets.UTF_8);
+        Files.write(output.resolve(exact ? "fumaca-janela-exata.txt" : "fumaca-janela.txt"), report,
+                StandardCharsets.UTF_8);
+    }
+
+    /** Novembro de 2026 com a grade nova e com a puff a puff: o tempo de cada uma e a diferença (a tolerância da fase 33). */
+    private static void tolerance(Path output, LocalDate today) throws IOException {
+        YearMonth month = MONTHS.get(0);
+        List<String> report = new ArrayList<>();
+        SmokeRun.MonthData data = SmokeRun.load(month, today);
+        LocalDate last = month.atDay(data.days());
+        long t0 = System.nanoTime();
+        SmokeMonth fast = SmokeMonth.compute(data, PuffModel.Parameters.DEFAULT, last);
+        long t1 = System.nanoTime();
+        SmokeMonth exact = SmokeMonth.computeExact(data, PuffModel.Parameters.DEFAULT, last);
+        long t2 = System.nanoTime();
+        double worst = 0;
+        int worstDay = 0;
+        for (int d = 0; d < fast.days(); d++) {
+            double w = maxRelativeDifference(fast.field(d), exact.field(d));
+            if (w > worst) {
+                worst = w;
+                worstDay = d;
+            }
+        }
+        // o véu da janela: os bytes de opacidade que vão para a GPU, dia a dia
+        long veilDifferences = 0;
+        long veilBytes = 0;
+        for (int d = 0; d < fast.days(); d++) {
+            byte[] a = SmokeVeil.encode(fast.field(d));
+            byte[] b = SmokeVeil.encode(exact.field(d));
+            for (int k = 0; k < a.length; k++) {
+                if (a[k] != b[k]) {
+                    veilDifferences++;
+                }
+            }
+            veilBytes += a.length;
+        }
+        double mFast = meanAbsoluteRelativeDifference(fieldVersusExact(fast, MapPlaces.MANAUS.latitude(),
+                MapPlaces.MANAUS.longitude()));
+        double mExact = meanAbsoluteRelativeDifference(fieldVersusExact(exact, MapPlaces.MANAUS.latitude(),
+                MapPlaces.MANAUS.longitude()));
+        report.add(String.format(Locale.ROOT, "Tolerancia da grade (fase 33): %s, %d dias, %d puffs soltos; hoje %s",
+                month, data.days(), data.releases().size(), today));
+        report.add(String.format(Locale.ROOT, "calculo com a grade nova %.0f s; com a grade puff a puff %.0f s; razao %.2f",
+                (t1 - t0) / 1e9, (t2 - t1) / 1e9, (double) (t2 - t1) / (t1 - t0)));
+        report.add(String.format(Locale.ROOT, "maior diferenca de um ponto: %.3g do maximo do campo do dia (dia %s);"
+                + " tolerancia 1e-6: %s", worst, month.atDay(worstDay + 1), worst <= 1e-6 ? "dentro" : "FORA"));
+        report.add(String.format(Locale.ROOT, "campo do dia contra o exato em Manaus, media absoluta: %.2f%% com a grade"
+                + " nova, %.2f%% com a puff a puff (diferenca %+.2f ponto; tolerancia +1 ponto: %s)", 100 * mFast,
+                100 * mExact, 100 * (mFast - mExact), mFast - mExact <= 0.01 ? "dentro" : "FORA"));
+        report.add(String.format(Locale.ROOT, "veu da janela: %d de %d bytes de opacidade diferentes", veilDifferences,
+                veilBytes));
+        report.forEach(System.out::println);
+        Files.write(output.resolve("fumaca-tolerancia.txt"), report, StandardCharsets.UTF_8);
+    }
+
+    /**
+     * O mês em curso como ontem (com o ponto no começo do último dia) e como hoje, partindo do ponto de ontem, contra hoje
+     * calculado do zero: o tempo de cada um, se o ponto serviu, se os dois de hoje saem iguais bit a bit e quantos focos
+     * vêm sem FRP (eles mudam a mediana do período e, com ela, a impressão digital).
+     */
+    private static void newDay(Path output, LocalDate today, int back) throws IOException {
+        YearMonth month = YearMonth.from(today.minusDays(1));
+        List<String> report = new ArrayList<>();
+        SmokeRun.Detections yesterdayFocos = SmokeRun.loadDetections(month, today.minusDays(back));
+        SmokeRun.MonthData yesterday = SmokeRun.load(month, yesterdayFocos);
+        long t0 = System.nanoTime();
+        SmokeMonth.Computed asYesterday = SmokeMonth.computeResumable(yesterday, PuffModel.Parameters.DEFAULT,
+                yesterdayFocos.last(), null);
+        long t1 = System.nanoTime();
+        SmokeRun.Detections todayFocos = SmokeRun.loadDetections(month, today);
+        SmokeRun.MonthData data = SmokeRun.load(month, todayFocos);
+        long t2 = System.nanoTime();
+        SmokeMonth.Computed resumed = SmokeMonth.computeResumable(data, PuffModel.Parameters.DEFAULT,
+                todayFocos.last(), asYesterday.checkpoint());
+        long t3 = System.nanoTime();
+        SmokeMonth fromScratch = SmokeMonth.compute(data, PuffModel.Parameters.DEFAULT, todayFocos.last());
+        long t4 = System.nanoTime();
+        long noFrp = todayFocos.all().stream().filter(f -> f.frp() == null).count();
+        report.add(String.format(Locale.ROOT, "O dia novo (fase 33): %s; ontem ate %s, hoje ate %s; hoje %s", month,
+                yesterdayFocos.last(), todayFocos.last(), today));
+        report.add(String.format(Locale.ROOT, "ontem, desde o aquecimento: %.0f s (ponto guardado no comeco do dia %d)",
+                (t1 - t0) / 1e9, asYesterday.checkpoint().hour / 24 + 1));
+        report.add(String.format(Locale.ROOT, "hoje, a partir do ponto: %.1f s; o ponto %s", (t3 - t2) / 1e9,
+                resumed.resumed() ? "serviu" : "NAO serviu (as entradas de antes dele mudaram)"));
+        report.add(String.format(Locale.ROOT, "hoje, desde o aquecimento: %.0f s; igual bit a bit ao de partir do ponto: %s",
+                (t4 - t3) / 1e9, sameMonth(resumed.month(), fromScratch) ? "sim" : "NAO"));
+        report.add(String.format(Locale.ROOT, "focos VIIRS sem FRP no mes e no anterior: %d de %d", noFrp,
+                todayFocos.all().size()));
+        report.forEach(System.out::println);
+        Files.write(output.resolve("fumaca-dia-novo.txt"), report, StandardCharsets.UTF_8);
     }
 }

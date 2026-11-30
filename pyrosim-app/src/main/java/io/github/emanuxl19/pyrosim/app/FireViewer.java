@@ -67,7 +67,9 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * {@code --smoke=off} abre sem ele e sem o cálculo.
  * <p>
  * Para medir (fase 32): {@code --rings=sync} carrega os anéis antes da janela, como antes; {@code --culling=off}
- * desenha todos os blocos do terreno; {@code --vsync=off} troca os quadros sem esperar o monitor.
+ * desenha todos os blocos do terreno; {@code --vsync=off} troca os quadros sem esperar o monitor. Fase 33:
+ * {@code --smoke=exact} calcula a fumaça do mês como antes (desde o aquecimento, com a grade puff a puff) e
+ * {@code --cache=off} carrega sem o cache binário.
  * <p>
  * {@code --scenario=careiro} é o cenário da fase 4: Careiro, outubro de 2023, com a umidade fixa (70% da tabela),
  * {@value #STEPS_PER_DAY} passos por dia e o vento médio de 3 a 13/10.
@@ -180,6 +182,8 @@ public final class FireViewer {
     /** {@code --place=}: a 9 e a 10 (as vistas dos anéis) esperam os anéis chegarem. */
     private int startPlace;
     private boolean measureMemory;
+    /** {@code --smoke=exact}: a fumaça calculada como antes da fase 33, para comparar. */
+    private boolean smokeExact;
     private float[] hudFactors;
     private byte[] hudSurface;
     /** O filtro quando não há HUD: o dia da simulação. */
@@ -245,6 +249,7 @@ public final class FireViewer {
         boolean culling = true;
         boolean ringsSync = false;
         boolean vsync = true;
+        boolean smokeExact = false;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -304,6 +309,11 @@ public final class FireViewer {
                 ringsSync = true;
             } else if (arg.equals("--vsync=off")) {
                 vsync = false;
+            } else if (arg.equals("--smoke=exact")) {
+                smokeExact = true;
+            } else if (arg.equals("--cache=off")) {
+                // antes de qualquer leitura: tudo carrega como antes da fase 33
+                System.setProperty("pyrosim.cache.binario", "off");
             } else if (arg.startsWith("--firebreaks=")) {
                 firebreakRoads = Firebreaks.Roads.valueOf(arg.substring(13).toUpperCase(Locale.ROOT));
             } else {
@@ -396,7 +406,16 @@ public final class FireViewer {
                 RingBundle.Roads roads = withOsm ? OsmMap::regional : null;
                 // a mesma regra do exagero da malha do quadro (meshExaggeration): o relevo dos anéis casa com o dele
                 float ringExaggeration = exaggeration != null ? exaggeration : defaultExaggeration;
-                Callable<RingBundle> job = () -> RingBundle.load(detail, ringMonth, ringFar, roads, ringExaggeration);
+                Callable<RingBundle> job = () -> {
+                    // o tempo e a alocação da montagem, na linha que a faz (fase 33)
+                    long t0 = System.nanoTime();
+                    long bytes0 = LoadTimer.currentThreadAllocatedBytes();
+                    RingBundle bundle = RingBundle.load(detail, ringMonth, ringFar, roads, ringExaggeration);
+                    System.out.printf(Locale.ROOT, "aneis montados em %.1f s, alocando %.0f MB%n",
+                            (System.nanoTime() - t0) / 1e9,
+                            (LoadTimer.currentThreadAllocatedBytes() - bytes0) / (1024.0 * 1024.0));
+                    return bundle;
+                };
                 if (ringsSync) {
                     // como antes da fase 32, para comparar: a janela espera os anéis
                     syncRings = job.call();
@@ -519,6 +538,7 @@ public final class FireViewer {
                     renderer.setSmokeTransform(-1, SmokeVeil.transform(grid, SmokeRun.mapGrid()));
                     renderer.setSmokeVisible(true);
                     viewer.smoke = new SmokeLayer();
+                    viewer.smokeExact = smokeExact;
                     viewer.startSmoke(monthToShow);
                 }
                 viewer.updateHaze();
@@ -711,7 +731,7 @@ public final class FireViewer {
     private void startSmoke(YearMonth target) {
         smoke.start(target, smokeExecutor.submit(() -> {
             long t0 = System.nanoTime();
-            SmokeMonth loaded = SmokeMonth.load(target, java.time.LocalDate.now(java.time.ZoneOffset.UTC));
+            SmokeMonth loaded = SmokeMonth.load(target, java.time.LocalDate.now(java.time.ZoneOffset.UTC), smokeExact);
             System.out.printf(Locale.ROOT, "fumaca de %s pronta em %.1f s%n", target, (System.nanoTime() - t0) / 1e9);
             return loaded;
         }));

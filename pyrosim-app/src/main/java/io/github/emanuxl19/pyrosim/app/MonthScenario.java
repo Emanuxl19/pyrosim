@@ -8,6 +8,7 @@ import io.github.emanuxl19.pyrosim.core.SpreadParameters;
 import io.github.emanuxl19.pyrosim.core.WaterDeficit;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
+import io.github.emanuxl19.pyrosim.geo.BinaryCache;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.Firebreaks;
@@ -121,9 +122,14 @@ final class MonthScenario {
     /** O quadro pedido no mês; o tempo do ERA5 é sempre o do ponto de Careiro, onde a propagação foi calibrada. */
     static MonthScenario load(MapArea mapArea, YearMonth month) throws IOException {
         GeoGrid grid = mapArea.grid;
-        byte[] classes = RealLandscape.classes(grid, WorldCover.forGrid(grid));
-        Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(), 13),
-                classes, FuelTable.worldCover());
+        // as classes e o relevo prontos no cache binário (fase 33): sem descomprimir o WorldCover nem os PNGs
+        java.nio.file.Path cache = BinaryCache.dir("camadas");
+        String name = mapArea.name().toLowerCase(java.util.Locale.ROOT);
+        byte[] classes = RealLandscape.classes(grid, name, WorldCover.sourceKey(grid, 1), cache,
+                () -> WorldCover.forGrid(grid));
+        float[] elevations = RealLandscape.elevations(grid, name, "terrarium z13", cache,
+                () -> new TerrariumElevation(CachedHttpTiles.terrarium(), 13));
+        Landscape landscape = RealLandscape.build(grid, elevations, classes, FuelTable.worldCover());
         return load(mapArea, month, landscape, classes);
     }
 

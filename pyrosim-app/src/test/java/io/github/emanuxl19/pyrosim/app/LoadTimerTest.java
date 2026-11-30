@@ -23,6 +23,34 @@ class LoadTimerTest {
     }
 
     @Test
+    void comOContadorDeAlocacaoCadaEtapaDizQuantoAlocouNaLinhaDela() {
+        long[] agora = {0};
+        long[] bytes = {100L << 20};
+        LoadTimer relogio = new LoadTimer(() -> agora[0], () -> bytes[0]);
+
+        agora[0] = 2_000_000_000L;
+        bytes[0] += 300L << 20;
+        relogio.mark("quadro");
+        agora[0] = 2_500_000_000L;
+        bytes[0] += 50L << 20;
+        relogio.mark("aneis");
+
+        assertThat(relogio.stages()).containsExactly(new LoadTimer.Stage("quadro", 2.0, 300),
+                new LoadTimer.Stage("aneis", 0.5, 50));
+        assertThat(relogio.report()).isEqualTo("carga: quadro 2.0 s 300 MB | aneis 0.5 s 50 MB | total 2.5 s");
+    }
+
+    @Test
+    void semContadorDeAlocacaoAEtapaFicaSoComOTempo() {
+        LoadTimer relogio = new LoadTimer(() -> 0L, () -> -1L);
+
+        relogio.mark("quadro");
+
+        assertThat(relogio.stages().get(0).megabytes()).isNaN();
+        assertThat(relogio.report()).isEqualTo("carga: quadro 0.0 s | total 0.0 s");
+    }
+
+    @Test
     void semEtapaORelatorioSoTemOTotal() {
         LoadTimer relogio = new LoadTimer(() -> 7L);
 

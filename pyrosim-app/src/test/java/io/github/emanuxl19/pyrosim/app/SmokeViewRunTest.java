@@ -55,4 +55,35 @@ class SmokeViewRunTest {
         assertThat(SmokeViewRun.phase23CamsFit(0)).isEqualTo(17);
         assertThat(SmokeViewRun.phase23CamsFit(1.75)).isEqualTo(28);
     }
+
+    @Test
+    void aMaiorDiferencaDeUmPontoEDivididaPeloMaximoDoCampoDeReferencia() {
+        float[] referencia = {0, 2, 4};
+
+        assertThat(SmokeViewRun.maxRelativeDifference(new float[] {0.001f, 2, 4}, referencia))
+                .isCloseTo(0.00025, within(1e-9));
+        assertThat(SmokeViewRun.maxRelativeDifference(new float[] {0, 2, 3}, referencia)).isCloseTo(0.25, within(1e-9));
+        assertThat(SmokeViewRun.maxRelativeDifference(referencia.clone(), referencia)).isZero();
+        assertThat(SmokeViewRun.maxRelativeDifference(new float[2], new float[2])).isZero();
+        assertThat(SmokeViewRun.maxRelativeDifference(new float[] {1, 0}, new float[2])).isInfinite();
+    }
+
+    @Test
+    void doisMesesSaoIguaisSoComTodosOsCamposEManausIguaisBitABit() {
+        GeoGrid g = new GeoGrid(-3.2, -59.94, 2, 1, 16_000f);
+        YearMonth nov = YearMonth.of(2026, 11);
+        SmokeMonth a = new SmokeMonth(nov, nov.atDay(2), g, new float[][] {{1, 2}, {3, 4}}, new double[] {0.5, 0.25});
+        SmokeMonth igual = new SmokeMonth(nov, nov.atDay(2), g, new float[][] {{1, 2}, {3, 4}},
+                new double[] {0.5, 0.25});
+        SmokeMonth outroCampo = new SmokeMonth(nov, nov.atDay(2), g, new float[][] {{1, 2}, {3, Math.nextUp(4f)}},
+                new double[] {0.5, 0.25});
+        SmokeMonth outroManaus = new SmokeMonth(nov, nov.atDay(2), g, new float[][] {{1, 2}, {3, 4}},
+                new double[] {0.5, Math.nextUp(0.25)});
+        SmokeMonth umDia = new SmokeMonth(nov, nov.atDay(1), g, new float[][] {{1, 2}}, new double[] {0.5});
+
+        assertThat(SmokeViewRun.sameMonth(a, igual)).isTrue();
+        assertThat(SmokeViewRun.sameMonth(a, outroCampo)).isFalse();
+        assertThat(SmokeViewRun.sameMonth(a, outroManaus)).isFalse();
+        assertThat(SmokeViewRun.sameMonth(a, umDia)).isFalse();
+    }
 }
