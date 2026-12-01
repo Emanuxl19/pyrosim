@@ -403,6 +403,22 @@ memória do processo ganhou uma medida por etapa.
 
 [A medida por etapa, o terreno fora do heap, o JMH, o GC e os limites](docs/fase-34.md).
 
+**Fase 35 — A abertura da janela (concluída).** A abertura ganhou a divisão por dentro, e o primeiro quadro chega uns
+1,4 s mais cedo.
+- **A virada do mês:** já em 1º de dezembro em UTC, a janela de novembro caía com HTTP 404, porque o mês fechado exigia o
+  ERA5 completo e o AQ1km do INPE, que sai semanas depois. Agora o mês fica parcial enquanto o ERA5 não tem todos os
+  dias, o AQ1km que ainda não saiu vira um aviso, e o cache do ERA5 recente é baixado de novo a cada dia.
+- **A medida por dentro:** o maior pedaço único era o shaderc compilando os 4 shaders em toda abertura (1,1 a 1,2 s);
+  depois, os primeiros passos (1,5 s com a GPU, com a compilação do kernel) e a malha (0,9 s).
+- **Três cortes, escolhidos pelo usuário:** o SPIR-V guardado no cache, pelo SHA-256 do texto do shader; o kernel da
+  GPU compilado em segundo plano (`withPreCompilation`); e o primeiro quadro antes dos passos e dos anéis (os anéis,
+  prontos antes do laço pelo cache da fase 33, subiam para a GPU no quadro 0).
+- **O resultado, em 5 pares alternados com cada motor:** o primeiro quadro foi de 5,7 para 4,1 s com a GPU e de 4,6
+  para 3,5 s com a CPU (medianas), mais cedo em todos os pares; as capturas saíram iguais byte a byte.
+- **O que fica no caminho:** o quadro (uns 1,0 s), a malha (0,9 s) e a verificação da GPU (uns 0,5 s).
+
+[A virada do mês, a medida por dentro, os cortes e os limites](docs/fase-35.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -533,3 +549,6 @@ e roda na CPU.
 32. Só a parte do mapa em vista: a janela abre sem esperar os anéis em volta e desenha só os blocos que a câmera vê; abertura e memória medidas antes e depois (concluída; menos detalhe longe ficou de fora, como possibilidade).
 33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), com só o dia novo calculado e a grade mais barata; a memória fora do heap medida, sem corte; medidas antes e depois (concluída; as malhas prontas no cache ficaram de fora, como possibilidade).
 34. O corte da memória fora do heap, com a medida da fase 33: o que são os cerca de 254 MiB do processo fora do NMT da JVM (com a GPU), e o terreno numa cópia só (concluída; o GC ficou o G1, pela medida, e os focos em objetos ficaram de fora).
+35. A abertura da janela: o tempo de cada etapa por dentro (a JVM antes do main, a fonte, o GLFW, o Vulkan, os shaders, a swapchain, a malha, o primeiro quadro) e o corte das maiores, com a imagem igual pixel a pixel (concluída; a virada do mês corrigida na fase; a malha pronta no cache ficou de fora).
+36. A memória do heap: os focos em colunas (uns 30 MB em objetos na fase 34) e o que mais a medida apontar dentro da JVM.
+37. A fumaça calculada do zero: a grade, uns 86% do cálculo (fase 33), mais barata com uma tolerância fixada antes.
