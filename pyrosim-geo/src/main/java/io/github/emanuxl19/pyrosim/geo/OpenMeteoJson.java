@@ -1,7 +1,9 @@
 package io.github.emanuxl19.pyrosim.geo;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -9,6 +11,18 @@ import java.util.regex.Pattern;
 final class OpenMeteoJson {
 
     private OpenMeteoJson() {
+    }
+
+    /**
+     * O nome do arquivo do cache de um período. O ERA5 chega com uns 5 dias de atraso: um período que termina nos
+     * últimos {@value OpenMeteoDaily#RECENT_DAYS} dias pode vir incompleto, e leva o dia de hoje no nome, para ser baixado
+     * de novo a cada dia; depois disso, o nome é fixo e o arquivo, baixado uma vez (fase 35).
+     */
+    static String cacheName(String kind, double latitude, double longitude, LocalDate start, LocalDate end,
+                            LocalDate today) {
+        String base = String.format(Locale.ROOT, "%s_%.4f_%.4f_%s_%s", kind, latitude, longitude, start, end);
+        return end.isAfter(today.minusDays(OpenMeteoDaily.RECENT_DAYS)) ? base + "_em_" + today + ".json"
+                : base + ".json";
     }
 
     /**

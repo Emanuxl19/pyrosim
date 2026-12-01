@@ -34,8 +34,8 @@ public final class OpenMeteoWind {
     public static List<Hour> hourly(double latitude, double longitude, LocalDate start, LocalDate end)
             throws IOException {
         String url = String.format(Locale.ROOT, URL, latitude, longitude, start, end);
-        Path file = Downloads.cacheRoot().resolve("openmeteo").resolve(String.format(Locale.ROOT,
-                "vento_%.4f_%.4f_%s_%s.json", latitude, longitude, start, end));
+        Path file = Downloads.cacheRoot().resolve("openmeteo").resolve(OpenMeteoJson.cacheName("vento", latitude,
+                longitude, start, end, LocalDate.now(java.time.ZoneOffset.UTC)));
         Downloads.fetchIfMissing(URI.create(url), file);
         return parse(Files.readString(file, StandardCharsets.UTF_8));
     }
