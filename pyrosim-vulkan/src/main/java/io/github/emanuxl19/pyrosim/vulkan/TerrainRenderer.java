@@ -159,7 +159,9 @@ public final class TerrainRenderer implements AutoCloseable {
         this.descriptorPool = createDescriptorPool();
 
         int[] size = framebufferSize();
+        long swapchainStart = ctx.openingStart();
         this.swapchain = Swapchain.create(ctx, Math.max(size[0], 1), Math.max(size[1], 1), VK_NULL_HANDLE, vsync);
+        ctx.openingAdd("swapchain", swapchainStart);
         this.pipeline = createPipeline(swapchain.format);
         this.renderFinished = createSemaphores(swapchain.images.length);
         for (int i = 0; i < FRAMES_IN_FLIGHT; i++) {
@@ -749,8 +751,14 @@ public final class TerrainRenderer implements AutoCloseable {
 
     private long createPipeline(int colorFormat) {
         try (MemoryStack stack = stackPush()) {
-            long vertexModule = createShaderModule(stack, ShaderCompiler.compileResource("shaders/terrain.vert"));
-            long fragmentModule = createShaderModule(stack, ShaderCompiler.compileResource("shaders/terrain.frag"));
+            long shaders = ctx.openingStart();
+            ByteBuffer vertexSpirv = ShaderCompiler.compileResource("shaders/terrain.vert", ctx.shaderCache());
+            ByteBuffer fragmentSpirv = ShaderCompiler.compileResource("shaders/terrain.frag", ctx.shaderCache());
+            ctx.openingAdd("shaderc", shaders);
+            long modules = ctx.openingStart();
+            long vertexModule = createShaderModule(stack, vertexSpirv);
+            long fragmentModule = createShaderModule(stack, fragmentSpirv);
+            ctx.openingAdd("modulos", modules);
 
             VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
@@ -819,8 +827,10 @@ public final class TerrainRenderer implements AutoCloseable {
                     .pDynamicState(dynamic)
                     .layout(pipelineLayout);
             LongBuffer pPipeline = stack.mallocLong(1);
+            long pipelines = ctx.openingStart();
             check(vkCreateGraphicsPipelines(ctx.device, VK_NULL_HANDLE, info, null, pPipeline),
                     "vkCreateGraphicsPipelines");
+            ctx.openingAdd("pipelines", pipelines);
 
             vkDestroyShaderModule(ctx.device, vertexModule, null);
             vkDestroyShaderModule(ctx.device, fragmentModule, null);

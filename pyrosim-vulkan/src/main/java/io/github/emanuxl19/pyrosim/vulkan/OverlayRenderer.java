@@ -77,6 +77,7 @@ final class OverlayRenderer implements AutoCloseable {
     /** Imagem R8 do atlas na memória da GPU, pronta para o shader ler: {imagem, memória, view}. */
     private static long[] uploadAtlas(VulkanContext ctx, FontAtlas font) {
         byte[] pixels = font.pixels();
+        long atlas = ctx.openingStart();
         DeviceBuffer staging = ctx.createBuffer(pixels.length, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         MemoryUtil.memByteBuffer(staging.mapped(), pixels.length).put(0, pixels);
@@ -98,6 +99,7 @@ final class OverlayRenderer implements AutoCloseable {
             }
         });
         staging.destroy(ctx);
+        ctx.openingAdd("atlas", atlas);
         return image;
     }
 
@@ -193,8 +195,14 @@ final class OverlayRenderer implements AutoCloseable {
 
     private long createPipeline(int colorFormat) {
         try (MemoryStack stack = stackPush()) {
-            long vertexModule = createShaderModule(stack, ShaderCompiler.compileResource("shaders/overlay.vert"));
-            long fragmentModule = createShaderModule(stack, ShaderCompiler.compileResource("shaders/overlay.frag"));
+            long shaders = ctx.openingStart();
+            ByteBuffer vertexSpirv = ShaderCompiler.compileResource("shaders/overlay.vert", ctx.shaderCache());
+            ByteBuffer fragmentSpirv = ShaderCompiler.compileResource("shaders/overlay.frag", ctx.shaderCache());
+            ctx.openingAdd("shaderc", shaders);
+            long modules = ctx.openingStart();
+            long vertexModule = createShaderModule(stack, vertexSpirv);
+            long fragmentModule = createShaderModule(stack, fragmentSpirv);
+            ctx.openingAdd("modulos", modules);
             VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
             stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
             stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
@@ -268,8 +276,10 @@ final class OverlayRenderer implements AutoCloseable {
                     .pDynamicState(dynamic)
                     .layout(pipelineLayout);
             LongBuffer pPipeline = stack.mallocLong(1);
+            long pipelines = ctx.openingStart();
             check(vkCreateGraphicsPipelines(ctx.device, VK_NULL_HANDLE, info, null, pPipeline),
                     "vkCreateGraphicsPipelines");
+            ctx.openingAdd("pipelines", pipelines);
             vkDestroyShaderModule(ctx.device, vertexModule, null);
             vkDestroyShaderModule(ctx.device, fragmentModule, null);
             return pPipeline.get(0);

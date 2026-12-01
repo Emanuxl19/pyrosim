@@ -59,6 +59,8 @@ public final class VulkanContext implements AutoCloseable {
     private final VkPhysicalDeviceMemoryProperties memoryProperties;
     private final String deviceName;
     private final MemoryLedger ledger = new MemoryLedger();
+    private final OpeningClock clock = new OpeningClock(System::nanoTime);
+    private volatile java.nio.file.Path shaderCache;
 
     public VulkanContext(long window) {
         if (!glfwVulkanSupported()) {
@@ -245,6 +247,7 @@ public final class VulkanContext implements AutoCloseable {
 
     /** Buffer na memória da GPU com o conteúdo de {@code data}, copiado por um buffer intermediário. */
     DeviceBuffer createDeviceLocalBuffer(ByteBuffer data, int usage) {
+        long upload = clock.start();
         long size = data.remaining();
         DeviceBuffer staging = createBuffer(size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                 VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
@@ -258,7 +261,32 @@ public final class VulkanContext implements AutoCloseable {
             }
         });
         staging.destroy(this);
+        clock.add("uploads", upload);
         return target;
+    }
+
+    /** O instante para passar depois a {@link #openingAdd} (o tempo da abertura dentro do Vulkan; fase 35). */
+    long openingStart() {
+        return clock.start();
+    }
+
+    /** Soma à categoria o tempo desde {@code start}. */
+    void openingAdd(String category, long start) {
+        clock.add(category, start);
+    }
+
+    /** O tempo da abertura dentro do Vulkan, por categoria, numa linha. */
+    public String describeOpening() {
+        return clock.describe();
+    }
+
+    /** A pasta do SPIR-V já compilado ({@link ShaderCompiler#compileResource(String, java.nio.file.Path)}); nula, compila. */
+    public void setShaderCache(java.nio.file.Path dir) {
+        this.shaderCache = dir;
+    }
+
+    java.nio.file.Path shaderCache() {
+        return shaderCache;
     }
 
     /** Devolve uma memória ao driver e tira do {@link #memoryLedger()}. */
