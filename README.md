@@ -419,6 +419,24 @@ memória do processo ganhou uma medida por etapa.
 
 [A virada do mês, a medida por dentro, os cortes e os limites](docs/fase-35.md).
 
+**Fase 36 — A memória do heap (concluída).** Os focos do anel de 2.000 km passaram para colunas, e o heap vivo caiu
+17 MB.
+- **A medida antes:** os 178 mil focos em objetos (cada `FireDetection` com um `LocalDateTime` e até três `Float`)
+  somavam 29,7 MB do histograma; o resto do heap são arrays de 4 MiB, abaixo dos 5 MB da regra.
+- **As colunas (`DetectionColumns`):** uma lista de leitura que monta o foco só quando pedido, igual ao de origem; o
+  cache binário devolve as próprias colunas, a ordem pela hora vai por uma chave `long`, a divisão em anéis pelos
+  índices, o mapa de calor guarda uma vista (só os índices) e a bússola lê as partes sem juntá-las.
+- **Três tentativas, todas medidas:** a primeira copiava as colunas em cada lugar e o heap só caiu 5 a 6 MB; a segunda
+  passou no heap, mas os anéis ficaram mais lentos (1,5 para 2,6 s com a GPU); a terceira, com o cache e a ordem em
+  colunas, passou nas tolerâncias.
+- **O resultado, em 5 pares alternados com a fase 35:** o heap vivo depois do GC foi de 78 para 61 MB com a GPU e de
+  86 para 68 e 69 MB com a CPU; os anéis ficaram prontos mais cedo (medianas de 2,3 para 2,1 s e de 1,4 para 0,8 s) e
+  o processo encolheu de 24 a 34 MB. 28 das 29 capturas da fase 36 saíram iguais às da fase 35 byte a byte; a outra mostra a vista da tecla 9.
+- **O que ficou:** a alocação da montagem dos anéis subiu de 127 para 145 MB (duas cópias de passagem), e o maior bloco
+  do heap agora são os arrays de 4 MiB do quadro.
+
+[A medida antes, as três tentativas, o histograma depois e os limites](docs/fase-36.md).
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -550,5 +568,5 @@ e roda na CPU.
 33. Baixo nível na carga e na memória: os dados já prontos num cache binário lido direto do disco (mapeado em memória, fora do heap) e a fumaça do mês mais rápida (202 s na janela em 29/11/2026), com só o dia novo calculado e a grade mais barata; a memória fora do heap medida, sem corte; medidas antes e depois (concluída; as malhas prontas no cache ficaram de fora, como possibilidade).
 34. O corte da memória fora do heap, com a medida da fase 33: o que são os cerca de 254 MiB do processo fora do NMT da JVM (com a GPU), e o terreno numa cópia só (concluída; o GC ficou o G1, pela medida, e os focos em objetos ficaram de fora).
 35. A abertura da janela: o tempo de cada etapa por dentro (a JVM antes do main, a fonte, o GLFW, o Vulkan, os shaders, a swapchain, a malha, o primeiro quadro) e o corte das maiores, com a imagem igual pixel a pixel (concluída; a virada do mês corrigida na fase; a malha pronta no cache ficou de fora).
-36. A memória do heap: os focos em colunas (uns 30 MB em objetos na fase 34) e o que mais a medida apontar dentro da JVM.
+36. A memória do heap: os focos em colunas (uns 30 MB em objetos na fase 34) e o que mais a medida apontar dentro da JVM (concluída; o heap vivo caiu 17 MB, e nada mais passou dos 5 MB da regra).
 37. A fumaça calculada do zero: a grade, uns 86% do cálculo (fase 33), mais barata com uma tolerância fixada antes.
