@@ -1,13 +1,12 @@
 package io.github.emanuxl19.pyrosim.app;
 
+import io.github.emanuxl19.pyrosim.geo.DetectionColumns;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import io.github.emanuxl19.pyrosim.geo.InpeFocos;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.YearMonth;
-import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -66,8 +65,8 @@ record Surroundings(RegionalMap near, RegionalMap far, boolean southAmerica) {
             southAmerica = false;
         }
         GeoGrid box = withFar ? RegionalMap.Ring.FAR.grid : RegionalMap.Ring.NEAR.grid;
-        List<FireDetection> all = new ArrayList<>(InpeFocos.read(file, box, InpeFocos.viirs()));
-        all.sort(Comparator.comparing(FireDetection::timeUtc));
+        // em colunas de ponta a ponta (fase 36): o cache já guarda os focos assim, e a ordem e a divisão vão pelos índices
+        DetectionColumns all = DetectionColumns.of(InpeFocos.read(file, box, InpeFocos.viirs())).sortedByTime();
         RegionalMap.Split split = RegionalMap.split(all, detail);
         return new Month(split.near(), split.far(), southAmerica);
     }

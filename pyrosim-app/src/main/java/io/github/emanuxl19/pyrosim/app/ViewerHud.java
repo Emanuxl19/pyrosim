@@ -35,6 +35,8 @@ final class ViewerHud {
     private static final int TEXT = 0xFFE8ECEF;
     private static final int MUTED = 0xFF9AA5AE;
     private static final int FIRE = 0xFFFF6D00;
+    /** A cor do véu de fumaça no shader (0,66; 0,63; 0,58). */
+    private static final int SMOKE = 0xFFA8A194;
     private static final int FOCUS_TODAY = 0xFFFF3D00;
     private static final int FOCUS_PAST = 0xFFB71C1C;
     private static final int RIVER = 0xFFBFE6FF;
@@ -95,7 +97,8 @@ final class ViewerHud {
     /** O que muda a cada quadro. {@code day} é o dia do próximo passo (0 = primeiro); {@code end}, a comparação final. */
     record View(float time, double fps, String engine, String speed, boolean running, boolean finished, int day,
                 long step, byte[] state, BurnedAreaComparison end, boolean labels, boolean foci, boolean observed,
-                boolean panels, boolean help, Selection selection, ViewFilter filter, String loading) {
+                boolean panels, boolean help, Selection selection, ViewFilter filter, String loading,
+                SmokeLayer.Info smoke, boolean showSmoke) {
     }
 
     private final Landscape landscape;
@@ -204,6 +207,9 @@ final class ViewerHud {
         this.places = grid == null || landCover == null ? List.of() : MapPlaces.inside(grid, landCover);
         this.placeWorld = places.stream().map(p -> worldOfCell(p.cellX(), p.cellY(), 60)).toArray(Vector3f[]::new);
 
+        // contrato (fase 32): os marcadores do quadro vêm primeiro, na ordem dos focos do mês, e os dos anéis depois. A
+        // janela refaz o HUD quando os anéis chegam e mantém o foco escolhido pelo número dele; mudar esta ordem quebra
+        // a seleção (o --select=strongest e o clique) na chegada dos anéis
         List<FireDetection> detections = month == null ? List.of() : month.detections;
         List<Vector3f> worlds = new ArrayList<>();
         List<Integer> days = new ArrayList<>();
@@ -241,11 +247,12 @@ final class ViewerHud {
         // o "hoje" do fim do período é o último dia com foco em qualquer anel
         this.lastMarkerDay = Math.max(Arrays.stream(markerDay).max().orElse(0),
                 farHeat == null ? 0 : farHeat.lastDay());
-        List<FireDetection> everywhere = new ArrayList<>(kept);
-        if (farHeat != null) {
-            everywhere.addAll(farHeat.detections());
-        }
-        this.compass = month == null ? null : new FociCompass(everywhere, month.month.lengthOfMonth());
+        // em partes (fase 36): juntar numa lista montava os 176 mil focos do anel de longe como objetos
+        io.github.emanuxl19.pyrosim.geo.DetectionColumns inside = io.github.emanuxl19.pyrosim.geo.DetectionColumns
+                .of(kept);
+        this.compass = month == null ? null : farHeat == null
+                ? new FociCompass(month.month.lengthOfMonth(), inside)
+                : new FociCompass(month.month.lengthOfMonth(), inside, farHeat.detections());
         Arrays.fill(markerX, Float.NaN);
         this.boxOutline = area == MapArea.MANAUS && grid != null ? outline(MapArea.CAREIRO.grid) : new Vector3f[0];
     }
@@ -253,7 +260,7 @@ final class ViewerHud {
     /** Posição do centro da célula com {@code above} metros acima do chão, sem exagero: o y é exagerado ao desenhar. */
     private Vector3f worldOfCell(int x, int y, float above) {
         float cell = landscape.cellSizeMeters();
-        float elevation = landscape.elevation()[y * landscape.width() + x];
+        float elevation = landscape.elevation(y * landscape.width() + x);
         return new Vector3f((x - (landscape.width() - 1) / 2f) * cell, elevation + above,
                 -(y - (landscape.height() - 1) / 2f) * cell);
     }
@@ -270,7 +277,7 @@ final class ViewerHud {
     private static Vector3f worldOfRingCell(RegionalMap ring, int x, int y, float above) {
         Landscape r = ring.landscape;
         float cell = r.cellSizeMeters();
-        return new Vector3f((x - (r.width() - 1) / 2f) * cell, r.elevation()[y * r.width() + x] + above,
+        return new Vector3f((x - (r.width() - 1) / 2f) * cell, r.elevation(y * r.width() + x) + above,
                 -(y - (r.height() - 1) / 2f) * cell);
     }
 
@@ -298,7 +305,7 @@ final class ViewerHud {
         int y = Math.round(-worldZ / cell + (ground.height() - 1) / 2f);
         x = Math.max(0, Math.min(ground.width() - 1, x));
         y = Math.max(0, Math.min(ground.height() - 1, y));
-        return ground.elevation()[y * ground.width() + x] * exaggeration;
+        return ground.elevation(y * ground.width() + x) * exaggeration;
     }
 
     /** Se o ponto do mundo fica fora do terreno (todos têm o centro na origem). */
@@ -808,6 +815,18 @@ final class ViewerHud {
             p.row("Metade deles a menos de", Double.isNaN(s.medianKm()) ? "sem focos"
                     : String.format(PT_BR, "%.0f km de Manaus", s.medianKm()));
         }
+        SmokeLayer.Info smoke = v.smoke();
+        if (smoke != null && smoke.status() != null) {
+            p.line(smoke.status(), MUTED, TextSize.SMALL);
+        } else if (smoke != null) {
+            // o modelo da fase 23 com a escala e o fundo do ajuste contra os sensores PurpleAir
+            double model = smoke.smoke().manaus(smoke.day());
+            p.row("Fumaça em Manaus (" + smoke.dayLabel() + ")", String.format(PT_BR, "%.0f µg/m³ (modelo)",
+                    SmokeVeil.micrograms(model)), SMOKE);
+            p.row("PM2.5 previsto em Manaus", String.format(PT_BR, "%.0f µg/m³ (fundo %.1f + fumaça)",
+                    SmokeVeil.pm25(model), SmokeVeil.SENSOR_BACKGROUND));
+            p.row("Véu de fumaça (P)", v.showSmoke() ? "ligado" : "desligado");
+        }
         p.chart("Focos por dia", 56, (batch, x, y, w, h) -> {
             int max = Arrays.stream(perDay).max().orElse(1);
             float barWidth = w / perDay.length;
@@ -903,8 +922,8 @@ final class ViewerHud {
             y = s.cellY();
             p = new Panel("Ponto do mapa", "célula de 30 m");
             p.row("Posição", grid == null ? x + ", " + y : position(grid.latitudeOf(y), grid.longitudeOf(x)));
-            p.row("Elevação", String.format(PT_BR, "%.0f m", landscape.elevation()[y * landscape.width() + x]));
-            p.row("Combustível", String.format(PT_BR, "%.0f%%", landscape.fuel()[y * landscape.width() + x] * 100));
+            p.row("Elevação", String.format(PT_BR, "%.0f m", landscape.elevation(y * landscape.width() + x)));
+            p.row("Combustível", String.format(PT_BR, "%.0f%%", landscape.fuel(y * landscape.width() + x) * 100));
         }
         int index = y * landscape.width() + x;
         if (landCover != null) {
@@ -953,6 +972,11 @@ final class ViewerHud {
                         : String.format(PT_BR, "%.0f", f.daysWithoutRain()));
             }
         }
+        SmokeLayer.Info smoke = v.smoke();
+        if (smoke != null && smoke.smoke() != null) {
+            p.row("Fumaça (" + smoke.dayLabel() + ")", String.format(PT_BR, "%.0f µg/m³ (modelo)",
+                    SmokeVeil.micrograms(smoke.smoke().valueAt(smoke.day(), latitude, longitude))), SMOKE);
+        }
         return p;
     }
 
@@ -977,6 +1001,9 @@ final class ViewerHud {
             }
             if (!month.partial()) {
                 items.add(new Object[] {v.observed() ? OBSERVED : 0x7000D9F2, "Queimado observado (O)", 0f});
+            }
+            if (v.smoke() != null) {
+                items.add(new Object[] {SMOKE, "Fumaça do modelo (P)", 0f});
             }
         }
         FontAtlas font = b.font();
@@ -1027,6 +1054,7 @@ final class ViewerHud {
         p.row("+ / -", "velocidade");
         p.row("V", "exagero do relevo (1, 2, 4, 8 ou 16 vezes)");
         p.row("L / F / O", "nomes / focos / queimado observado");
+        p.row("P", "véu de fumaça do modelo (o dia do filtro)");
         p.row("U", "focos: até o dia, só um dia ou o mês inteiro");
         p.row("J / K", "dia anterior / próximo no filtro");
         p.row("N / M", "mês anterior / próximo (Shift: ano)");

@@ -1,7 +1,9 @@
 package io.github.emanuxl19.pyrosim.app;
 
 import io.github.emanuxl19.pyrosim.core.Landscape;
+import io.github.emanuxl19.pyrosim.geo.BinaryCache;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
+import io.github.emanuxl19.pyrosim.geo.DetectionColumns;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.FuelTable;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
@@ -62,6 +64,12 @@ final class RegionalMap {
             return worldCoverLevel >= 0 ? WorldCover.overviewForGrid(grid, worldCoverLevel)
                     : WorldCover.forGrid(grid, worldCoverStep);
         }
+
+        /** A fonte da cobertura, para a chave do cache binário (fase 33). */
+        String landCoverKey() throws IOException {
+            return worldCoverLevel >= 0 ? WorldCover.overviewSourceKey(grid, worldCoverLevel)
+                    : WorldCover.sourceKey(grid, worldCoverStep);
+        }
     }
 
     /** Os focos de fora do quadro simulado, cada um no anel mais de dentro que o contém. */
@@ -83,15 +91,24 @@ final class RegionalMap {
         this.detections = detections;
     }
 
+    /** Um anel com o relevo e a cobertura já prontos (nos testes, sem baixar nada). */
+    static RegionalMap of(Ring ring, Landscape landscape, byte[] landCover, List<FireDetection> detections) {
+        return new RegionalMap(ring, landscape, landCover, detections);
+    }
+
     /** Monta o relevo e a cobertura do anel, com os focos dados. */
     static RegionalMap load(Ring ring, List<FireDetection> detections) throws IOException {
         GeoGrid grid = ring.grid;
-        byte[] classes = RealLandscape.classes(grid, ring.landCover());
-        Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(),
-                ring.terrariumZoom), classes, FuelTable.worldCover());
+        // as classes e o relevo prontos no cache binário (fase 33): sem os 4 blocos do WorldCover a 1/20 nem os PNGs
+        java.nio.file.Path cache = BinaryCache.dir("camadas");
+        String name = "anel-" + ring.name().toLowerCase(java.util.Locale.ROOT);
+        byte[] classes = RealLandscape.classes(grid, name, ring.landCoverKey(), cache, ring::landCover);
+        float[] elevations = RealLandscape.elevations(grid, name, "terrarium z" + ring.terrariumZoom, cache,
+                () -> new TerrariumElevation(CachedHttpTiles.terrarium(), ring.terrariumZoom));
+        Landscape landscape = RealLandscape.build(grid, elevations, classes, FuelTable.worldCover());
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
-                landscape.setElevation(x, y, landscape.elevation()[y * grid.width() + x] - ring.belowMeters);
+                landscape.setElevation(x, y, landscape.elevation(y * grid.width() + x) - ring.belowMeters);
             }
         }
         return new RegionalMap(ring, landscape, classes, detections);
@@ -99,7 +116,7 @@ final class RegionalMap {
 
     /** A elevação da célula ({@code y * largura + x}) em metros, sem o rebaixo da camada. */
     double elevationMeters(int index) {
-        return landscape.elevation()[index] + ring.belowMeters;
+        return landscape.elevation(index) + ring.belowMeters;
     }
 
     /** O mesmo anel com os focos de outro mês: o relevo e a cobertura não mudam. */
@@ -109,19 +126,27 @@ final class RegionalMap {
 
     /** Separa os focos entre os anéis; os do quadro simulado e os de fora do anel de longe ficam de fora. */
     static Split split(List<FireDetection> all, GeoGrid detail) {
-        List<FireDetection> near = new ArrayList<>();
-        List<FireDetection> far = new ArrayList<>();
-        for (FireDetection f : all) {
-            if (detail.cellOf(f.latitude(), f.longitude()).isPresent()) {
+        // em colunas (fase 36): os 176 mil focos do anel de longe ocupavam uns 30 MB como objetos; pelos índices, sem
+        // montar nenhum
+        DetectionColumns columns = DetectionColumns.of(all);
+        int[] near = new int[columns.size()];
+        int[] far = new int[columns.size()];
+        int nearCount = 0;
+        int farCount = 0;
+        for (int i = 0; i < columns.size(); i++) {
+            double latitude = columns.latitude(i);
+            double longitude = columns.longitude(i);
+            if (detail.cellOf(latitude, longitude).isPresent()) {
                 continue;
             }
-            if (Ring.NEAR.grid.cellOf(f.latitude(), f.longitude()).isPresent()) {
-                near.add(f);
-            } else if (Ring.FAR.grid.cellOf(f.latitude(), f.longitude()).isPresent()) {
-                far.add(f);
+            if (Ring.NEAR.grid.cellOf(latitude, longitude).isPresent()) {
+                near[nearCount++] = i;
+            } else if (Ring.FAR.grid.cellOf(latitude, longitude).isPresent()) {
+                far[farCount++] = i;
             }
         }
-        return new Split(List.copyOf(near), List.copyOf(far));
+        return new Split(columns.subset(java.util.Arrays.copyOf(near, nearCount)),
+                columns.subset(java.util.Arrays.copyOf(far, farCount)));
     }
 
     /**

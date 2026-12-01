@@ -75,6 +75,9 @@ class FociHeatTest {
         assertThat(heat.strongest(celula, dias(5))).isNull();
         assertThat(heat.count(0, dias(0, 1))).isZero();
         assertThat(heat.lastDay()).as("o último dia com foco, 20/11").isEqualTo(19);
+        // só os focos de novembro, em colunas (fase 36), na ordem da lista
+        assertThat(heat.detections()).isInstanceOf(io.github.emanuxl19.pyrosim.geo.DetectionColumns.class)
+                .hasSize(71).containsExactlyElementsOf(focos.subList(0, 71));
     }
 
     @Test

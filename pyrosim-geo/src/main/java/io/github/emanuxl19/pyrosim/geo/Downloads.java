@@ -103,9 +103,20 @@ public final class Downloads {
         }
     }
 
+    /** O servidor respondeu 404: o arquivo não existe ou ainda não foi publicado (o AQ1km sai semanas depois do mês). */
+    public static final class NotFoundException extends IOException {
+
+        private static final long serialVersionUID = 1L;
+
+        public NotFoundException(String message) {
+            super(message);
+        }
+    }
+
     /**
      * Baixa sempre. Se o servidor responder 429 (limite de pedidos, como o do Open-Meteo), espera o {@code Retry-After}
-     * (ou um minuto, no máximo cinco) e tenta de novo, até {@value #ATTEMPTS} vezes.
+     * (ou um minuto, no máximo cinco) e tenta de novo, até {@value #ATTEMPTS} vezes. Um 404 vira
+     * {@link NotFoundException}.
      */
     public static void fetch(URI source, Path target) throws IOException {
         fetch(source, target, java.util.Map.of());
@@ -127,6 +138,9 @@ public final class Downloads {
                 }
                 long seconds = response.headers().firstValue("Retry-After").map(Downloads::seconds).orElse(60L);
                 Thread.sleep(Math.min(seconds, 300) * 1000);
+            }
+            if (response.statusCode() == 404) {
+                throw new NotFoundException("HTTP 404 ao baixar " + source);
             }
             if (response.statusCode() != 200) {
                 throw new IOException("HTTP " + response.statusCode() + " ao baixar " + source);

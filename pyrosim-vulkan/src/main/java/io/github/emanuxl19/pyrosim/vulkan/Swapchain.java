@@ -23,6 +23,8 @@ final class Swapchain {
 
     final long handle;
     final int format;
+    /** O modo de apresentação que o Vulkan usa ({@link #choosePresentMode}). */
+    final int presentMode;
     final int width;
     final int height;
     final long[] images;
@@ -32,7 +34,8 @@ final class Swapchain {
     private final long[] depth;
 
     private Swapchain(long handle, int format, int width, int height, long[] images, long[] views, boolean copyable,
-                      long[] depth) {
+                      long[] depth, int presentMode) {
+        this.presentMode = presentMode;
         this.handle = handle;
         this.format = format;
         this.width = width;
@@ -51,12 +54,59 @@ final class Swapchain {
         return depth[2];
     }
 
-    static Swapchain create(VulkanContext ctx, int framebufferWidth, int framebufferHeight, long oldSwapchain) {
+    /**
+     * Com vsync, FIFO (espera o monitor e existe em todo driver). Sem, para medir quanto o quadro custa sem o teto do
+     * monitor (fase 32): o imediato, se houver; senão o mailbox; senão, o FIFO.
+     */
+    static int choosePresentMode(int[] supported, boolean vsync) {
+        if (vsync) {
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+        int best = VK_PRESENT_MODE_FIFO_KHR;
+        for (int mode : supported) {
+            if (mode == VK_PRESENT_MODE_IMMEDIATE_KHR) {
+                return mode;
+            }
+            if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
+                best = mode;
+            }
+        }
+        return best;
+    }
+
+    private static int presentMode(VulkanContext ctx, MemoryStack stack, boolean vsync) {
+        if (vsync) {
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+        IntBuffer count = stack.mallocInt(1);
+        check(vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physicalDevice, ctx.surface, count, null),
+                "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        IntBuffer modes = stack.mallocInt(count.get(0));
+        check(vkGetPhysicalDeviceSurfacePresentModesKHR(ctx.physicalDevice, ctx.surface, count, modes),
+                "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        int[] supported = new int[count.get(0)];
+        modes.get(supported);
+        return choosePresentMode(supported, false);
+    }
+
+    /** O nome do modo de apresentação, para o console. */
+    static String presentModeName(int mode) {
+        return switch (mode) {
+            case VK_PRESENT_MODE_IMMEDIATE_KHR -> "imediato";
+            case VK_PRESENT_MODE_MAILBOX_KHR -> "mailbox";
+            case VK_PRESENT_MODE_FIFO_KHR -> "FIFO (vsync)";
+            default -> "modo " + mode;
+        };
+    }
+
+    static Swapchain create(VulkanContext ctx, int framebufferWidth, int framebufferHeight, long oldSwapchain,
+                            boolean vsync) {
         try (MemoryStack stack = stackPush()) {
             VkSurfaceCapabilitiesKHR caps = VkSurfaceCapabilitiesKHR.malloc(stack);
             check(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(ctx.physicalDevice, ctx.surface, caps),
                     "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
             VkSurfaceFormatKHR surfaceFormat = chooseFormat(ctx, stack);
+            int mode = presentMode(ctx, stack, vsync);
 
             int width = framebufferWidth;
             int height = framebufferHeight;
@@ -84,8 +134,7 @@ final class Swapchain {
                     .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE)
                     .preTransform(caps.currentTransform())
                     .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
-                    // FIFO: espera o monitor (vsync) e existe em todo driver
-                    .presentMode(VK_PRESENT_MODE_FIFO_KHR)
+                    .presentMode(mode)
                     .clipped(true)
                     .oldSwapchain(oldSwapchain);
             info.imageExtent().set(width, height);
@@ -105,7 +154,7 @@ final class Swapchain {
             }
             long[] depth = ctx.createImage(width, height, DEPTH_FORMAT,
                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-            return new Swapchain(handle, surfaceFormat.format(), width, height, images, views, copyable, depth);
+            return new Swapchain(handle, surfaceFormat.format(), width, height, images, views, copyable, depth, mode);
         }
     }
 
@@ -134,7 +183,7 @@ final class Swapchain {
         }
         vkDestroyImageView(ctx.device, depth[2], null);
         vkDestroyImage(ctx.device, depth[0], null);
-        vkFreeMemory(ctx.device, depth[1], null);
+        ctx.freeMemory(depth[1]);
     }
 
     void destroy(VulkanContext ctx) {

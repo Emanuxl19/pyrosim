@@ -33,6 +33,12 @@ tasks.register<JavaExec>("viewer") {
     // heap de até 768 MB, devolvido ao sistema depois do GC da carga (fase 18: memória medida com --memory)
     jvmArgs(tornadoJvmArgs + "--sun-misc-unsafe-memory-access=allow" + "-Xmx768m" + "-XX:MaxHeapFreeRatio=30" +
             "-XX:MinHeapFreeRatio=10")
+    // -PviewerJvmArgs="-XX:+UseSerialGC -Xlog:gc:file=gc.log": opções a mais só na JVM da janela, para medir (fase 34);
+    // pelo JAVA_TOOL_OPTIONS elas iriam também às JVMs que o Gradle usa para sondar o JDK. Separadas por espaço, sem
+    // aspas: um caminho com espaço não cabe numa opção
+    providers.gradleProperty("viewerJvmArgs").orNull?.let { extra ->
+        jvmArgs(extra.trim().split(Regex("\\s+")).filter { it.isNotEmpty() })
+    }
 }
 
 // ./gradlew :pyrosim-app:scenario --args="--mode=forecast --engine=gpu" — cenário real de Careiro, outubro de 2023
@@ -168,6 +174,42 @@ tasks.register<JavaExec>("embers") {
     jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }
 
+tasks.register<JavaExec>("smokehindcast") {
+    group = "application"
+    description = "Testa no passado (2024-2026) a previsao de fumaca em Manaus para 1 a 3 dias, contra os sensores."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeHindcastRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
+tasks.register<JavaExec>("smokeforecast") {
+    group = "application"
+    description = "A previsao de fumaca em Manaus para hoje, amanha e depois, com os focos de ontem e o vento previsto."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeTodayRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
+tasks.register<JavaExec>("smokeview") {
+    group = "application"
+    description = "Calcula a fumaça da janela 3D (novembro e setembro de 2026) e confere com a da fase 23."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.SmokeViewRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
+tasks.register<JavaExec>("afternoon") {
+    group = "application"
+    description = "Troca o vento médio do dia pelo vento da tarde no Rothermel e nas brasas de Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.AfternoonWindRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
 tasks.register<JavaExec>("firebreak") {
     group = "application"
     description = "Mede o efeito das estradas do OpenStreetMap como aceiro na área queimada de Careiro."
@@ -184,4 +226,31 @@ tasks.register<JavaExec>("localcount") {
     mainClass = "io.github.emanuxl19.pyrosim.app.LocalCountRun"
     javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
     jvmArgs(tornadoJvmArgs + "-Xmx3g")
+}
+
+tasks.register<JavaExec>("bulletin") {
+    group = "application"
+    description = "O boletim diario de fumaca em Manaus: a previsao de 3 dias, os erros, os focos e os mapas em HTML."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.BulletinRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
+tasks.register<JavaExec>("episodes") {
+    group = "application"
+    description = "Episodios fortes: tres causas para o modelo ficar abaixo dos sensores nos dias de fumaca, testadas."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.EpisodeRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
+}
+
+tasks.register<JavaExec>("scars") {
+    group = "application"
+    description = "As brasas da fase 25 contra a area queimada do MapBiomas Fogo em 30 m (Earth Engine) em Careiro."
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "io.github.emanuxl19.pyrosim.app.ScarRun"
+    javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) }
+    jvmArgs(tornadoJvmArgs + "-Xmx1500m" + "-XX:MaxHeapFreeRatio=30" + "-XX:MinHeapFreeRatio=10")
 }

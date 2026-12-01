@@ -1,10 +1,7 @@
 package io.github.emanuxl19.pyrosim.vulkan;
 
 import static org.lwjgl.vulkan.VK10.vkDestroyBuffer;
-import static org.lwjgl.vulkan.VK10.vkFreeMemory;
 import static org.lwjgl.vulkan.VK10.vkUnmapMemory;
-
-import org.lwjgl.vulkan.VkDevice;
 
 /**
  * Um buffer do Vulkan com a memória dele. Se a memória é visível ao host, fica mapeada o tempo todo e
@@ -12,11 +9,11 @@ import org.lwjgl.vulkan.VkDevice;
  */
 record DeviceBuffer(long handle, long memory, long size, long mapped) {
 
-    void destroy(VkDevice device) {
+    void destroy(VulkanContext ctx) {
         if (mapped != 0) {
-            vkUnmapMemory(device, memory);
+            vkUnmapMemory(ctx.device, memory);
         }
-        vkDestroyBuffer(device, handle, null);
-        vkFreeMemory(device, memory, null);
+        vkDestroyBuffer(ctx.device, handle, null);
+        ctx.freeMemory(memory);
     }
 }

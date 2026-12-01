@@ -1,7 +1,9 @@
 package io.github.emanuxl19.pyrosim.vulkan;
 
 import io.github.emanuxl19.pyrosim.core.Landscape;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.function.IntPredicate;
 
 /**
@@ -16,13 +18,25 @@ import java.util.function.IntPredicate;
 public final class TerrainMesh {
 
     public static final int FLOATS_PER_VERTEX = 8;
+    /** O lado de um bloco, em quadrados da malha: o quadro de Manaus (512 quadrados por lado) fica com 8 × 8 blocos. */
+    public static final int TILE_QUADS = 64;
+
+    /**
+     * Um bloco da malha: os seus índices ({@code indexCount} a partir de {@code firstIndex}) e a caixa que contém os
+     * vértices dele, no mundo, com o exagero vertical da malha.
+     */
+    public record Tile(int firstIndex, int indexCount, float minX, float minY, float minZ, float maxX, float maxY,
+                       float maxZ) {
+    }
 
     private final float[] vertices;
     private final int[] indices;
+    private final List<Tile> tiles;
 
-    private TerrainMesh(float[] vertices, int[] indices) {
+    private TerrainMesh(float[] vertices, int[] indices, List<Tile> tiles) {
         this.vertices = vertices;
         this.indices = indices;
+        this.tiles = List.copyOf(tiles);
     }
 
     /** @param verticalExaggeration multiplica as elevações, para o relevo aparecer num mapa de quilômetros */
@@ -112,26 +126,53 @@ public final class TerrainMesh {
             }
         }
 
-        int[] indices = new int[(vertexColumns - 1) * (rows.length - 1) * 6];
+        int quadColumns = vertexColumns - 1;
+        int quadRows = rows.length - 1;
+        int[] indices = new int[quadColumns * quadRows * 6];
+        List<Tile> tiles = new ArrayList<>();
         int k = 0;
-        for (int j = 0; j < rows.length - 1; j++) {
-            for (int i = 0; i < vertexColumns - 1; i++) {
-                if (skip != null && skip.skip((columns[i] + columns[i + 1]) / 2f, (rows[j] + rows[j + 1]) / 2f)) {
-                    continue;
+        // os índices saem bloco a bloco, para o desenho pular os blocos fora da vista (fase 32)
+        for (int tj = 0; tj < quadRows; tj += TILE_QUADS) {
+            for (int ti = 0; ti < quadColumns; ti += TILE_QUADS) {
+                int first = k;
+                float[] box = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE,
+                    -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+                for (int j = tj; j < Math.min(tj + TILE_QUADS, quadRows); j++) {
+                    for (int i = ti; i < Math.min(ti + TILE_QUADS, quadColumns); i++) {
+                        if (skip != null && skip.skip((columns[i] + columns[i + 1]) / 2f,
+                                (rows[j] + rows[j + 1]) / 2f)) {
+                            continue;
+                        }
+                        int a = j * vertexColumns + i;
+                        int b = a + 1;
+                        int c = a + vertexColumns;
+                        int d = c + 1;
+                        indices[k++] = a;
+                        indices[k++] = b;
+                        indices[k++] = c;
+                        indices[k++] = b;
+                        indices[k++] = d;
+                        indices[k++] = c;
+                        include(box, vertices, a);
+                        include(box, vertices, b);
+                        include(box, vertices, c);
+                        include(box, vertices, d);
+                    }
                 }
-                int a = j * vertexColumns + i;
-                int b = a + 1;
-                int c = a + vertexColumns;
-                int d = c + 1;
-                indices[k++] = a;
-                indices[k++] = b;
-                indices[k++] = c;
-                indices[k++] = b;
-                indices[k++] = d;
-                indices[k++] = c;
+                if (k > first) {
+                    tiles.add(new Tile(first, k - first, box[0], box[1], box[2], box[3], box[4], box[5]));
+                }
             }
         }
-        return new TerrainMesh(vertices, k == indices.length ? indices : Arrays.copyOf(indices, k));
+        return new TerrainMesh(vertices, k == indices.length ? indices : Arrays.copyOf(indices, k), tiles);
+    }
+
+    private static void include(float[] box, float[] vertices, int vertex) {
+        int o = vertex * FLOATS_PER_VERTEX;
+        for (int axis = 0; axis < 3; axis++) {
+            box[axis] = Math.min(box[axis], vertices[o + axis]);
+            box[axis + 3] = Math.max(box[axis + 3], vertices[o + axis]);
+        }
     }
 
     /** 0, passo, 2 × passo... e a última posição, se ainda não entrou. */
@@ -174,12 +215,11 @@ public final class TerrainMesh {
     private static float[] blockMeans(Landscape landscape, int[] columns, int[] rows, int radius) {
         int width = landscape.width();
         int height = landscape.height();
-        float[] elevation = landscape.elevation();
         if (radius == 0) {
             float[] picked = new float[columns.length * rows.length];
             for (int j = 0; j < rows.length; j++) {
                 for (int i = 0; i < columns.length; i++) {
-                    picked[j * columns.length + i] = elevation[rows[j] * width + columns[i]];
+                    picked[j * columns.length + i] = landscape.elevation(rows[j] * width + columns[i]);
                 }
             }
             return picked;
@@ -193,7 +233,7 @@ public final class TerrainMesh {
             for (int y = y0; y <= y1; y++) {
                 Arrays.fill(rowSums, 0);
                 for (int x = 0; x < width; x++) {
-                    rowSums[x + 1] = rowSums[x] + elevation[y * width + x];
+                    rowSums[x + 1] = rowSums[x] + landscape.elevation(y * width + x);
                 }
                 for (int i = 0; i < columns.length; i++) {
                     int x0 = Math.max(columns[i] - radius, 0);
@@ -224,5 +264,10 @@ public final class TerrainMesh {
 
     public int indexCount() {
         return indices.length;
+    }
+
+    /** Os blocos, de oeste para leste e do sul para o norte; um bloco sem nenhum quadrado (no buraco) não entra. */
+    public List<Tile> tiles() {
+        return tiles;
     }
 }

@@ -49,7 +49,6 @@ public final class StatePng {
             throw new IllegalArgumentException(
                     "estado com " + state.length + " células para uma grade de " + landscape.cellCount());
         }
-        float[] fuel = landscape.fuel();
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -58,7 +57,7 @@ public final class StatePng {
                     case CellState.BURNING -> BURNING_COLOR;
                     case CellState.NON_BURNABLE -> WATER_COLOR;
                     case CellState.BURNED -> shade(BURNED_COLOR, hillshade(landscape, x, y));
-                    default -> shade(lerp(NO_FUEL_COLOR, FULL_FUEL_COLOR, fuel[i]), hillshade(landscape, x, y));
+                    default -> shade(lerp(NO_FUEL_COLOR, FULL_FUEL_COLOR, landscape.fuel(i)), hillshade(landscape, x, y));
                 };
                 image.setRGB(x, height - 1 - y, color);
             }
@@ -71,7 +70,6 @@ public final class StatePng {
      * ficam mais claras. Terreno plano dá exatamente 1.
      */
     private static double hillshade(Landscape landscape, int x, int y) {
-        float[] elevation = landscape.elevation();
         int width = landscape.width();
         int height = landscape.height();
         int west = Math.max(x - 1, 0);
@@ -79,8 +77,11 @@ public final class StatePng {
         int south = Math.max(y - 1, 0);
         int north = Math.min(y + 1, height - 1);
         double cell = landscape.cellSizeMeters();
-        double dzdx = east == west ? 0 : (elevation[y * width + east] - elevation[y * width + west]) / ((east - west) * cell);
-        double dzdy = north == south ? 0 : (elevation[north * width + x] - elevation[south * width + x]) / ((north - south) * cell);
+        double dzdx = east == west ? 0
+                : (landscape.elevation(y * width + east) - landscape.elevation(y * width + west)) / ((east - west) * cell);
+        double dzdy = north == south ? 0
+                : (landscape.elevation(north * width + x) - landscape.elevation(south * width + x))
+                / ((north - south) * cell);
         double shade = 1 + SHADE_GAIN * (dzdx - dzdy) / Math.sqrt(2);
         return Math.clamp(shade, MIN_SHADE, MAX_SHADE);
     }

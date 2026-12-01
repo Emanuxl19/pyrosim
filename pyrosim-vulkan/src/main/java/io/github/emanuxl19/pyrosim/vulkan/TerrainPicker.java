@@ -75,9 +75,8 @@ public final class TerrainPicker {
         int y1 = Math.min(y0 + 1, height - 1);
         float fx = gx - x0;
         float fy = gy - y0;
-        float[] e = landscape.elevation();
-        float south = e[y0 * width + x0] * (1 - fx) + e[y0 * width + x1] * fx;
-        float north = e[y1 * width + x0] * (1 - fx) + e[y1 * width + x1] * fx;
+        float south = landscape.elevation(y0 * width + x0) * (1 - fx) + landscape.elevation(y0 * width + x1) * fx;
+        float north = landscape.elevation(y1 * width + x0) * (1 - fx) + landscape.elevation(y1 * width + x1) * fx;
         return (south * (1 - fy) + north * fy) * exaggeration;
     }
 
