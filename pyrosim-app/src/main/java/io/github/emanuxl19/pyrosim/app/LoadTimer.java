@@ -25,12 +25,14 @@ final class LoadTimer {
     private final LongSupplier nanos;
     private final LongSupplier allocatedBytes;
     private final long start;
+    private final long jvmBeforeMainMillis;
     private long last;
     private long lastBytes;
     private final List<Stage> stages = new ArrayList<>();
 
     LoadTimer() {
-        this(System::nanoTime, LoadTimer::currentThreadAllocatedBytes);
+        this(System::nanoTime, LoadTimer::currentThreadAllocatedBytes,
+                () -> ManagementFactory.getRuntimeMXBean().getUptime());
     }
 
     LoadTimer(LongSupplier nanos) {
@@ -39,11 +41,25 @@ final class LoadTimer {
 
     /** @param allocatedBytes quanto a linha já alocou, em bytes; negativo se não houver contador */
     LoadTimer(LongSupplier nanos, LongSupplier allocatedBytes) {
+        this(nanos, allocatedBytes, () -> -1L);
+    }
+
+    /**
+     * @param jvmUptimeMillis há quanto tempo a JVM está de pé, em ms; negativo se não houver; lido uma vez, na criação,
+     *                        para dizer o que a JVM gastou antes do {@code main} (fase 35)
+     */
+    LoadTimer(LongSupplier nanos, LongSupplier allocatedBytes, LongSupplier jvmUptimeMillis) {
         this.nanos = nanos;
         this.allocatedBytes = allocatedBytes;
+        this.jvmBeforeMainMillis = jvmUptimeMillis.getAsLong();
         this.start = nanos.getAsLong();
         this.last = start;
         this.lastBytes = allocatedBytes.getAsLong();
+    }
+
+    /** O que a JVM viveu antes de o relógio nascer (o começo do {@code main}), em segundos; NaN se não souber. */
+    double jvmBeforeMainSeconds() {
+        return jvmBeforeMainMillis >= 0 ? jvmBeforeMainMillis / 1000.0 : Double.NaN;
     }
 
     /** Quanto a linha atual já alocou, em bytes; −1 se a JVM não contar. */
@@ -74,6 +90,10 @@ final class LoadTimer {
     /** Uma linha sem acentos, para o console do Windows. */
     String report() {
         StringBuilder line = new StringBuilder("carga: ");
+        double jvm = jvmBeforeMainSeconds();
+        if (!Double.isNaN(jvm)) {
+            line.append(String.format(Locale.ROOT, "jvm ate o main %.1f s | ", jvm));
+        }
         for (Stage s : stages) {
             line.append(String.format(Locale.ROOT, "%s %.1f s", s.name(), s.seconds()));
             if (!Double.isNaN(s.megabytes())) {
@@ -81,6 +101,10 @@ final class LoadTimer {
             }
             line.append(" | ");
         }
-        return line.append(String.format(Locale.ROOT, "total %.1f s", totalSeconds())).toString();
+        line.append(String.format(Locale.ROOT, "total %.1f s", totalSeconds()));
+        if (!Double.isNaN(jvm)) {
+            line.append(String.format(Locale.ROOT, " | desde a JVM %.1f s", jvm + totalSeconds()));
+        }
+        return line.toString();
     }
 }

@@ -145,27 +145,24 @@ final class MonthScenario {
                 .sorted(Comparator.comparing(FireDetection::timeUtc))
                 .toList();
         LocalDate first = month.atDay(1);
-        LocalDate last = month.atEndOfMonth();
-        // mês corrente: o ERA5 chega com uns 5 dias de atraso, e o mês vai até o último dia publicado
-        boolean current = !last.isBefore(LocalDate.now(ZoneOffset.UTC));
-        if (current) {
-            last = LocalDate.now(ZoneOffset.UTC).minusDays(1);
-        }
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        // o ERA5 chega com uns 5 dias de atraso: o mês vai até o último dia publicado e fica parcial enquanto não tiver
+        // todos, no mês corrente e no que acabou há poucos dias (na virada, a janela caía; fase 35)
         List<OpenMeteoDaily.Day> daily = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
-                RealScenario.CAREIRO_LONGITUDE, first, last);
-        int days = current ? contiguousDays(daily, first) : month.lengthOfMonth();
-        if (current) {
-            if (days == 0) {
-                throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
-            }
-            last = first.plusDays(days - 1);
-            daily = daily.subList(0, days);
+                RealScenario.CAREIRO_LONGITUDE, first, lastRequested(month, today));
+        int days = contiguousDays(daily, first);
+        if (days == 0) {
+            throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
         }
+        boolean partial = !complete(month, days);
+        if (partial && overdue(month, today)) {
+            throw new IllegalStateException("o ERA5 devolveu " + days + " de " + month.lengthOfMonth() + " dias de "
+                    + month);
+        }
+        LocalDate last = first.plusDays(days - 1);
+        daily = daily.subList(0, days);
         List<OpenMeteoWind.Hour> hours = OpenMeteoWind.hourly(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, first, last);
-        if (daily.size() != days) {
-            throw new IllegalStateException("o ERA5 devolveu " + daily.size() + " de " + days + " dias de " + month);
-        }
         // o déficit acumula desde janeiro, no fim da estação chuvosa, quando o solo está cheio
         List<OpenMeteoDaily.Day> sinceJanuary = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, LocalDate.of(month.getYear(), 1, 1), last);
@@ -188,8 +185,8 @@ final class MonthScenario {
             area[1][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray();
             area[2][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray();
         }
-        // o AQ1km de um mês só sai depois que ele acaba
-        LandCoverRaster burned = current ? null : InpeBurnedArea.forGrid(grid, month);
+        // o AQ1km de um mês só sai semanas depois que ele acaba
+        LandCoverRaster burned = partial ? null : InpeBurnedArea.forGridIfPublished(grid, month);
         return new MonthScenario(month, grid, landscape, detections, classes, burned, List.copyOf(hours),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
@@ -201,9 +198,28 @@ final class MonthScenario {
         return dailyWind.length;
     }
 
-    /** Se o mês ainda não acabou: o tempo vai só até o último dia do ERA5 e não há AQ1km. */
+    /**
+     * Se o mês está incompleto: o tempo vai só até o último dia do ERA5, ou o AQ1km ainda não saiu (no mês corrente e
+     * nos primeiros dias, ou semanas, depois dele).
+     */
     boolean partial() {
         return burned == null;
+    }
+
+    /** O último dia a pedir ao ERA5: o fim do mês, ou ontem (UTC) se o mês ainda não acabou antes disso. */
+    static LocalDate lastRequested(YearMonth month, LocalDate todayUtc) {
+        LocalDate yesterday = todayUtc.minusDays(1);
+        return month.atEndOfMonth().isBefore(yesterday) ? month.atEndOfMonth() : yesterday;
+    }
+
+    /** Se o ERA5 tem todos os dias do mês. */
+    static boolean complete(YearMonth month, int days) {
+        return days == month.lengthOfMonth();
+    }
+
+    /** Se o mês acabou há mais tempo do que o atraso do ERA5: aí faltar dia é erro, não mês parcial. */
+    static boolean overdue(YearMonth month, LocalDate todayUtc) {
+        return month.atEndOfMonth().isBefore(todayUtc.minusDays(OpenMeteoDaily.RECENT_DAYS));
     }
 
     /** Último dia com tempo, o da virada final do replay. */

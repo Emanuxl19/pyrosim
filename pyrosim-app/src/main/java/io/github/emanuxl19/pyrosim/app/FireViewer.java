@@ -69,7 +69,8 @@ import org.lwjgl.glfw.GLFWErrorCallback;
  * Para medir (fase 32): {@code --rings=sync} carrega os anéis antes da janela, como antes; {@code --culling=off}
  * desenha todos os blocos do terreno; {@code --vsync=off} troca os quadros sem esperar o monitor. Fase 33:
  * {@code --smoke=exact} calcula a fumaça do mês como antes (desde o aquecimento, com a grade puff a puff) e
- * {@code --cache=off} carrega sem o cache binário.
+ * {@code --cache=off} carrega sem o cache binário. Fase 35: {@code --abertura=antiga} abre como antes (compila os
+ * shaders, não prepara o motor em segundo plano e dá os primeiros passos antes do primeiro quadro).
  * <p>
  * {@code --scenario=careiro} é o cenário da fase 4: Careiro, outubro de 2023, com a umidade fixa (70% da tabela),
  * {@value #STEPS_PER_DAY} passos por dia e o vento médio de 3 a 13/10.
@@ -184,6 +185,8 @@ public final class FireViewer {
     private boolean measureMemory;
     /** O contexto do Vulkan, para o {@code --memory} dizer o que ele pediu ao driver. */
     private VulkanContext vulkan;
+    /** {@code --abertura=antiga}: sem o SPIR-V guardado, sem o kernel em segundo plano e com os passos antes do 1º quadro. */
+    private boolean oldOpening;
     /** {@code --smoke=exact}: a fumaça calculada como antes da fase 33, para comparar. */
     private boolean smokeExact;
     private float[] hudFactors;
@@ -252,6 +255,7 @@ public final class FireViewer {
         boolean ringsSync = false;
         boolean vsync = true;
         boolean smokeExact = false;
+        boolean oldOpening = false;
         for (String arg : args) {
             if (arg.startsWith("--size=")) {
                 side = Integer.parseInt(arg.substring(7));
@@ -316,6 +320,8 @@ public final class FireViewer {
             } else if (arg.equals("--cache=off")) {
                 // antes de qualquer leitura: tudo carrega como antes da fase 33
                 System.setProperty("pyrosim.cache.binario", "off");
+            } else if (arg.equals("--abertura=antiga")) {
+                oldOpening = true;
             } else if (arg.startsWith("--firebreaks=")) {
                 firebreakRoads = Firebreaks.Roads.valueOf(arg.substring(13).toUpperCase(Locale.ROOT));
             } else {
@@ -329,10 +335,12 @@ public final class FireViewer {
             System.out.println("GPU indisponivel (" + GpuSupport.describe() + "); rodando na CPU");
             gpu = false;
         }
+        timer.mark("gpu");
         FontAtlas font = withHud ? FontAtlas.system().orElse(null) : null;
         if (withHud && font == null) {
             System.out.println("nenhuma fonte do sistema encontrada; a janela abre sem textos nem paineis");
         }
+        timer.mark("fonte");
 
         GLFWErrorCallback.createPrint(System.err).set();
         if (!glfwInit()) {
@@ -453,6 +461,10 @@ public final class FireViewer {
             surface = TerrainSurface.encode(landscape, null, null);
             defaultExaggeration = DEMO_EXAGGERATION;
         }
+        if (!oldOpening) {
+            // na GPU, o kernel compila enquanto o Vulkan e a malha montam (fase 35)
+            engine.prepareInBackground();
+        }
         List<OsmXml.Place> osmPlaces = null;
         if (withOsm && grid != null && monthToShow == null) {
             osmCity = loadOsm(grid);
@@ -468,6 +480,10 @@ public final class FireViewer {
         }
         try (VulkanContext ctx = new VulkanContext(window)) {
             probe(memory, "vulkan pronto", ctx);
+            if (!oldOpening) {
+                // o SPIR-V já compilado, sem o shaderc (uns 1,1 s por abertura; fase 35)
+                ctx.setShaderCache(io.github.emanuxl19.pyrosim.geo.Downloads.cacheRoot().resolve("spirv"));
+            }
             String engineName = gpu ? "GPU " + GpuSupport.describe() : "CPU paralela";
             var viewer = new FireViewer(window, landscape, engine, engineName, side, scenario, month,
                     exaggeration != null ? exaggeration : defaultExaggeration);
@@ -527,6 +543,7 @@ public final class FireViewer {
             TerrainMesh mesh = TerrainMesh.build(landscape, viewer.meshExaggeration, stride, null,
                     grid == null ? null : flatCells(surface), FLATTEN_RADIUS_CELLS);
             int vertexCount = mesh.vertexCount();
+            timer.mark("malha");
             try (TerrainRenderer renderer = new TerrainRenderer(ctx, mesh, side, side, surface, font, vsync)) {
                 // a malha já está na GPU: os arrays dela (15 MB no quadro de Manaus) podem ir embora
                 mesh = null;
@@ -534,7 +551,7 @@ public final class FireViewer {
                 renderer.setShowObserved(observed);
                 renderer.setOsmCity(osmLoaded);
                 renderer.setCulling(culling);
-                timer.mark("malha do quadro");
+                timer.mark("renderizador");
                 probe(memory, "malha do quadro na GPU", ctx);
                 viewer.vulkan = ctx;
                 float detailSize = side * landscape.cellSizeMeters();
@@ -556,6 +573,7 @@ public final class FireViewer {
                 ringsTask = null;
                 viewer.openingStart = openingStart;
                 viewer.measureMemory = memory;
+                viewer.oldOpening = oldOpening;
                 if (syncRings != null) {
                     viewer.applyRings(syncRings);
                     syncRings = null;
@@ -641,6 +659,9 @@ public final class FireViewer {
         double fps = 0;
         while (!glfwWindowShouldClose(window)) {
             glfwPollEvents();
+            if (loadTimer != null) {
+                loadTimer.mark("eventos");
+            }
             long now = System.nanoTime();
             float dt = Math.min(0.1f, (now - lastFrame) / 1e9f);
             lastFrame = now;
@@ -648,7 +669,9 @@ public final class FireViewer {
             if (pending != null && pending.isDone()) {
                 finishMonthLoad();
             }
-            if (ringsTask != null && ringsTask.isDone()) {
+            // fase 35: com o cache, os anéis ficam prontos antes do laço; subi-los para a GPU no quadro 0 atrasava o
+            // primeiro quadro em uns 0,8 s, e eles entram no quadro 1
+            if (ringsTask != null && ringsTask.isDone() && (frame > 0 || oldOpening)) {
                 finishRings();
             }
             if (simulatedClick != null && frame == 1) {
@@ -663,10 +686,17 @@ public final class FireViewer {
                 lastY = (simulatedSelection[1] + 1) / 2 * h[0];
                 selectAtCursor();
             }
-            if (running && frame % framesPerStep == 0) {
+            // fase 35: o primeiro quadro sai antes dos primeiros passos, e os passos do quadro 0 vêm logo depois dele; o
+            // quadro 1 em diante mostra o mesmo de antes, e a captura não muda
+            boolean stepsAfterFirstFrame = frame == 0 && !oldOpening;
+            if (!stepsAfterFirstFrame && running && frame % framesPerStep == 0) {
                 for (int i = 0; i < stepsPerFrame && running; i++) {
                     advance();
                 }
+            }
+            if (loadTimer != null && !stepsAfterFirstFrame) {
+                // com a GPU, o TornadoVM compila o kernel no primeiro passo, se não compilou em segundo plano
+                loadTimer.mark("primeiros passos");
             }
             // a troca de mês pedida na linha de comando espera os anéis, que também trocam de mês
             if (loadMonthTarget != null && frame >= 2 && ringsTask == null) {
@@ -685,6 +715,9 @@ public final class FireViewer {
             byte[] state = frameState;
             var viewProjection = camera.viewProjection(renderer.aspectRatio());
             updateHaze();
+            if (loadTimer != null) {
+                loadTimer.mark("estado");
+            }
             if (hud != null) {
                 int[] size = renderer.screenSize();
                 ViewerHud.View view = view(seconds, fps, state);
@@ -693,17 +726,31 @@ public final class FireViewer {
                     renderer.updateContextState(farLayer, farState);
                 }
                 hud.draw(batch, camera, size[0], size[1], view);
+                if (loadTimer != null) {
+                    loadTimer.mark("painel");
+                }
                 renderer.render(state, viewProjection, camera.eye(), seconds, batch);
             } else {
                 renderer.render(state, viewProjection, camera.eye(), seconds, null);
             }
-            frame++;
-            framesSinceTitle++;
             if (loadTimer != null) {
                 loadTimer.mark("primeiro quadro");
                 System.out.println(loadTimer.report());
+                if (vulkan != null) {
+                    System.out.println(vulkan.describeOpening());
+                }
                 loadTimer = null;
             }
+            if (stepsAfterFirstFrame && running && frame % framesPerStep == 0) {
+                long stepsStart = System.nanoTime();
+                for (int i = 0; i < stepsPerFrame && running; i++) {
+                    advance();
+                }
+                System.out.printf(Locale.ROOT, "primeiros passos, depois do primeiro quadro: %.1f s%n",
+                        (System.nanoTime() - stepsStart) / 1e9);
+            }
+            frame++;
+            framesSinceTitle++;
             if (capture != null && captureFrame >= 0 && frame > captureFrame && !renderer.capturePending()) {
                 double mean = frame / ((System.nanoTime() - start) / 1e9);
                 System.out.printf(Locale.ROOT, "quadro %d gravado em %s (media de %.1f quadros por segundo; %d de %d "

@@ -87,4 +87,21 @@ class MonthScenarioTest {
         assertThat(MonthScenario.detectionCells(focos, LocalDate.of(2026, 9, 4), grade, aceiro))
                 .containsExactly(4 * 10 + 8);
     }
+
+    @Test
+    void naViradaDoMesOMesQueAcabouVaiAteOntemEFicaParcialSemTodosOsDias() {
+        YearMonth novembro = YearMonth.of(2026, 11);
+
+        assertThat(MonthScenario.lastRequested(novembro, LocalDate.of(2026, 12, 1))).isEqualTo(LocalDate.of(2026, 11, 30));
+        assertThat(MonthScenario.lastRequested(novembro, LocalDate.of(2026, 11, 15))).isEqualTo(LocalDate.of(2026, 11, 14));
+        assertThat(MonthScenario.lastRequested(YearMonth.of(2026, 10), LocalDate.of(2026, 12, 1)))
+                .isEqualTo(LocalDate.of(2026, 10, 31));
+        // o ERA5 só até o dia 29: o mês que acabou ontem ainda é parcial, como o corrente
+        assertThat(MonthScenario.complete(novembro, 29)).isFalse();
+        assertThat(MonthScenario.complete(novembro, 30)).isTrue();
+        // um mês que acabou há mais de 10 dias já devia estar completo: faltar dia nele é erro, não mês parcial
+        assertThat(MonthScenario.overdue(novembro, LocalDate.of(2026, 12, 1))).isFalse();
+        assertThat(MonthScenario.overdue(novembro, LocalDate.of(2026, 12, 11))).isTrue();
+        assertThat(MonthScenario.overdue(YearMonth.of(2026, 10), LocalDate.of(2026, 12, 1))).isTrue();
+    }
 }

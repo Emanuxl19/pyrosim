@@ -57,4 +57,20 @@ class LoadTimerTest {
         assertThat(relogio.stages()).isEmpty();
         assertThat(relogio.report()).isEqualTo("carga: total 0.0 s");
     }
+
+    @Test
+    void comOTempoDeVidaDaJvmORelatorioDizAJvmAteOMainEOTempoDesdeAJvm() {
+        long[] agora = {0};
+        long[] vida = {800};
+        LoadTimer relogio = new LoadTimer(() -> agora[0], () -> -1L, () -> vida[0]);
+        agora[0] = 2_000_000_000L;
+        vida[0] = 9_999;
+        relogio.mark("quadro");
+        agora[0] = 2_500_000_000L;
+        relogio.mark("aneis");
+
+        assertThat(relogio.jvmBeforeMainSeconds()).isEqualTo(0.8);
+        assertThat(relogio.report())
+                .isEqualTo("carga: jvm ate o main 0.8 s | quadro 2.0 s | aneis 0.5 s | total 2.5 s | desde a JVM 3.3 s");
+    }
 }
