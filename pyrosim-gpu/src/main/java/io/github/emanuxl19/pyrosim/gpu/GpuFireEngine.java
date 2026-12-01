@@ -8,6 +8,8 @@ import io.github.emanuxl19.pyrosim.core.Weather;
 import java.lang.foreign.MemorySegment;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import uk.ac.manchester.tornado.api.TaskGraph;
 import uk.ac.manchester.tornado.api.TornadoExecutionPlan;
@@ -41,6 +43,9 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
     private final IntArray stepIndex;
     private final FloatArray packed;
     private final List<FloatArray> layers;
+    // trava privada: um synchronized no próprio motor deixaria qualquer código de fora travar nele
+    private final Object preparationLock = new Object();
+    private CompletableFuture<Void> preparing;
     private final TornadoExecutionPlan plan;
     private final boolean profiling;
     private long stepCount;
@@ -94,8 +99,35 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
         return true;
     }
 
+    /** Compila o kernel numa linha de fundo ({@code withPreCompilation}); o primeiro passo espera ela terminar. */
+    @Override
+    public void prepareInBackground() {
+        synchronized (preparationLock) {
+            if (preparing == null) {
+                preparing = CompletableFuture.runAsync(plan::withPreCompilation);
+            }
+        }
+    }
+
+    /** Espera a compilação em segundo plano; se ela falhou, o passo compila como antes. */
+    private void awaitPreparation() {
+        CompletableFuture<Void> pending;
+        synchronized (preparationLock) {
+            pending = preparing;
+            preparing = null;
+        }
+        if (pending != null) {
+            try {
+                pending.join();
+            } catch (CompletionException e) {
+                System.out.println("a compilacao do kernel em segundo plano falhou; o passo compila: " + e.getCause());
+            }
+        }
+    }
+
     @Override
     public void step() {
+        awaitPreparation();
         stepIndex.set(0, (int) stepCount);
         TornadoExecutionResult result = plan.execute();
         if (profiling) {
@@ -177,6 +209,7 @@ public final class GpuFireEngine implements FireSimulation, AutoCloseable {
     /** Libera a memória que o plano de execução reservou na GPU. */
     @Override
     public void close() {
+        awaitPreparation();
         try {
             plan.close();
         } catch (TornadoExecutionPlanException e) {

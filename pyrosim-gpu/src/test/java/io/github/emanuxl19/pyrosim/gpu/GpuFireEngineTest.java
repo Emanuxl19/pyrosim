@@ -24,6 +24,30 @@ class GpuFireEngineTest extends FireSimulationContract {
     }
 
     @Test
+    void prepararEmSegundoPlanoNaoMudaOResultado() {
+        Landscape terreno = io.github.emanuxl19.pyrosim.core.TestLandscapes.varied(64);
+        Weather tempo = new Weather(3f, 1f);
+
+        try (GpuFireEngine preparado = new GpuFireEngine(terreno, tempo, REALISTA, 7L);
+             GpuFireEngine direto = new GpuFireEngine(terreno, tempo, REALISTA, 7L)) {
+            preparado.prepareInBackground();
+            preparado.ignite(32, 32);
+            direto.ignite(32, 32);
+            for (int i = 0; i < 20; i++) {
+                preparado.step();
+                direto.step();
+            }
+            byte[] a = new byte[terreno.cellCount()];
+            byte[] b = new byte[terreno.cellCount()];
+            preparado.snapshotInto(a);
+            direto.snapshotInto(b);
+
+            assertThat(a).containsExactly(b);
+            assertThat(preparado.stepCount()).isEqualTo(20);
+        }
+    }
+
+    @Test
     void oMotorUsaAsCamadasDoTerrenoSemCopiar() {
         Landscape terreno = Landscape.flat(32, 16, 30f, 0.7f, 0.2f);
 
