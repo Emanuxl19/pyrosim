@@ -291,6 +291,8 @@ class InpeFocosTest {
         assertThat(doCache).containsExactlyElementsOf(doCsv);
         assertThat(InpeFocos.read(arquivo, CAREIRO, InpeFocos.viirs(), cache()))
                 .containsExactlyElementsOf(InpeFocos.read(arquivo, CAREIRO, InpeFocos.viirs()));
+        // pelo cache, as próprias colunas (fase 36), sem montar a lista de objetos
+        assertThat(doCache).isInstanceOf(DetectionColumns.class);
     }
 
     @Test
@@ -395,6 +397,8 @@ class InpeFocosTest {
                 .as("colunas inteiras").hasSize(2);
         assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 7}, new float[] {10, 20}), f -> true))
                 .as("país fora dos textos").isNull();
+        assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, -1}, new float[] {10, 20}), f -> true))
+                .as("índice negativo").isNull();
         assertThat(InpeFocos.Columns.detections(colunas(new int[] {2, 2}, new float[] {10}), f -> true))
                 .as("coluna mais curta").isNull();
         assertThat(InpeFocos.Columns.detections(new BinaryCache.Sections().put("latitude", new double[] {-3.4}),

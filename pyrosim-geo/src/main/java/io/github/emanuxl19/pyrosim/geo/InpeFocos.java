@@ -364,23 +364,17 @@ public final class InpeFocos {
                     || country.length != n || frp.length != n || daysWithoutRain.length != n || fireRisk.length != n) {
                 return null;
             }
-            // o país como na leitura do CSV: um texto só por país
-            String[] countries = new String[texts.length];
-            List<FireDetection> detections = new ArrayList<>();
-            for (int i = 0; i < latitude.length; i++) {
-                int c = country[i];
-                if (countries[c] == null) {
-                    countries[c] = texts[c].intern();
-                }
-                FireDetection f = new FireDetection(latitude[i], longitude[i],
-                        LocalDateTime.ofEpochSecond(seconds[i], 0, ZoneOffset.UTC), texts[satellite[i]],
-                        texts[municipality[i]], orNull(frp[i]), orNull(daysWithoutRain[i]), orNull(fireRisk[i]),
-                        countries[c]);
-                if (accept.test(f)) {
-                    detections.add(f);
+            // as próprias colunas do cache (fase 36): o filtro monta cada foco por um instante, e só o recorte fica
+            DetectionColumns all = DetectionColumns.fromCache(latitude, longitude, seconds, satellite, municipality,
+                    country, frp, daysWithoutRain, fireRisk, texts);
+            int[] kept = new int[n];
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                if (accept.test(all.get(i))) {
+                    kept[count++] = i;
                 }
             }
-            return detections;
+            return all.subset(Arrays.copyOf(kept, count));
         }
     }
 
