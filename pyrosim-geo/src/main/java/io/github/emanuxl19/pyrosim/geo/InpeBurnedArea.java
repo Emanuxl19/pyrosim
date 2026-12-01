@@ -25,6 +25,28 @@ public final class InpeBurnedArea {
         return String.format(Locale.ROOT, URL, month.getYear(), month.getMonthValue());
     }
 
+    /** Uma leitura que pode não ter arquivo ainda. */
+    interface Read {
+        LandCoverRaster read() throws IOException;
+    }
+
+    /** O que {@code read} devolve, ou {@code null} se o servidor disser 404 (o mosaico ainda não saiu). */
+    static LandCoverRaster ifPublished(Read read) throws IOException {
+        try {
+            return read.read();
+        } catch (Downloads.NotFoundException e) {
+            return null;
+        }
+    }
+
+    /**
+     * O mosaico do mês na grade, ou {@code null} se o INPE ainda não o publicou: ele sai semanas depois do mês, e na
+     * virada a janela não pode cair por isso (fase 35).
+     */
+    public static LandCoverRaster forGridIfPublished(GeoGrid grid, YearMonth month) throws IOException {
+        return ifPublished(() -> forGrid(grid, month));
+    }
+
     /** Baixa (uma vez) o mosaico do mês e recorta a área da grade. */
     public static LandCoverRaster forGrid(GeoGrid grid, YearMonth month) throws IOException {
         Path file = Downloads.cacheRoot().resolve("aq1km")

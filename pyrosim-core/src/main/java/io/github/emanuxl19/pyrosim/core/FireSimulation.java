@@ -52,4 +52,11 @@ public interface FireSimulation {
 
     /** Troca vento e umidade a partir do próximo passo, para o tempo variar ao longo da simulação. */
     void setWeather(Weather weather);
+
+    /**
+     * Começa, numa linha de fundo, o que o primeiro passo faria antes de andar (na GPU, compilar o kernel), para a
+     * abertura da janela não esperar por isso (fase 35). Não muda o resultado; por padrão, não faz nada.
+     */
+    default void prepareInBackground() {
+    }
 }

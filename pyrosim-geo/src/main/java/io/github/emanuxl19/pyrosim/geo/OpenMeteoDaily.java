@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -30,10 +31,13 @@ public final class OpenMeteoDaily {
     private OpenMeteoDaily() {
     }
 
-    /** Baixa (uma vez) os dias do período e devolve os que têm todos os valores. */
+    /** Quantos dias o ERA5 pode levar para ficar completo; um período mais recente é baixado de novo a cada dia. */
+    public static final int RECENT_DAYS = 10;
+
+    /** Baixa (uma vez; um período recente, uma vez por dia) os dias do período e devolve os que têm todos os valores. */
     public static List<Day> daily(double latitude, double longitude, LocalDate start, LocalDate end) throws IOException {
-        Path file = Downloads.cacheRoot().resolve("openmeteo").resolve(String.format(Locale.ROOT,
-                "diario_%.4f_%.4f_%s_%s.json", latitude, longitude, start, end));
+        Path file = Downloads.cacheRoot().resolve("openmeteo").resolve(OpenMeteoJson.cacheName("diario", latitude,
+                longitude, start, end, LocalDate.now(ZoneOffset.UTC)));
         Downloads.fetchIfMissing(URI.create(String.format(Locale.ROOT, URL, latitude, longitude, start, end)), file);
         return parse(Files.readString(file, StandardCharsets.UTF_8));
     }

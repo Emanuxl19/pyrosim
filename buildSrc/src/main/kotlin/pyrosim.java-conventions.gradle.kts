@@ -37,6 +37,9 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.test {
     useJUnitPlatform()
     finalizedBy(tasks.jacocoTestReport)
+    // nos testes, o cache binário da fase 33 fica desligado: nada é gravado no ~/.pyrosim/cache, e os testes do cache
+    // passam a própria pasta
+    systemProperty("pyrosim.cache.binario", "off")
 }
 
 // ---------------------------------------------------------------- esteira (docs/ESTEIRA.md)

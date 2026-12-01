@@ -57,13 +57,12 @@ public final class TerrainSurface {
             throw new IllegalArgumentException("as classes precisam de uma posição por célula (" + cells + ")");
         }
         byte[] initial = landscape.initialState();
-        float[] fuel = landscape.fuel();
         byte[] surface = new byte[cells];
         for (int i = 0; i < cells; i++) {
             int kind = landCover != null ? kindOf(landCover[i] & 0xFF) : 0;
             if (kind == 0) {
                 kind = initial[i] == CellState.NON_BURNABLE ? WATER
-                        : FUEL_BASE + Math.round(Math.max(0f, Math.min(1f, fuel[i])) * 100);
+                        : FUEL_BASE + Math.round(Math.max(0f, Math.min(1f, landscape.fuel(i))) * 100);
             }
             if (observedBurned != null && observedBurned.test(i)) {
                 kind |= OBSERVED;

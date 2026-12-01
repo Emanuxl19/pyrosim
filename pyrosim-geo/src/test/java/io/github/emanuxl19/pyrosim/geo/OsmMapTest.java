@@ -128,4 +128,78 @@ class OsmMapTest {
         byte[] mapa = OsmMap.rasterize(xml(), dentro, false);
         assertThat(mapa[3 * 10 + 3]).isEqualTo(OsmMap.MAJOR_ROAD);
     }
+
+    // o cache binário da fase 33: nos testes o cache fica desligado, e estes passam a própria pasta
+
+    @Test
+    void asRuasPeloCacheSaoIguaisAsDoXmlQueSoELidoDeNovoQuandoMuda() throws IOException {
+        Path arquivo = xml();
+        Path cache = pasta.resolve("cache");
+        byte[] doXml = OsmMap.rasterize(arquivo, grade, false);
+        java.nio.file.attribute.FileTime data = Files.getLastModifiedTime(arquivo);
+
+        assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(doXml);
+        // o mesmo tamanho e a mesma data, com outro conteúdo: a leitura vem do cache
+        Files.writeString(arquivo, Files.readString(arquivo).replace("primary", "footway"), StandardCharsets.UTF_8);
+        Files.setLastModifiedTime(arquivo, data);
+        assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(doXml);
+
+        Files.setLastModifiedTime(arquivo, java.nio.file.attribute.FileTime.fromMillis(data.toMillis() + 1000));
+        byte[] mudou = OsmMap.rasterize(arquivo, grade, false, cache);
+        assertThat(mudou).containsExactly(OsmMap.rasterize(arquivo, grade, false));
+        assertThat(mudou).isNotEqualTo(doXml);
+    }
+
+    @Test
+    void oMapaRegionalPeloCacheTemAsMesmasViasEOsMesmosLugares() throws IOException {
+        Path arquivo = xml();
+        Path cache = pasta.resolve("cache");
+        OsmMap.Regional doXml = OsmMap.regional(arquivo, grade, null);
+
+        OsmMap.regional(arquivo, grade, cache);
+        OsmMap.Regional doCache = OsmMap.regional(arquivo, grade, cache);
+
+        assertThat(doCache.roads()).containsExactly(doXml.roads());
+        assertThat(doCache.places()).containsExactlyElementsOf(doXml.places());
+        assertThat(doCache.places()).extracting(OsmXml.Place::name).containsExactly("Vila São João");
+        assertThat(doCache.roads()).containsExactly(OsmMap.rasterize(arquivo, grade, true));
+    }
+
+    @Test
+    void soAsViasPrincipaisEAsRuasTodasTemCachesSeparados() throws IOException {
+        Path arquivo = xml();
+        Path cache = pasta.resolve("cache");
+
+        byte[] todas = OsmMap.rasterize(arquivo, grade, false, cache);
+        byte[] principais = OsmMap.rasterize(arquivo, grade, true, cache);
+
+        assertThat(todas).containsExactly(OsmMap.rasterize(arquivo, grade, false));
+        assertThat(principais).containsExactly(OsmMap.rasterize(arquivo, grade, true));
+        assertThat(OsmMap.rasterize(arquivo, grade, false, cache)).containsExactly(todas);
+    }
+
+    @Test
+    void cacheRegionalQueNaoBateComAGradeOuEntreSiNaoServe() {
+        GeoGrid dois = new GeoGrid(-3.2, -59.94, 2, 2, 1000f);
+        BinaryCache.Sections inteiro = new BinaryCache.Sections()
+                .put("vias", new byte[4])
+                .put("nomes", new String[] {"Manaus", "Iranduba"})
+                .put("tipos", new String[] {"city", "town"})
+                .put("latitudes", new double[] {-3.1, -3.2})
+                .put("longitudes", new double[] {-60.0, -60.2});
+        BinaryCache.Sections semTipo = new BinaryCache.Sections()
+                .put("vias", new byte[4])
+                .put("nomes", new String[] {"Manaus", "Iranduba"})
+                .put("tipos", new String[] {"city"})
+                .put("latitudes", new double[] {-3.1, -3.2})
+                .put("longitudes", new double[] {-60.0, -60.2});
+
+        assertThat(OsmMap.regionalFromCache(inteiro, dois).places()).extracting(OsmXml.Place::kind)
+                .containsExactly("city", "town");
+        assertThat(OsmMap.regionalFromCache(semTipo, dois)).as("um tipo a menos").isNull();
+        assertThat(OsmMap.regionalFromCache(new BinaryCache.Sections().put("vias", new byte[4])
+                .put("nomes", new String[] {"Manaus"}), dois)).as("sem os tipos nem as posições").isNull();
+        assertThat(OsmMap.regionalFromCache(inteiro, new GeoGrid(-3.2, -59.94, 3, 3, 1000f)))
+                .as("vias de outra grade").isNull();
+    }
 }

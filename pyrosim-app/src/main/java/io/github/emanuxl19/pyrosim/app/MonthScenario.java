@@ -8,6 +8,7 @@ import io.github.emanuxl19.pyrosim.core.SpreadParameters;
 import io.github.emanuxl19.pyrosim.core.WaterDeficit;
 import io.github.emanuxl19.pyrosim.core.Weather;
 import io.github.emanuxl19.pyrosim.cpu.CpuFireEngine;
+import io.github.emanuxl19.pyrosim.geo.BinaryCache;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.Firebreaks;
@@ -46,6 +47,9 @@ final class MonthScenario {
     /** Classe do WorldCover de cada célula ({@code y * largura + x}). */
     final byte[] landCover;
     final LandCoverRaster burned;
+    /** O vento horário do ERA5 no ponto de Careiro, em UTC, do primeiro ao último dia do mês. */
+    final List<OpenMeteoWind.Hour> hourlyWind;
+    /** A média vetorial das 24 horas UTC de cada dia. */
     final Weather[] dailyWind;
     final double[] maxTemperature;
     final double[] minHumidity;
@@ -58,16 +62,17 @@ final class MonthScenario {
     final Firebreaks firebreaks;
 
     private MonthScenario(YearMonth month, GeoGrid grid, Landscape landscape, List<FireDetection> detections,
-                          byte[] landCover, LandCoverRaster burned, Weather[] dailyWind, double[] maxTemperature,
-                          double[] minHumidity, double[] rain, double[] waterDeficit, double[][][] areaWeather,
-                          Firebreaks firebreaks) {
+                          byte[] landCover, LandCoverRaster burned, List<OpenMeteoWind.Hour> hourlyWind,
+                          double[] maxTemperature, double[] minHumidity, double[] rain, double[] waterDeficit,
+                          double[][][] areaWeather, Firebreaks firebreaks) {
         this.month = month;
         this.grid = grid;
         this.landscape = landscape;
         this.detections = detections;
         this.landCover = landCover;
         this.burned = burned;
-        this.dailyWind = dailyWind;
+        this.hourlyWind = hourlyWind;
+        this.dailyWind = windBetween(hourlyWind, month, maxTemperature.length, 0, 24);
         this.maxTemperature = maxTemperature;
         this.minHumidity = minHumidity;
         this.rain = rain;
@@ -81,8 +86,32 @@ final class MonthScenario {
      * o mato do lado. O resto (focos, tempo, área observada) é o mesmo.
      */
     MonthScenario withFirebreaks(Firebreaks firebreaks) {
-        return new MonthScenario(month, grid, firebreaks.landscape(), detections, landCover, burned, dailyWind,
+        return new MonthScenario(month, grid, firebreaks.landscape(), detections, landCover, burned, hourlyWind,
                 maxTemperature, minHumidity, rain, waterDeficit, areaWeather, firebreaks);
+    }
+
+    /** A média vetorial de cada dia nas horas UTC em [{@code fromHour}, {@code toHour}). */
+    Weather[] windBetween(int fromHour, int toHour) {
+        return windBetween(hourlyWind, month, days(), fromHour, toHour);
+    }
+
+    /** A média das velocidades horárias de cada dia (m/s) nas horas UTC em [{@code fromHour}, {@code toHour}). */
+    double[] speedBetween(int fromHour, int toHour) {
+        return speedBetween(hourlyWind, month, days(), fromHour, toHour);
+    }
+
+    /**
+     * A média vetorial de cada um dos {@code days} primeiros dias do mês nas horas UTC em [{@code fromHour},
+     * {@code toHour}). Com a tarde incompleta no último dia do ERA5 (mês corrente), a conta dá erro.
+     */
+    static Weather[] windBetween(List<OpenMeteoWind.Hour> hours, YearMonth month, int days, int fromHour, int toHour) {
+        return OpenMeteoWind.dailyMeans(hours, month.atDay(1), days, fromHour, toHour);
+    }
+
+    /** A média das velocidades horárias de cada um dos {@code days} primeiros dias do mês, na mesma janela. */
+    static double[] speedBetween(List<OpenMeteoWind.Hour> hours, YearMonth month, int days, int fromHour,
+                                 int toHour) {
+        return OpenMeteoWind.dailyMeanSpeeds(hours, month.atDay(1), days, fromHour, toHour);
     }
 
     /** Careiro no mês pedido; o terreno usa a tabela de combustível sem fator de seca: a umidade vem do tempo. */
@@ -93,9 +122,14 @@ final class MonthScenario {
     /** O quadro pedido no mês; o tempo do ERA5 é sempre o do ponto de Careiro, onde a propagação foi calibrada. */
     static MonthScenario load(MapArea mapArea, YearMonth month) throws IOException {
         GeoGrid grid = mapArea.grid;
-        byte[] classes = RealLandscape.classes(grid, WorldCover.forGrid(grid));
-        Landscape landscape = RealLandscape.build(grid, new TerrariumElevation(CachedHttpTiles.terrarium(), 13),
-                classes, FuelTable.worldCover());
+        // as classes e o relevo prontos no cache binário (fase 33): sem descomprimir o WorldCover nem os PNGs
+        java.nio.file.Path cache = BinaryCache.dir("camadas");
+        String name = mapArea.name().toLowerCase(java.util.Locale.ROOT);
+        byte[] classes = RealLandscape.classes(grid, name, WorldCover.sourceKey(grid, 1), cache,
+                () -> WorldCover.forGrid(grid));
+        float[] elevations = RealLandscape.elevations(grid, name, "terrarium z13", cache,
+                () -> new TerrariumElevation(CachedHttpTiles.terrarium(), 13));
+        Landscape landscape = RealLandscape.build(grid, elevations, classes, FuelTable.worldCover());
         return load(mapArea, month, landscape, classes);
     }
 
@@ -111,40 +145,35 @@ final class MonthScenario {
                 .sorted(Comparator.comparing(FireDetection::timeUtc))
                 .toList();
         LocalDate first = month.atDay(1);
-        LocalDate last = month.atEndOfMonth();
-        // mês corrente: o ERA5 chega com uns 5 dias de atraso, e o mês vai até o último dia publicado
-        boolean current = !last.isBefore(LocalDate.now(ZoneOffset.UTC));
-        if (current) {
-            last = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (noDayToRequest(month, today)) {
+            throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
         }
+        // o ERA5 chega com uns 5 dias de atraso: o mês vai até o último dia publicado e fica parcial enquanto não tiver
+        // todos, no mês corrente e no que acabou há poucos dias (na virada, a janela caía; fase 35)
         List<OpenMeteoDaily.Day> daily = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
-                RealScenario.CAREIRO_LONGITUDE, first, last);
-        int days = current ? contiguousDays(daily, first) : month.lengthOfMonth();
-        if (current) {
-            if (days == 0) {
-                throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
-            }
-            last = first.plusDays(days - 1);
-            daily = daily.subList(0, days);
+                RealScenario.CAREIRO_LONGITUDE, first, lastRequested(month, today));
+        int days = contiguousDays(daily, first);
+        if (days == 0) {
+            throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
         }
+        boolean partial = !complete(month, days);
+        if (partial && overdue(month, today)) {
+            throw new IllegalStateException("o ERA5 devolveu " + days + " de " + month.lengthOfMonth() + " dias de "
+                    + month);
+        }
+        LocalDate last = first.plusDays(days - 1);
+        daily = daily.subList(0, days);
         List<OpenMeteoWind.Hour> hours = OpenMeteoWind.hourly(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, first, last);
-        Weather[] wind = new Weather[days];
-        for (int d = 0; d < days; d++) {
-            LocalDate day = first.plusDays(d);
-            wind[d] = OpenMeteoWind.meanToward(hours, day.atStartOfDay(), day.plusDays(1).atStartOfDay());
-        }
-        if (daily.size() != days) {
-            throw new IllegalStateException("o ERA5 devolveu " + daily.size() + " de " + days + " dias de " + month);
-        }
         // o déficit acumula desde janeiro, no fim da estação chuvosa, quando o solo está cheio
         List<OpenMeteoDaily.Day> sinceJanuary = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, LocalDate.of(month.getYear(), 1, 1), last);
-        double[] deficit = WaterDeficit.daily(sinceJanuary.stream()
-                .mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(), 0);
-        if (!sinceJanuary.get(sinceJanuary.size() - days).date().equals(first)) {
+        if (!sinceJanuaryCovers(sinceJanuary, days, first)) {
             throw new IllegalStateException("o ERA5 desde janeiro tem dias faltando antes de " + month);
         }
+        double[] deficit = WaterDeficit.daily(sinceJanuary.stream()
+                .mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(), 0);
         // 3 x 3 pontos a 0,25 grau (o espaçamento do ERA5), com Careiro no centro
         double[][][] area = new double[3][9][];
         for (int k = 0; k < 9; k++) {
@@ -159,9 +188,9 @@ final class MonthScenario {
             area[1][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray();
             area[2][k] = point.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray();
         }
-        // o AQ1km de um mês só sai depois que ele acaba
-        LandCoverRaster burned = current ? null : InpeBurnedArea.forGrid(grid, month);
-        return new MonthScenario(month, grid, landscape, detections, classes, burned, wind,
+        // o AQ1km de um mês só sai semanas depois que ele acaba
+        LandCoverRaster burned = partial ? null : InpeBurnedArea.forGridIfPublished(grid, month);
+        return new MonthScenario(month, grid, landscape, detections, classes, burned, List.copyOf(hours),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::maxTemperature).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::minHumidity).toArray(),
                 daily.stream().mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(),
@@ -172,9 +201,47 @@ final class MonthScenario {
         return dailyWind.length;
     }
 
-    /** Se o mês ainda não acabou: o tempo vai só até o último dia do ERA5 e não há AQ1km. */
+    /**
+     * Se o mês está incompleto: o tempo vai só até o último dia do ERA5, ou o AQ1km ainda não saiu (no mês corrente e
+     * nos primeiros dias, ou semanas, depois dele).
+     */
     boolean partial() {
         return burned == null;
+    }
+
+    /** O último dia a pedir ao ERA5: o fim do mês, ou ontem (UTC) se o mês ainda não acabou antes disso. */
+    static LocalDate lastRequested(YearMonth month, LocalDate todayUtc) {
+        LocalDate yesterday = todayUtc.minusDays(1);
+        return month.atEndOfMonth().isBefore(yesterday) ? month.atEndOfMonth() : yesterday;
+    }
+
+    /** Se o ERA5 tem todos os dias do mês. */
+    static boolean complete(YearMonth month, int days) {
+        return days == month.lengthOfMonth();
+    }
+
+    /** O AQ1km, ou um erro com mensagem se ele ainda não saiu (nulo desde a fase 35): as rodadas de calibração precisam dele. */
+    static LandCoverRaster requireBurned(LandCoverRaster burned, YearMonth month) {
+        if (burned == null) {
+            throw new IllegalStateException("o AQ1km de " + month + " ainda não saiu (o INPE publica semanas depois do "
+                    + "mês), e esta rodada precisa dele");
+        }
+        return burned;
+    }
+
+    /** No dia 1 do mês (UTC), ontem é antes dele: não há dia a pedir ao ERA5. */
+    static boolean noDayToRequest(YearMonth month, LocalDate todayUtc) {
+        return lastRequested(month, todayUtc).isBefore(month.atDay(1));
+    }
+
+    /** Se a série desde janeiro tem pelo menos os {@code days} dias do mês, com o dia 1 no lugar certo. */
+    static boolean sinceJanuaryCovers(List<OpenMeteoDaily.Day> sinceJanuary, int days, LocalDate first) {
+        return sinceJanuary.size() >= days && sinceJanuary.get(sinceJanuary.size() - days).date().equals(first);
+    }
+
+    /** Se o mês acabou há mais tempo do que o atraso do ERA5: aí faltar dia é erro, não mês parcial. */
+    static boolean overdue(YearMonth month, LocalDate todayUtc) {
+        return month.atEndOfMonth().isBefore(todayUtc.minusDays(OpenMeteoDaily.RECENT_DAYS));
     }
 
     /** Último dia com tempo, o da virada final do replay. */
@@ -260,10 +327,9 @@ final class MonthScenario {
     /** 1 onde a célula pode pegar fogo (sem barreira e com combustível), 0 no resto: a máscara dos sorteios. */
     double[] burnable() {
         byte[] initial = landscape.initialState();
-        float[] fuel = landscape.fuel();
         double[] mask = new double[initial.length];
         for (int i = 0; i < mask.length; i++) {
-            mask[i] = initial[i] != CellState.NON_BURNABLE && fuel[i] > 0 ? 1 : 0;
+            mask[i] = initial[i] != CellState.NON_BURNABLE && landscape.fuel(i) > 0 ? 1 : 0;
         }
         return mask;
     }
@@ -285,6 +351,7 @@ final class MonthScenario {
 
     /** Referência sem simulação: queimou todo pixel do AQ1km que teve pelo menos um foco no mês. */
     byte[] pixelsWithDetections() {
+        LandCoverRaster burned = requireBurned(this.burned, month);
         // um boolean por pixel do AQ1km, em vez de um Integer por célula no contains de um HashSet
         boolean[] withDetection = new boolean[burned.pixelCount()];
         for (FireDetection f : detections) {

@@ -124,4 +124,14 @@ class DownloadsTest {
         assertThat(tentativas.get()).isEqualTo(5);
         assertThat(destino).doesNotExist();
     }
+
+    @Test
+    void http404DaNaoEncontradoESemArquivo() {
+        Path destino = cache.resolve("nada.png");
+        java.net.URI endereco = java.net.URI.create(String.format(modelo(), 9, 9, 9));
+
+        assertThatThrownBy(() -> Downloads.fetch(endereco, destino))
+                .isInstanceOf(Downloads.NotFoundException.class).hasMessageContaining("404");
+        assertThat(destino).doesNotExist();
+    }
 }
