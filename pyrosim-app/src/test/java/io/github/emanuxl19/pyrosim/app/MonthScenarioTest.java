@@ -106,6 +106,13 @@ class MonthScenarioTest {
     }
 
     @Test
+    void semOAq1kmOsPixelsComFocosParamComMensagem() {
+        // as rodadas de calibração pedem os pixels com focos antes da comparação: o nulo tem de parar com mensagem aqui
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> MonthScenario.requireBurned(null, YearMonth.of(2026, 11)))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("AQ1km de 2026-11");
+    }
+
+    @Test
     void noDia1DoMesNaoHaDiaAPedirAoEra5() {
         YearMonth dezembro = YearMonth.of(2026, 12);
 

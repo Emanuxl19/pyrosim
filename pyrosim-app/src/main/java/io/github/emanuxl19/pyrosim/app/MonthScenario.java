@@ -220,6 +220,15 @@ final class MonthScenario {
         return days == month.lengthOfMonth();
     }
 
+    /** O AQ1km, ou um erro com mensagem se ele ainda não saiu (nulo desde a fase 35): as rodadas de calibração precisam dele. */
+    static LandCoverRaster requireBurned(LandCoverRaster burned, YearMonth month) {
+        if (burned == null) {
+            throw new IllegalStateException("o AQ1km de " + month + " ainda não saiu (o INPE publica semanas depois do "
+                    + "mês), e esta rodada precisa dele");
+        }
+        return burned;
+    }
+
     /** No dia 1 do mês (UTC), ontem é antes dele: não há dia a pedir ao ERA5. */
     static boolean noDayToRequest(YearMonth month, LocalDate todayUtc) {
         return lastRequested(month, todayUtc).isBefore(month.atDay(1));
@@ -342,6 +351,7 @@ final class MonthScenario {
 
     /** Referência sem simulação: queimou todo pixel do AQ1km que teve pelo menos um foco no mês. */
     byte[] pixelsWithDetections() {
+        LandCoverRaster burned = requireBurned(this.burned, month);
         // um boolean por pixel do AQ1km, em vez de um Integer por célula no contains de um HashSet
         boolean[] withDetection = new boolean[burned.pixelCount()];
         for (FireDetection f : detections) {
