@@ -60,7 +60,9 @@ public final class ShaderCompiler {
         if (cacheDir == null) {
             return compile(source, path);
         }
-        Path file = cacheDir.resolve(sha256(CACHE_VERSION + "|" + path + "|" + source) + ".spv");
+        // a versão da LWJGL (e do shaderc dela) entra no nome: outro shaderc pode gerar outro SPIR-V
+        Path file = cacheDir.resolve(sha256(CACHE_VERSION + "|" + org.lwjgl.Version.getVersion() + "|" + path + "|"
+                + source) + ".spv");
         byte[] cached = readValid(file);
         if (cached != null) {
             return BufferUtils.createByteBuffer(cached.length).put(cached).flip();

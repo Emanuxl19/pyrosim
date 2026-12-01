@@ -33,6 +33,7 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
      */
     public static BurnedAreaComparison compare(GeoGrid grid, byte[] state, LandCoverRaster observed,
                                                double pixelThreshold, IntPredicate cells) {
+        requireObserved(observed);
         double cellHectares = grid.cellSizeMeters() * (double) grid.cellSizeMeters() / 10_000;
         int simulatedCells = 0;
         int observedCells = 0;
@@ -59,6 +60,14 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
                 simulatedCells * cellHectares, observedCells * cellHectares);
     }
 
+    /** Sem o AQ1km (nulo desde a fase 35, quando ainda não saiu), a comparação para com uma mensagem, não um NPE. */
+    private static void requireObserved(LandCoverRaster observed) {
+        if (observed == null) {
+            throw new IllegalStateException("sem o AQ1km do mês: ele ainda não saiu (o INPE publica semanas depois do "
+                    + "mês), e a comparação com o observado precisa dele");
+        }
+    }
+
     /** A comparação pixel a pixel, com o mesmo limiar de {@link #compare}. */
     public static Pixels pixels(GeoGrid grid, byte[] state, LandCoverRaster observed, double pixelThreshold) {
         return pixels(grid, state, observed, pixelThreshold, cell -> true);
@@ -67,6 +76,7 @@ public record BurnedAreaComparison(int simulatedPixels, int observedPixels, int 
     /** A comparação pixel a pixel só com as células que passam no filtro. */
     public static Pixels pixels(GeoGrid grid, byte[] state, LandCoverRaster observed, double pixelThreshold,
                                 IntPredicate cells) {
+        requireObserved(observed);
         // por pixel do raster: células, queimadas na simulação e se o observado queimou (arrays, sem um Integer por
         // célula: no quadro de 2048², eram 4 milhões de objetos por comparação)
         int[] cellsPerPixel = new int[observed.pixelCount()];

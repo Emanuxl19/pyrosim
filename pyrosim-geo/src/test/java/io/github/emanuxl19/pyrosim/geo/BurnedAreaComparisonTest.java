@@ -111,4 +111,15 @@ class BurnedAreaComparisonTest {
         assertThat(BurnedAreaComparison.pixels(grade, estado, observado, 0.25, i -> i % largura >= 2).ids())
                 .hasSize(1);
     }
+
+    @Test
+    void semOAq1kmAComparacaoFalhaComMensagem() {
+        byte[] estado = new byte[grade.width() * grade.height()];
+
+        // na virada do mês, o AQ1km que ainda não saiu vira nulo (fase 35); a comparação diz isso, não um NPE solto
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> BurnedAreaComparison.compare(grade, estado, null, 0.5))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("AQ1km");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> BurnedAreaComparison.pixels(grade, estado, null, 0.5))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("AQ1km");
+    }
 }

@@ -146,6 +146,9 @@ final class MonthScenario {
                 .toList();
         LocalDate first = month.atDay(1);
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        if (noDayToRequest(month, today)) {
+            throw new IllegalStateException("o ERA5 ainda não tem nenhum dia de " + month);
+        }
         // o ERA5 chega com uns 5 dias de atraso: o mês vai até o último dia publicado e fica parcial enquanto não tiver
         // todos, no mês corrente e no que acabou há poucos dias (na virada, a janela caía; fase 35)
         List<OpenMeteoDaily.Day> daily = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
@@ -166,11 +169,11 @@ final class MonthScenario {
         // o déficit acumula desde janeiro, no fim da estação chuvosa, quando o solo está cheio
         List<OpenMeteoDaily.Day> sinceJanuary = OpenMeteoDaily.daily(RealScenario.CAREIRO_LATITUDE,
                 RealScenario.CAREIRO_LONGITUDE, LocalDate.of(month.getYear(), 1, 1), last);
-        double[] deficit = WaterDeficit.daily(sinceJanuary.stream()
-                .mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(), 0);
-        if (!sinceJanuary.get(sinceJanuary.size() - days).date().equals(first)) {
+        if (!sinceJanuaryCovers(sinceJanuary, days, first)) {
             throw new IllegalStateException("o ERA5 desde janeiro tem dias faltando antes de " + month);
         }
+        double[] deficit = WaterDeficit.daily(sinceJanuary.stream()
+                .mapToDouble(OpenMeteoDaily.Day::precipitationMillimeters).toArray(), 0);
         // 3 x 3 pontos a 0,25 grau (o espaçamento do ERA5), com Careiro no centro
         double[][][] area = new double[3][9][];
         for (int k = 0; k < 9; k++) {
@@ -215,6 +218,16 @@ final class MonthScenario {
     /** Se o ERA5 tem todos os dias do mês. */
     static boolean complete(YearMonth month, int days) {
         return days == month.lengthOfMonth();
+    }
+
+    /** No dia 1 do mês (UTC), ontem é antes dele: não há dia a pedir ao ERA5. */
+    static boolean noDayToRequest(YearMonth month, LocalDate todayUtc) {
+        return lastRequested(month, todayUtc).isBefore(month.atDay(1));
+    }
+
+    /** Se a série desde janeiro tem pelo menos os {@code days} dias do mês, com o dia 1 no lugar certo. */
+    static boolean sinceJanuaryCovers(List<OpenMeteoDaily.Day> sinceJanuary, int days, LocalDate first) {
+        return sinceJanuary.size() >= days && sinceJanuary.get(sinceJanuary.size() - days).date().equals(first);
     }
 
     /** Se o mês acabou há mais tempo do que o atraso do ERA5: aí faltar dia é erro, não mês parcial. */

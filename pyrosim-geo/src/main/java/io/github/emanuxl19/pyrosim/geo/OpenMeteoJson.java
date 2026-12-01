@@ -20,7 +20,8 @@ final class OpenMeteoJson {
      */
     static String cacheName(String kind, double latitude, double longitude, LocalDate start, LocalDate end,
                             LocalDate today) {
-        String base = String.format(Locale.ROOT, "%s_%.4f_%.4f_%s_%s", kind, latitude, longitude, start, end);
+        // v2: os arquivos de antes da fase 35 podem ter guardado um período recente incompleto com o nome fixo
+        String base = String.format(Locale.ROOT, "%s_v2_%.4f_%.4f_%s_%s", kind, latitude, longitude, start, end);
         return end.isAfter(today.minusDays(OpenMeteoDaily.RECENT_DAYS)) ? base + "_em_" + today + ".json"
                 : base + ".json";
     }

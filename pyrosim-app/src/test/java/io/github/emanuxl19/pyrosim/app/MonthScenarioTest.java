@@ -104,4 +104,26 @@ class MonthScenarioTest {
         assertThat(MonthScenario.overdue(novembro, LocalDate.of(2026, 12, 11))).isTrue();
         assertThat(MonthScenario.overdue(YearMonth.of(2026, 10), LocalDate.of(2026, 12, 1))).isTrue();
     }
+
+    @Test
+    void noDia1DoMesNaoHaDiaAPedirAoEra5() {
+        YearMonth dezembro = YearMonth.of(2026, 12);
+
+        // ontem é antes do dia 1: o pedido iria à rede com o fim antes do começo
+        assertThat(MonthScenario.noDayToRequest(dezembro, LocalDate.of(2026, 12, 1))).isTrue();
+        assertThat(MonthScenario.noDayToRequest(dezembro, LocalDate.of(2026, 12, 2))).isFalse();
+        assertThat(MonthScenario.noDayToRequest(YearMonth.of(2026, 11), LocalDate.of(2026, 12, 1))).isFalse();
+    }
+
+    @Test
+    void oEra5DesdeJaneiroCurtoOuComBuracoNaoCobreOMes() {
+        LocalDate primeiro = LocalDate.of(2026, 11, 1);
+        List<OpenMeteoDaily.Day> curto = List.of(new OpenMeteoDaily.Day(primeiro, 30, 60, 0));
+        List<OpenMeteoDaily.Day> certo = List.of(new OpenMeteoDaily.Day(primeiro.minusDays(1), 30, 60, 0),
+                new OpenMeteoDaily.Day(primeiro, 30, 60, 0), new OpenMeteoDaily.Day(primeiro.plusDays(1), 30, 60, 0));
+
+        assertThat(MonthScenario.sinceJanuaryCovers(curto, 2, primeiro)).as("menos dias que o mês").isFalse();
+        assertThat(MonthScenario.sinceJanuaryCovers(certo, 2, primeiro)).isTrue();
+        assertThat(MonthScenario.sinceJanuaryCovers(certo, 3, primeiro)).as("o dia 1 fora do lugar").isFalse();
+    }
 }

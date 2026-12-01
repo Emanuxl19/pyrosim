@@ -688,13 +688,13 @@ public final class FireViewer {
             }
             // fase 35: o primeiro quadro sai antes dos primeiros passos, e os passos do quadro 0 vêm logo depois dele; o
             // quadro 1 em diante mostra o mesmo de antes, e a captura não muda
-            boolean stepsAfterFirstFrame = frame == 0 && !oldOpening;
-            if (!stepsAfterFirstFrame && running && frame % framesPerStep == 0) {
+            boolean stepsLater = stepsAfterFirstFrame(frame, oldOpening, capture != null, captureFrames);
+            if (!stepsLater && running && frame % framesPerStep == 0) {
                 for (int i = 0; i < stepsPerFrame && running; i++) {
                     advance();
                 }
             }
-            if (loadTimer != null && !stepsAfterFirstFrame) {
+            if (loadTimer != null && !stepsLater) {
                 // com a GPU, o TornadoVM compila o kernel no primeiro passo, se não compilou em segundo plano
                 loadTimer.mark("primeiros passos");
             }
@@ -741,7 +741,7 @@ public final class FireViewer {
                 }
                 loadTimer = null;
             }
-            if (stepsAfterFirstFrame && running && frame % framesPerStep == 0) {
+            if (stepsLater && running && frame % framesPerStep == 0) {
                 long stepsStart = System.nanoTime();
                 for (int i = 0; i < stepsPerFrame && running; i++) {
                     advance();
@@ -883,6 +883,14 @@ public final class FireViewer {
         }
         engine.step();
         probeFirstStep();
+    }
+
+    /**
+     * Se os passos do quadro {@code frame} vêm depois de desenhá-lo (fase 35): só no quadro 0, só na abertura nova e
+     * não quando a captura sai no próprio quadro 0 ({@code --frames=0}), que tem de mostrar os passos dele, como antes.
+     */
+    static boolean stepsAfterFirstFrame(int frame, boolean oldOpening, boolean capturing, int captureFrames) {
+        return frame == 0 && !oldOpening && !(capturing && captureFrames <= 0);
     }
 
     private void probeFirstStep() {

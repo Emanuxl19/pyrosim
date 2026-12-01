@@ -28,9 +28,10 @@ class OpenMeteoDailyTest {
         LocalDate fim = LocalDate.of(2026, 11, 30);
 
         // o ERA5 chega com dias de atraso: o período recente é baixado de novo a cada dia, até ficar completo
+        // o v2 deixa de lado os arquivos de antes da fase 35, que podem ter guardado um período incompleto com o nome fixo
         assertThat(OpenMeteoJson.cacheName("diario", -3.2, -59.94, inicio, fim, LocalDate.of(2026, 12, 1)))
-                .isEqualTo("diario_-3.2000_-59.9400_2026-11-01_2026-11-30_em_2026-12-01.json");
+                .isEqualTo("diario_v2_-3.2000_-59.9400_2026-11-01_2026-11-30_em_2026-12-01.json");
         assertThat(OpenMeteoJson.cacheName("diario", -3.2, -59.94, inicio, fim, LocalDate.of(2026, 12, 20)))
-                .isEqualTo("diario_-3.2000_-59.9400_2026-11-01_2026-11-30.json");
+                .isEqualTo("diario_v2_-3.2000_-59.9400_2026-11-01_2026-11-30.json");
     }
 }
