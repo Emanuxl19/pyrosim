@@ -226,6 +226,9 @@ public final class InpeFocos {
      * linha e pula as que caem fora da caixa da grade: num arquivo do Brasil inteiro, quase todas. Separar cada linha
      * em 16 colunas alocava uns 2 GB por leitura de um mês (fase 20). Com grade e com o cache binário ligado, os focos da
      * caixa ficam guardados ({@link BinaryCache}, fase 33): da segunda vez, sem ler o CSV.
+     * <p>
+     * A lista é de leitura: pelo cache, vem em colunas ({@link DetectionColumns}, fase 36), que não aceitam
+     * {@code add}, {@code sort} nem {@code removeIf}; quem precisar mudar a lista copia antes.
      */
     public static List<FireDetection> read(Path file, GeoGrid grid, Predicate<FireDetection> filter)
             throws IOException {

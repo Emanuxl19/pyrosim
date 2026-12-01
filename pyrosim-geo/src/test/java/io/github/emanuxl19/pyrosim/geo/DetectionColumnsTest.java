@@ -1,6 +1,7 @@
 package io.github.emanuxl19.pyrosim.geo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -79,6 +80,27 @@ class DetectionColumnsTest {
         assertThat(DetectionColumns.of(List.of(tarde, cedoA, meio, cedoB, ontem)).sortedByTime())
                 .containsExactly(ontem, cedoA, cedoB, meio, tarde);
         assertThat(DetectionColumns.of(List.of(tarde, cedoB, cedoA)).sortedByTime()).containsExactly(cedoB, cedoA, tarde);
+    }
+
+    @Test
+    void focosSeparadosPorMaisDeDoisElevadoAQuarentaEDoisSegundosSaemEmOrdem() {
+        // a chave long (hora << 20 | posição) estouraria: o intervalo vai pelo comparador
+        FireDetection longe = new FireDetection(-3, -60, LocalDateTime.of(400_000, 1, 1, 0, 0), "NPP-375", "A", 1f);
+        FireDetection cedoA = new FireDetection(-3, -60, LocalDateTime.of(1970, 1, 1, 0, 0), "NPP-375", "B", 2f);
+        FireDetection cedoB = new FireDetection(-3, -60, LocalDateTime.of(1970, 1, 1, 0, 0), "NOAA-20", "C", 3f);
+
+        assertThat(DetectionColumns.of(List.of(longe, cedoA, cedoB)).sortedByTime())
+                .containsExactly(cedoA, cedoB, longe);
+    }
+
+    @Test
+    void indiceForaDosFocosFalhaNaHoraDaVista() {
+        DetectionColumns colunas = DetectionColumns.of(FOCOS);
+
+        assertThatThrownBy(() -> colunas.view(new int[] {FOCOS.size()}))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> colunas.view(new int[] {-1})).isInstanceOf(IndexOutOfBoundsException.class);
+        assertThatThrownBy(() -> colunas.view(new int[] {1}).get(1)).isInstanceOf(IndexOutOfBoundsException.class);
     }
 
     @Test
