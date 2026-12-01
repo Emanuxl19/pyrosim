@@ -71,4 +71,24 @@ class FociCompassTest {
         assertThat(compass.summary(dias()).total()).isZero();
         assertThat(compass.summary(dias()).describe()).isEqualTo("sem focos");
     }
+
+    @Test
+    void comOsFocosEmColunasOResumoSaiIgual() {
+        List<FireDetection> focos = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            focos.add(foco(2, 600 + i, 10, "Brasil"));
+        }
+        focos.add(foco(2, -10, 900, "Guyana"));
+        focos.add(foco(5, 0, -100, "Brasil"));
+        var daLista = new FociCompass(focos, 30);
+        var dasColunas = new FociCompass(io.github.emanuxl19.pyrosim.geo.DetectionColumns.of(focos), 30);
+        // em duas partes, sem juntar (o quadro e o anel de longe, no painel)
+        var emPartes = new FociCompass(30, io.github.emanuxl19.pyrosim.geo.DetectionColumns.of(focos.subList(0, 3)),
+                io.github.emanuxl19.pyrosim.geo.DetectionColumns.of(focos.subList(3, focos.size())));
+
+        for (boolean[] filtro : List.of(dias(1), dias(4), dias(1, 4), dias())) {
+            assertThat(dasColunas.summary(filtro)).isEqualTo(daLista.summary(filtro));
+            assertThat(emPartes.summary(filtro)).isEqualTo(daLista.summary(filtro));
+        }
+    }
 }

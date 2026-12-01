@@ -247,11 +247,12 @@ final class ViewerHud {
         // o "hoje" do fim do período é o último dia com foco em qualquer anel
         this.lastMarkerDay = Math.max(Arrays.stream(markerDay).max().orElse(0),
                 farHeat == null ? 0 : farHeat.lastDay());
-        List<FireDetection> everywhere = new ArrayList<>(kept);
-        if (farHeat != null) {
-            everywhere.addAll(farHeat.detections());
-        }
-        this.compass = month == null ? null : new FociCompass(everywhere, month.month.lengthOfMonth());
+        // em partes (fase 36): juntar numa lista montava os 176 mil focos do anel de longe como objetos
+        io.github.emanuxl19.pyrosim.geo.DetectionColumns inside = io.github.emanuxl19.pyrosim.geo.DetectionColumns
+                .of(kept);
+        this.compass = month == null ? null : farHeat == null
+                ? new FociCompass(month.month.lengthOfMonth(), inside)
+                : new FociCompass(month.month.lengthOfMonth(), inside, farHeat.detections());
         Arrays.fill(markerX, Float.NaN);
         this.boxOutline = area == MapArea.MANAUS && grid != null ? outline(MapArea.CAREIRO.grid) : new Vector3f[0];
     }

@@ -49,6 +49,9 @@ class RegionalMapTest {
 
         assertThat(split.near()).containsExactly(a100km);
         assertThat(split.far()).containsExactly(a600km);
+        // em colunas (fase 36): os 176 mil focos do anel de longe não ficam como objetos
+        assertThat(split.near()).isInstanceOf(io.github.emanuxl19.pyrosim.geo.DetectionColumns.class);
+        assertThat(split.far()).isInstanceOf(io.github.emanuxl19.pyrosim.geo.DetectionColumns.class);
     }
 
     @Test

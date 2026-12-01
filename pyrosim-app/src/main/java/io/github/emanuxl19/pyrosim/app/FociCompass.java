@@ -1,6 +1,8 @@
 package io.github.emanuxl19.pyrosim.app;
 
+import io.github.emanuxl19.pyrosim.geo.DetectionColumns;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -47,21 +49,31 @@ final class FociCompass {
     private final float[][] distances;
 
     FociCompass(List<FireDetection> detections, int days) {
+        this(days, DetectionColumns.of(detections));
+    }
+
+    /** A bússola de várias partes juntas (o quadro e o anel de longe), sem copiá-las numa lista só (fase 36). */
+    FociCompass(int days, DetectionColumns... parts) {
         sectorCounts = new int[days][SECTORS.length];
         outside = new int[days];
         List<List<Float>> perDay = new ArrayList<>();
         for (int d = 0; d < days; d++) {
             perDay.add(new ArrayList<>());
         }
-        for (FireDetection f : detections) {
-            int d = f.timeUtc().getDayOfMonth() - 1;
-            if (d >= days) {
-                continue;
+        // pelas colunas (fase 36): os 176 mil focos do anel de longe não viram objetos para a bússola
+        for (DetectionColumns columns : parts) {
+            for (int i = 0; i < columns.size(); i++) {
+                int d = LocalDate.ofEpochDay(Math.floorDiv(columns.epochSecond(i), 86_400L)).getDayOfMonth() - 1;
+                if (d >= days) {
+                    continue;
+                }
+                double latitude = columns.latitude(i);
+                double longitude = columns.longitude(i);
+                sectorCounts[d][sectorIndex(latitude, longitude)]++;
+                outside[d] += columns.outsideBrazil(i) ? 1 : 0;
+                perDay.get(d).add((float) MapPlaces.distanceKm(latitude, longitude, MapPlaces.MANAUS.latitude(),
+                        MapPlaces.MANAUS.longitude()));
             }
-            sectorCounts[d][sectorIndex(f.latitude(), f.longitude())]++;
-            outside[d] += f.outsideBrazil() ? 1 : 0;
-            perDay.get(d).add((float) MapPlaces.distanceKm(f.latitude(), f.longitude(), MapPlaces.MANAUS.latitude(),
-                    MapPlaces.MANAUS.longitude()));
         }
         distances = new float[days][];
         for (int d = 0; d < days; d++) {

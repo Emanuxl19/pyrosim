@@ -1,8 +1,10 @@
 package io.github.emanuxl19.pyrosim.app;
 
+import io.github.emanuxl19.pyrosim.geo.DetectionColumns;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
 import java.time.YearMonth;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -21,7 +23,7 @@ final class FociHeat {
     static final int GLOW = 64;
     static final int MAX_COUNT = 63;
 
-    private final List<FireDetection> detections;
+    private final DetectionColumns detections;
     /** Dia de cada foco (0 = o primeiro do mês). */
     private final int[] day;
     /** Células com foco e, para cada uma, os focos dela em {@code byCell[start[k]..start[k + 1])}. */
@@ -35,17 +37,28 @@ final class FociHeat {
 
     /** Só os focos do mês, dentro da grade. */
     FociHeat(GeoGrid grid, List<FireDetection> all, YearMonth month) {
-        List<FireDetection> kept = new ArrayList<>();
+        // em colunas (fase 36): os focos do anel de 2.000 km não viram objetos para o mapa de calor
+        DetectionColumns columns = DetectionColumns.of(all);
+        long monthStart = month.atDay(1).atStartOfDay().toEpochSecond(ZoneOffset.UTC);
+        long monthEnd = month.plusMonths(1).atDay(1).atStartOfDay().toEpochSecond(ZoneOffset.UTC);
+        List<Integer> kept = new ArrayList<>();
         List<Integer> cellOf = new ArrayList<>();
-        for (FireDetection f : all) {
-            var cell = grid.cellOf(f.latitude(), f.longitude());
-            if (cell.isPresent() && YearMonth.from(f.timeUtc()).equals(month)) {
-                kept.add(f);
+        List<Integer> days = new ArrayList<>();
+        for (int i = 0; i < columns.size(); i++) {
+            long second = columns.epochSecond(i);
+            if (second < monthStart || second >= monthEnd) {
+                continue;
+            }
+            var cell = grid.cellOf(columns.latitude(i), columns.longitude(i));
+            if (cell.isPresent()) {
+                kept.add(i);
                 cellOf.add(cell.get().y() * grid.width() + cell.get().x());
+                days.add((int) ((second - monthStart) / 86_400));
             }
         }
-        this.detections = List.copyOf(kept);
-        this.day = kept.stream().mapToInt(f -> f.timeUtc().getDayOfMonth() - 1).toArray();
+        // uma vista das colunas do anel, sem copiá-las: o anel já as guarda
+        this.detections = columns.view(kept.stream().mapToInt(Integer::intValue).toArray());
+        this.day = days.stream().mapToInt(Integer::intValue).toArray();
         this.lastDay = Arrays.stream(day).max().orElse(0);
         // ordena os índices dos focos pela célula, mantendo a ordem de hora dentro dela
         Integer[] order = new Integer[kept.size()];
@@ -70,7 +83,7 @@ final class FociHeat {
     }
 
     /** Os focos do anel no mês. */
-    List<FireDetection> detections() {
+    DetectionColumns detections() {
         return detections;
     }
 

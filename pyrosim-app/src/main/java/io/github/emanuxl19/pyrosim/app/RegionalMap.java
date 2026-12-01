@@ -3,6 +3,7 @@ package io.github.emanuxl19.pyrosim.app;
 import io.github.emanuxl19.pyrosim.core.Landscape;
 import io.github.emanuxl19.pyrosim.geo.BinaryCache;
 import io.github.emanuxl19.pyrosim.geo.CachedHttpTiles;
+import io.github.emanuxl19.pyrosim.geo.DetectionColumns;
 import io.github.emanuxl19.pyrosim.geo.FireDetection;
 import io.github.emanuxl19.pyrosim.geo.FuelTable;
 import io.github.emanuxl19.pyrosim.geo.GeoGrid;
@@ -125,19 +126,27 @@ final class RegionalMap {
 
     /** Separa os focos entre os anéis; os do quadro simulado e os de fora do anel de longe ficam de fora. */
     static Split split(List<FireDetection> all, GeoGrid detail) {
-        List<FireDetection> near = new ArrayList<>();
-        List<FireDetection> far = new ArrayList<>();
-        for (FireDetection f : all) {
-            if (detail.cellOf(f.latitude(), f.longitude()).isPresent()) {
+        // em colunas (fase 36): os 176 mil focos do anel de longe ocupavam uns 30 MB como objetos; pelos índices, sem
+        // montar nenhum
+        DetectionColumns columns = DetectionColumns.of(all);
+        int[] near = new int[columns.size()];
+        int[] far = new int[columns.size()];
+        int nearCount = 0;
+        int farCount = 0;
+        for (int i = 0; i < columns.size(); i++) {
+            double latitude = columns.latitude(i);
+            double longitude = columns.longitude(i);
+            if (detail.cellOf(latitude, longitude).isPresent()) {
                 continue;
             }
-            if (Ring.NEAR.grid.cellOf(f.latitude(), f.longitude()).isPresent()) {
-                near.add(f);
-            } else if (Ring.FAR.grid.cellOf(f.latitude(), f.longitude()).isPresent()) {
-                far.add(f);
+            if (Ring.NEAR.grid.cellOf(latitude, longitude).isPresent()) {
+                near[nearCount++] = i;
+            } else if (Ring.FAR.grid.cellOf(latitude, longitude).isPresent()) {
+                far[farCount++] = i;
             }
         }
-        return new Split(List.copyOf(near), List.copyOf(far));
+        return new Split(columns.subset(java.util.Arrays.copyOf(near, nearCount)),
+                columns.subset(java.util.Arrays.copyOf(far, farCount)));
     }
 
     /**
